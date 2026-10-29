@@ -101,7 +101,10 @@ namespace Hellfire.Items
             if (_glowController == null) _glowController = GetComponentInChildren<GlowLightController>();
             if (_shrineLight == null) _shrineLight = GetComponentInChildren<Light>();
 
-            if (_promptText != null) _promptText.gameObject.SetActive(false);
+            if (_promptText != null)
+            {
+                _promptText.gameObject.SetActive(false);
+            }
             _interactionColliders = GetComponents<Collider>();
         }
 
