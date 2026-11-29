@@ -41,6 +41,7 @@ namespace Hellfire.Vfx
         public static IEnumerator CaptureGameplay(DungeonGenerator generator, Camera camera, Func<string, IEnumerator> capture)
         {
             var ambient = generator.EnvironmentVfx;
+            Debug.Log("[PHASE1] VFX_BUDGET paired legacy-71983e4 and optimized");
             var view = camera.transform;
             Vector3 originalPosition = view.localPosition;
             Quaternion originalRotation = view.localRotation;
@@ -72,6 +73,9 @@ namespace Hellfire.Vfx
                     }
                     yield return Measure(ambient, position, false, id);
                     yield return Measure(ambient, position, true, id);
+                    ambient.SetLegacyBudget(true, position);
+                    yield return Measure(ambient, position, true, id);
+                    ambient.SetLegacyBudget(false, position);
                 }
 
                 // Benchmark from the navigable midpoint of two adjacent combat rooms.
@@ -90,11 +94,20 @@ namespace Hellfire.Vfx
                 view.SetPositionAndRotation(between, Quaternion.LookRotation(forward));
                 Debug.Log($"[PHASE1] VFX_BENCHMARK_POSITION {between} between {pair.a.Room} and {pair.b.Room}");
                 yield return Measure(ambient, between, false, "Corridor");
+                ambient.SetLegacyBudget(true, between);
                 yield return Measure(ambient, between, true, "Corridor");
+                ambient.SetLegacyBudget(false, between);
+                yield return Measure(ambient, between, true, "Corridor");
+                yield return Measure(ambient, between, true, "CorridorRepeat");
+                ambient.SetLegacyBudget(true, between);
+                yield return Measure(ambient, between, true, "CorridorRepeat");
+                ambient.SetLegacyBudget(false, between);
+                yield return Measure(ambient, between, false, "CorridorRepeat");
             }
             finally
             {
                 view.SetLocalPositionAndRotation(originalPosition, originalRotation);
+                ambient.SetLegacyBudget(false, view.position);
                 ambient.EffectsEnabled = true;
                 ambient.Refresh(view.position);
             }
@@ -110,7 +123,7 @@ namespace Hellfire.Vfx
 
         private static IEnumerator Measure(DungeonEnvironmentVfx ambient, Vector3 observer, bool enabled, string viewpoint)
         {
-            const int frames = 160;
+            const int frames = 100;
             ambient.EffectsEnabled = enabled;
             ambient.Refresh(observer);
             yield return new WaitForSecondsRealtime(.8f);
@@ -119,6 +132,7 @@ namespace Hellfire.Vfx
             var gpu = new double[frames];
             var gc = new double[frames];
             var draws = new double[frames];
+            var timings = 0;
             var timing = new FrameTiming[1];
             using var gcRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
             using var drawRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
@@ -131,6 +145,7 @@ namespace Hellfire.Vfx
                 {
                     cpu[i] = timing[0].cpuMainThreadFrameTime;
                     gpu[i] = timing[0].gpuFrameTime;
+                    if (gpu[i] > 0) timings++;
                 }
                 gc[i] = gcRecorder.Valid ? gcRecorder.LastValue : -1;
                 draws[i] = drawRecorder.Valid ? drawRecorder.LastValue : -1;
@@ -140,18 +155,22 @@ namespace Hellfire.Vfx
                         foreach (var system in emitter.Systems) particles += system.particleCount;
             }
 
+            Array.Sort(cpu);
+            Array.Sort(gpu);
+            Array.Sort(gc);
+            Array.Sort(draws);
+            bool gpuValid = timings >= frames * .95f;
             Debug.Log($"[PHASE1] VFX_PERF {Screen.width}x{Screen.height} {SystemInfo.graphicsDeviceName}/{SystemInfo.graphicsDeviceType} " +
-                $"view={viewpoint} enabled={enabled} frames={frames} active_max={maxActive} cpu_main_ms_p50={Median(cpu, cpu.Any(x => x > 0))} " +
-                $"gpu_ms_p50={Median(gpu, gpu.Any(x => x > 0))} gc_bytes_p50={Median(gc, gcRecorder.Valid)} " +
-                $"draws_p50={Median(draws, drawRecorder.Valid)} particles_mean={((double)particles / frames).ToString("F1", CultureInfo.InvariantCulture)}");
+                $"view={viewpoint} enabled={enabled} budget={(enabled ? (ambient.LegacyBudget ? "legacy" : "optimized") : "off")} " +
+                $"frames={frames} active_max={maxActive} " +
+                $"cpu_main_ms_p50={Percentile(cpu, .50f, gpuValid)} cpu_main_ms_p95={Percentile(cpu, .95f, gpuValid)} " +
+                $"gpu_ms_p50={Percentile(gpu, .50f, gpuValid)} gpu_ms_p95={Percentile(gpu, .95f, gpuValid)} " +
+                $"gc_bytes_p50={Percentile(gc, .50f, gcRecorder.Valid)} draws_p50={Percentile(draws, .50f, drawRecorder.Valid)} " +
+                $"particles_mean={((double)particles / frames).ToString("F1", CultureInfo.InvariantCulture)}");
         }
 
-        private static string Median(double[] values, bool valid)
-        {
-            if (!valid) return "unavailable";
-            Array.Sort(values);
-            return values[values.Length / 2].ToString("F2", CultureInfo.InvariantCulture);
-        }
+        private static string Percentile(double[] sorted, float fraction, bool valid)
+            => valid ? sorted[Mathf.CeilToInt(sorted.Length * fraction) - 1].ToString("F2", CultureInfo.InvariantCulture) : "unavailable";
     }
 }
 #endif
