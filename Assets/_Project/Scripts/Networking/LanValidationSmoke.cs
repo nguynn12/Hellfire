@@ -243,14 +243,38 @@ namespace Hellfire.Networking
                 var treasure = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Treasure);
                 var route = FindRoute(grid, grid.SpawnRoom, treasure).Concat(FindRoute(grid, treasure, grid.BossRoom)).ToArray();
                 var cleared = new HashSet<Vector2Int>();
+                var previousRoom = grid.SpawnRoom;
                 for (int i = 0; i < route.Length; i++)
                 {
                     var room = route[i];
                     bool encounter = room.RoomType is DungeonRoomType.Combat or DungeonRoomType.Boss;
                     var target = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "LAN QA walk");
+                    if (encounter && !cleared.Contains(room.GridPosition))
+                    {
+                        Vector3 axis = (previousRoom.WorldCenter - room.WorldCenter).normalized;
+                        float halfWidth = Mathf.Abs(axis.x) > .5f ? room.Size.x * .5f : room.Size.y * .5f;
+                        float side = _host ? .58f : -.58f;
+                        var doorway = room.WorldCenter + axis * (halfWidth - .92f) + Vector3.Cross(Vector3.up, axis) * side;
+                        yield return WalkTo(movement, keyboard, mouse, doorway, .23f);
+                        if (_finished) yield break;
+                        Mark($"door{i}-{(_host ? "Host" : "Client")}");
+                        yield return WaitMark($"door{i}-{(_host ? "Client" : "Host")}");
+                        if (_finished) yield break;
+                        // Both clients cross the core boundary together, before the host gathers anyone outside the room.
+                        string entryFile = LanStep($"door-clock{i}");
+                        if (_host) File.WriteAllText(entryFile, DateTime.UtcNow.AddMilliseconds(650).Ticks.ToString());
+                        long enterAt = 0;
+                        yield return WaitFor(() => File.Exists(entryFile) && long.TryParse(File.ReadAllText(entryFile), out enterAt),
+                            "synchronized doorway entry", 5f);
+                        if (_finished) yield break;
+                        yield return WaitFor(() => DateTime.UtcNow.Ticks >= enterAt, "wait to cross the doorway", 3f);
+                        if (_finished) yield break;
+                    }
                     yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => room.Contains(player.transform.position, encounter ? 2.0f : 3.0f));
                     if (_finished) yield break;
+                    previousRoom = room;
                     Debug.Log($"{Tag} LAN_ROOM_ENTERED {i + 1}/{route.Length} {room.GridPosition} {room.RoomType}");
+                    if (_host) yield return Capture($"Route-{i + 1:00}-{room.RoomType}");
                     Mark($"room{i}-{(_host ? "Host" : "Client")}");
                     yield return WaitMark($"room{i}-{(_host ? "Client" : "Host")}");
                     if (_finished) yield break;
@@ -259,6 +283,7 @@ namespace Hellfire.Networking
                     {
                         yield return WalkLoot(movement, keyboard, mouse);
                         if (_finished) yield break;
+                        if (!_host) yield return Capture("Treasure-Picked-Up");
                     }
                     if (!encounter || !cleared.Add(room.GridPosition)) continue;
 
@@ -278,9 +303,10 @@ namespace Hellfire.Networking
                     }
                     yield return Press(keyboard, Key.Digit2);
                     hitHud = false;
-                    yield return FightThroughInput(movement, keyboard, mouse, room, () => gates.All(gate => !gate.IsClosed), 100f);
+                    yield return FightThroughInput(movement, keyboard, mouse, room, () => gates.All(gate => !gate.IsClosed), 70f);
                     if (_finished) yield break;
                     Debug.Log($"{Tag} LAN_GATE_OPEN {room.GridPosition}");
+                    if (_host) yield return Capture($"Route-{i + 1:00}-Cleared");
                     if (hitHud) Debug.Log(Tag + " LAN_HITMARKER");
                     var ally = remote.GetComponent<Health>();
                     if (ally.IsDowned.Value && !health.IsDowned.Value)
@@ -374,6 +400,140 @@ namespace Hellfire.Networking
         }
 
         private static float PlanarDistance(Vector3 a, Vector3 b) => Vector3.ProjectOnPlane(a - b, Vector3.up).magnitude;
+
+        private IEnumerator FightWalkEncounter(PlayerMovement movement, Keyboard keyboard, Mouse mouse,
+            DungeonRoomNode room, Func<bool> completed, float timeout)
+        {
+            var camera = movement.PlayerCamera;
+            var health = movement.GetComponent<Health>();
+            var weapon = movement.GetComponent<WeaponController>();
+            var ally = FindObjectsByType<PlayerIdentity>().Single(player => player.IsSpawned && !player.IsOwner).GetComponent<Health>();
+            var controller = movement.GetComponent<CharacterController>();
+            float gain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
+            float deadline = Time.realtimeSinceStartup + timeout;
+            float nextScan = 0f, nextReport = 0f;
+            int shots = 0, hits = 0;
+            EnemyStateMachine[] enemies = Array.Empty<EnemyStateMachine>();
+            void Fired() => shots++;
+            void Hit(bool _) => hits++;
+            weapon.OnWeaponFired += Fired;
+            weapon.OnHitTargetConfirmed += Hit;
+            try
+            {
+                while (!completed() && Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
+                {
+                    float now = Time.realtimeSinceStartup;
+                    if (now >= nextScan)
+                    {
+                        enemies = FindObjectsByType<EnemyStateMachine>().Where(enemy => enemy.IsSpawned &&
+                            !enemy.GetComponent<Health>().IsDead.Value && room.Contains(enemy.transform.position, -1f)).ToArray();
+                        nextScan = now + .17f;
+                    }
+                    if (now >= nextReport)
+                    {
+                        var hp = enemies.Where(enemy => enemy != null).Select(enemy =>
+                            $"{enemy.GetType().Name}={enemy.GetComponent<Health>().CurrentHealth.Value:F0}");
+                        Debug.Log($"{Tag} ENCOUNTER {room.GridPosition} hp={health.CurrentHealth.Value:F0}/{ally.CurrentHealth.Value:F0} shots={shots} hits={hits} enemies=[{string.Join(",", hp)}]");
+                        nextReport = now + 5f;
+                    }
+                    if (health.IsDead.Value || health.IsDowned.Value)
+                    {
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                        InputSystem.QueueStateEvent(mouse, new MouseState());
+                        yield return new WaitForSecondsRealtime(.12f);
+                        continue;
+                    }
+
+                    Vector3 position = movement.transform.position;
+                    var nearest = enemies.Where(enemy => enemy != null).OrderBy(enemy => (enemy.transform.position - position).sqrMagnitude).FirstOrDefault();
+                    float nearestRange = nearest == null ? 50f : PlanarDistance(nearest.transform.position, position);
+                    bool canRescue = ally.IsDowned.Value && !ally.IsDead.Value && nearestRange > 5.5f;
+                    if (canRescue && PlanarDistance(ally.transform.position, position) < 2.25f)
+                    {
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                        InputSystem.QueueStateEvent(mouse, new MouseState());
+                        yield return null;
+                        continue;
+                    }
+
+                    bool visible = TryFindVisibleTarget(room, camera.transform.position, out Vector3 target);
+                    float retreat = nearest is BossStateMachine ? 5.8f : 3.3f;
+                    Vector3 stride = Vector3.zero;
+                    if (nearestRange < retreat)
+                        TryEncounterStep(room, position, nearest.transform.position, true, out stride);
+                    else if (canRescue)
+                        TryEncounterStep(room, position, ally.transform.position, false, out stride);
+                    else if (!visible && nearest != null)
+                        TryEncounterStep(room, position, nearest.transform.position, false, out stride);
+
+                    Vector3 direction = visible ? (target - camera.transform.position).normalized : stride;
+                    var input = new MouseState();
+                    if (direction.sqrMagnitude > .01f)
+                    {
+                        input.delta = AimDelta(camera, direction, gain);
+                        bool fire = visible && Vector3.Angle(camera.transform.forward, direction) < 3.0f;
+                        if (fire) input = input.WithButton(MouseButton.Left);
+                        if (visible && stride == Vector3.zero) input = input.WithButton(MouseButton.Right);
+                    }
+                    InputSystem.QueueStateEvent(mouse, input);
+                    InputSystem.QueueStateEvent(keyboard, MovementKeys(movement.transform, stride,
+                        nearestRange < retreat && movement.StaminaFraction > .25f, weapon.CurrentAmmo < 4 && !weapon.IsReloading));
+                    if (stride != Vector3.zero && controller.velocity.sqrMagnitude < .05f)
+                        nextScan = Mathf.Min(nextScan, now + .04f);
+                    yield return null;
+                }
+                if (!completed())
+                    Fail($"walk encounter {room.GridPosition}/{room.RoomType} ended state={GameManager.Instance.CurrentState.Value} " +
+                        $"hp={health.CurrentHealth.Value:F0}/{ally.CurrentHealth.Value:F0} sent={shots} hits={hits}");
+            }
+            finally
+            {
+                weapon.OnWeaponFired -= Fired;
+                weapon.OnHitTargetConfirmed -= Hit;
+                InputSystem.QueueStateEvent(mouse, new MouseState());
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            }
+        }
+
+        private static KeyboardState MovementKeys(Transform player, Vector3 stride, bool sprint, bool reload)
+        {
+            var keys = new List<Key>(4);
+            float forward = Vector3.Dot(player.forward, stride), side = Vector3.Dot(player.right, stride);
+            if (forward > .33f) keys.Add(Key.W);
+            else if (forward < -.33f) keys.Add(Key.S);
+            if (side > .33f) keys.Add(Key.D);
+            else if (side < -.33f) keys.Add(Key.A);
+            if (sprint) keys.Add(Key.LeftShift);
+            if (reload) keys.Add(Key.R);
+            return new KeyboardState(keys.ToArray());
+        }
+
+        private static bool TryEncounterStep(DungeonRoomNode room, Vector3 position, Vector3 target, bool retreat, out Vector3 stride)
+        {
+            stride = Vector3.zero;
+            if (!NavMesh.SamplePosition(position, out var from, 1f, NavMesh.AllAreas)) return false;
+            if (!retreat && NavMesh.SamplePosition(target, out var to, 1.3f, NavMesh.AllAreas))
+            {
+                var path = new NavMeshPath();
+                if (NavMesh.CalculatePath(from.position, to.position, NavMesh.AllAreas, path) && path.corners.Length > 1)
+                {
+                    stride = Vector3.ProjectOnPlane(path.corners[1] - position, Vector3.up).normalized;
+                    return true;
+                }
+            }
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < 8; i++)
+            {
+                var candidate = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
+                var point = from.position + candidate * 2.7f;
+                if (!room.Contains(point, .8f) || NavMesh.Raycast(from.position, point, out _, NavMesh.AllAreas)) continue;
+                float score = PlanarDistance(point, target) * (retreat ? 1f : -1f);
+                if (score <= best) continue;
+                best = score;
+                stride = candidate;
+            }
+            return stride != Vector3.zero;
+        }
 
         private IEnumerator WalkLoot(PlayerMovement movement, Keyboard keyboard, Mouse mouse)
         {

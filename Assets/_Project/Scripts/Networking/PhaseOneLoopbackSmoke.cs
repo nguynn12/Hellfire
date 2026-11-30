@@ -772,6 +772,11 @@ namespace Hellfire.Networking
         private IEnumerator FightThroughInput(PlayerMovement movement, Keyboard keyboard, Mouse mouse,
             DungeonRoomNode room, Func<bool> completed, float timeout)
         {
+            if (_walkDungeon)
+            {
+                yield return FightWalkEncounter(movement, keyboard, mouse, room, completed, timeout);
+                yield break;
+            }
             var health = movement.GetComponent<Health>();
             var camera = movement.PlayerCamera;
             bool bossRoom = room.RoomType == DungeonRoomType.Boss;
@@ -782,7 +787,7 @@ namespace Hellfire.Networking
             {
                 if (health.IsDowned.Value || health.IsDead.Value)
                 {
-                    if (!bossRoom && !_walkDungeon) break;
+                    if (!bossRoom) break;
                     InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                     InputSystem.QueueStateEvent(mouse, new MouseState());
                     yield return new WaitForSecondsRealtime(.2f);
@@ -800,7 +805,7 @@ namespace Hellfire.Networking
                 {
                     Vector3 direction = (point - origin).normalized;
                     Vector2 aimDelta = AimDelta(camera, direction, mouseGain);
-                    if (bossRoom || _walkDungeon)
+                    if (bossRoom)
                     {
                         Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
                         Key strafe = room.Contains(origin + right * 2f, 1f) ? Key.D : Key.A;
@@ -811,11 +816,9 @@ namespace Hellfire.Networking
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
                     else
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                    if ((bossRoom || _walkDungeon) && weapon.CurrentWeaponData.IsAutomatic)
+                    if (bossRoom && weapon.CurrentWeaponData.IsAutomatic)
                     {
-                        var state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Left);
-                        if (_walkDungeon && !bossRoom) state = state.WithButton(MouseButton.Right);
-                        InputSystem.QueueStateEvent(mouse, state);
+                        InputSystem.QueueStateEvent(mouse, new MouseState { delta = aimDelta }.WithButton(MouseButton.Left));
                     }
                     else
                     {
