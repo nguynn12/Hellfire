@@ -29,5 +29,6 @@ MonoBehaviour:
   _viewmodelPrefab: {fileID: 100000, guid: a0297d31fa8642019626d028625dca00, type: 3}
   _worldModelPrefab: {fileID: 100000, guid: 6c623566d22e48e0b503385de52027c6, type: 3}
   _fireSound: {fileID: 8300000, guid: 2582c34857fdf1945a6dba673b0c145c, type: 3}
-  _reloadSound: {fileID: 0}
+  _reloadSound: {fileID: 8300000, guid: d4ddcb52a7df572bae44b7c471edd9db, type: 3}
+  _equipSound: {fileID: 8300000, guid: a826bf824152543fbc3019f5f3c4371b, type: 3}
   _emptySound: {fileID: 0}

@@ -99,6 +99,7 @@ namespace Hellfire.Combat
             ? Mathf.Clamp01(1f - _reloadTimer / _activeReloadDuration) : 0f;
         public int GlobalUpgradeLevel => GlobalUpgradeLevelNet.Value;
         public bool IsAimingDownSights { get; set; }
+        internal AudioSource PresentationAudioSource => _audioSource;
 
         private void Awake()
         {
@@ -303,11 +304,6 @@ namespace Hellfire.Combat
             _activeReloadDuration = _currentWeapon.ReloadTime;
             _reloadTimer = _activeReloadDuration;
             OnReloadStateChanged?.Invoke(true);
-
-            if (_audioSource != null && _currentWeapon.ReloadSound != null)
-            {
-                _audioSource.PlayOneShot(_currentWeapon.ReloadSound);
-            }
         }
 
         private void CompleteReload()
@@ -371,11 +367,6 @@ namespace Hellfire.Combat
             float finalAps = _currentWeapon.AttackRateAPS * GlobalAttackSpeedMultiplierNet.Value;
             _nextFireTime = Time.time + (1.0f / Mathf.Max(0.1f, finalAps));
             OnWeaponFired?.Invoke();
-
-            if (_audioSource != null && _currentWeapon.FireSound != null)
-            {
-                _audioSource.PlayOneShot(_currentWeapon.FireSound);
-            }
 
             Vector3 cameraPos = _playerCamera.transform.position;
             Vector3 cameraForward = _playerCamera.transform.forward;
