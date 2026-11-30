@@ -23,7 +23,7 @@ using TMPro;
 namespace Hellfire.Networking
 {
     // Compiled only into the QA build. Both players use the real scene and Netcode APIs.
-    internal sealed class PhaseOneLoopbackSmoke : MonoBehaviour
+    internal sealed partial class PhaseOneLoopbackSmoke : MonoBehaviour
     {
         private const ushort Port = 17781;
         private const string Tag = "[PHASE1]";
@@ -148,6 +148,7 @@ namespace Hellfire.Networking
             var dungeon = DungeonManager.Instance;
             var grid = dungeon.Generator.ActiveGrid;
             bool captureDungeonVfx = Environment.GetEnvironmentVariable("HELLFIRE_QA_VFX") == "1";
+            bool checkWeaponMotion = Environment.GetEnvironmentVariable("HELLFIRE_QA_WEAPON_MOTION") == "1";
             string signature = string.Join(";", grid.Rooms.Values
                 .OrderBy(room => room.GridPosition.x).ThenBy(room => room.GridPosition.y)
                 .Select(room => $"{room.GridPosition}:{room.RoomType}:{room.Theme?.name}:{room.Size}:{room.ObstacleBounds.Count}"));
@@ -185,6 +186,11 @@ namespace Hellfire.Networking
                     yield return CaptureBiomes(dungeon.Generator, grid);
                     if (_finished) yield break;
                 }
+            }
+            if (_host && checkWeaponMotion)
+            {
+                yield return CheckWeaponPresentation(grid.SpawnRoom);
+                if (_finished) yield break;
             }
             if (_host && !string.IsNullOrEmpty(_captureDirectory))
             {
@@ -245,17 +251,35 @@ namespace Hellfire.Networking
 
             if (!_host && !_testGameOver)
             {
-                yield return CheckClientLoot(captureDungeonVfx);
+                yield return CheckClientLoot(captureDungeonVfx || checkWeaponMotion);
                 if (_finished) yield break;
                 yield return CheckBossFight(NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>(),
                     Keyboard.current, InputSystem.AddDevice<Mouse>(), grid.BossRoom);
                 if (_finished) yield break;
             }
 
+            if (!_host && _testGameOver && checkWeaponMotion)
+            {
+                var player = NetworkManager.Singleton.LocalClient.PlayerObject;
+                var health = player.GetComponent<Health>();
+                var viewmodel = player.GetComponentInChildren<WeaponViewmodelPresenter>(true);
+                yield return WaitFor(() => health.IsDowned.Value && viewmodel != null && !viewmodel.CanShow,
+                    "downed hides local weapon viewmodel", 140f);
+                if (_finished) yield break;
+                Debug.Log(Tag + " WEAPON_PRESENTATION_DOWNED_HIDDEN");
+            }
+
             GameState expected = _testGameOver ? GameState.GameOver : GameState.Victory;
             yield return WaitFor(() => GameManager.Instance?.CurrentState.Value == expected, $"replicated {expected}",
-                captureDungeonVfx && !_host && _testGameOver ? 140f : 45f);
+                (captureDungeonVfx || checkWeaponMotion) && !_host && _testGameOver ? 140f : 45f);
             if (_finished) yield break;
+            if (checkWeaponMotion)
+            {
+                var viewmodel = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponentInChildren<WeaponViewmodelPresenter>(true);
+                yield return WaitFor(() => viewmodel != null && !viewmodel.CanShow, "result hides local weapon viewmodel");
+                if (_finished) yield break;
+                Debug.Log(Tag + " WEAPON_PRESENTATION_RESULT_HIDDEN");
+            }
             Debug.Log(Tag + " " + expected.ToString().ToUpperInvariant() + " " + (_host ? "Host" : "Client"));
             string prefix = _testGameOver ? "GameOver" : "Victory";
             yield return WaitFor(() => GameObject.Find(prefix + "OverlayPanel") != null, "visible result panel");
@@ -421,11 +445,16 @@ namespace Hellfire.Networking
             yield return new WaitForEndOfFrame();
             var snapshot = ScreenCapture.CaptureScreenshotAsTexture();
             if (snapshot == null) { Fail("Screenshot " + screen); yield break; }
+            SaveScreenshot(screen, snapshot);
+            Destroy(snapshot);
+        }
+
+        private void SaveScreenshot(string screen, Texture2D snapshot)
+        {
             Directory.CreateDirectory(_captureDirectory);
             string role = _host ? "Host" : "Client";
             File.WriteAllBytes(Path.Combine(_captureDirectory, screen + "-" + role + ".png"), snapshot.EncodeToPNG());
             Debug.Log($"{Tag} CAPTURE {screen} {role} {snapshot.width}x{snapshot.height}");
-            Destroy(snapshot);
         }
 
         private static PointerEventData PointerAt(RectTransform target, Vector2 localOffset)
