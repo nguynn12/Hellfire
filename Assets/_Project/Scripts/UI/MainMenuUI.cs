@@ -56,6 +56,7 @@ namespace Hellfire.UI
         [SerializeField] private Slider _masterVolumeSlider;
         [SerializeField] private TextMeshProUGUI _masterVolumeValueText;
         [SerializeField] private Toggle _reduceScreenShakeToggle;
+        private TMP_Text _environmentVfxText;
         private TMP_Text _shakeStateText;
         [SerializeField] private Button _settingsBackButton;
 
@@ -537,6 +538,33 @@ namespace Hellfire.UI
                 _shakeStateText = InfernalTheme.Label(row.transform, "ShakeStateText", "", 208, 0, 65, 44, 21);
                 _reduceScreenShakeToggle = toggle;
             }
+            if (_environmentVfxText == null)
+            {
+                var row = new GameObject("EnvironmentVfxButton", typeof(RectTransform), typeof(Image), typeof(Button));
+                row.transform.SetParent(panel, false);
+                InfernalTheme.Place(row.transform, new Vector2(.5f, .5f), 0, -160, 555, 48);
+                var button = row.GetComponent<Button>();
+                button.targetGraphic = row.GetComponent<Image>();
+                InfernalTheme.Button(button);
+                _environmentVfxText = InfernalTheme.Label(row.transform, "EnvironmentVfxValue", "", 0, 0, 490, 42, 23);
+                _environmentVfxText.raycastTarget = false;
+                button.onClick.AddListener(() =>
+                {
+                    GameSettings.SetEnvironmentVfx((EnvironmentVfxQuality)(((int)GameSettings.EnvironmentVfx + 1) % 3));
+                    UpdateEnvironmentVfxLabel();
+                });
+            }
+        }
+
+        private void UpdateEnvironmentVfxLabel()
+        {
+            if (_environmentVfxText == null) return;
+            _environmentVfxText.text = "Hiệu ứng môi trường: " + (GameSettings.EnvironmentVfx switch
+            {
+                EnvironmentVfxQuality.High => "CAO",
+                EnvironmentVfxQuality.Low => "THẤP",
+                _ => "TẮT"
+            });
         }
 
         private void UpdateShakeState(bool on)
@@ -559,6 +587,7 @@ namespace Hellfire.UI
         private void LoadSettings()
         {
             GameSettings.EnsureInitialized();
+            UpdateEnvironmentVfxLabel();
 
             float sensitivity = GameSettings.MouseSensitivity;
             if (_mouseSensitivitySlider != null)

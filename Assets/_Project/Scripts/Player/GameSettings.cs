@@ -7,12 +7,16 @@ using UnityEngine;
 
 namespace Hellfire.Player
 {
+    public enum EnvironmentVfxQuality { Off, Low, High }
+
     public static class GameSettings
     {
         public const string KeyFOV = "FieldOfView";
         public const string KeyMasterVolume = "MasterVolume";
         public const string KeyReduceScreenShake = "ReduceScreenShake";
         public const string KeyMouseSensitivity = "MouseSensitivity";
+        private const string KeyEnvironmentVfx = "EnvironmentVfxQuality";
+        public const EnvironmentVfxQuality DefaultEnvironmentVfx = EnvironmentVfxQuality.Low;
 
         public const float DefaultFOV = 90.0f;
         public const float MinFOV = 70.0f;
@@ -26,6 +30,7 @@ namespace Hellfire.Player
         private static float _masterVolume = DefaultVolume;
         private static bool _reduceScreenShake = false;
         private static float _mouseSensitivity = DefaultSensitivity;
+        private static EnvironmentVfxQuality _environmentVfx;
 
         public static event Action<float> OnFOVChanged;
         public static event Action<float> OnMasterVolumeChanged;
@@ -67,6 +72,15 @@ namespace Hellfire.Player
             }
         }
 
+        public static EnvironmentVfxQuality EnvironmentVfx
+        {
+            get
+            {
+                EnsureInitialized();
+                return _environmentVfx;
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         public static void EnsureInitialized()
         {
@@ -77,6 +91,8 @@ namespace Hellfire.Player
             _masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyMasterVolume, DefaultVolume));
             _reduceScreenShake = PlayerPrefs.GetInt(KeyReduceScreenShake, 0) == 1;
             _mouseSensitivity = Mathf.Max(0.1f, PlayerPrefs.GetFloat(KeyMouseSensitivity, DefaultSensitivity));
+            int vfx = PlayerPrefs.GetInt(KeyEnvironmentVfx, (int)DefaultEnvironmentVfx);
+            _environmentVfx = vfx >= 0 && vfx <= (int)EnvironmentVfxQuality.High ? (EnvironmentVfxQuality)vfx : DefaultEnvironmentVfx;
 
             AudioListener.volume = _masterVolume;
         }
@@ -114,6 +130,14 @@ namespace Hellfire.Player
             EnsureInitialized();
             _mouseSensitivity = Mathf.Max(0.1f, value);
             PlayerPrefs.SetFloat(KeyMouseSensitivity, _mouseSensitivity);
+            PlayerPrefs.Save();
+        }
+
+        public static void SetEnvironmentVfx(EnvironmentVfxQuality value)
+        {
+            EnsureInitialized();
+            _environmentVfx = value;
+            PlayerPrefs.SetInt(KeyEnvironmentVfx, (int)value);
             PlayerPrefs.Save();
         }
     }

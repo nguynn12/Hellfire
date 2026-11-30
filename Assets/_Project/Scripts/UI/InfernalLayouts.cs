@@ -55,8 +55,8 @@ namespace Hellfire.UI
             SettingRow(settings, "Sensitivity", 137);
             SettingRow(settings, "Fov", 60);
             SettingRow(settings, "Volume", -17);
-            Place(settings, "ScreenShakeToggle", 0, -110, 555, 64);
-            Place(settings, "SettingsBackBtn", 0, -200, 324, 60);
+            Place(settings, "ScreenShakeToggle", 0, -95, 555, 58);
+            Place(settings, "SettingsBackBtn", 0, -237, 324, 60);
             Dim(Find(root, "DisconnectModal"), .89f);
             Paint(Find(root, "ModalBox"), "Panel", Color.white);
             Type(root, "DisconnectTitle", 38, Gold, true);
