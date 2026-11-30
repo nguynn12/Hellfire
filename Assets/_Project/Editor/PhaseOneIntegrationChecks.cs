@@ -59,6 +59,7 @@ namespace Hellfire.EditorTools
                 if (missing != 0 || badMaterials != 0)
                     throw new InvalidOperationException("Scene or prefab validation failed.");
                 ValidateInfernalSprites();
+                ValidateFirstPersonAssets();
                 var lava = AssetDatabase.LoadAssetAtPath<Hellfire.Dungeon.DungeonArtSet>("Assets/_Project/Art/GameplayVisuals/Lava.asset");
                 var ice = AssetDatabase.LoadAssetAtPath<Hellfire.Dungeon.DungeonArtSet>("Assets/_Project/Art/GameplayVisuals/Ice.asset");
                 if (lava == null || ice == null || lava.AmbientVfx == null || ice.AmbientVfx == null ||
@@ -98,6 +99,30 @@ namespace Hellfire.EditorTools
                     throw new InvalidOperationException("Missing nine-slice border for " + name);
             }
             Debug.Log("[PHASE1] INFERNAL_SPRITES=11 NINE_SLICE=4");
+        }
+
+        private static void ValidateFirstPersonAssets()
+        {
+            const string data = "Assets/_Project/Data/Weapons/";
+            const string arms = "Assets/_Project/Art/Characters/Player/FPSArmsSaiga/";
+            var reload = AssetDatabase.LoadAssetAtPath<AnimationClip>(arms + "PlayerTestAnimations/Saiga_Reload_Fast.anim");
+            var rig = AssetDatabase.LoadAssetAtPath<GameObject>(arms + "Arm_saiga_remake.fbx");
+            if (reload == null || rig == null)
+                throw new InvalidOperationException("Missing imported first-person arms or Saiga animation.");
+            string[] bindings = AnimationUtility.GetCurveBindings(reload).Select(binding => binding.path).Distinct().ToArray();
+            Debug.Log($"[PHASE1] ARMS_AUDIT skinned={rig.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length} " +
+                $"reloadBindings={bindings.Length} saiga={bindings.Contains("Rig/Saiga")} pmag={bindings.Contains("Rig/Pmag")} " +
+                $"camera={bindings.Contains("Rig/Root/Head_Cam/Camera")}");
+            foreach (string id in new[] { "Pistol", "SMG", "Shotgun", "Rifle" })
+            {
+                var weapon = AssetDatabase.LoadAssetAtPath<Hellfire.Combat.WeaponData>(data + id + "_Data.asset");
+                var prefab = weapon != null ? weapon.ViewmodelPrefab : null;
+                if (prefab == null || prefab.GetComponentsInChildren<MeshRenderer>(true).Length == 0 ||
+                    prefab.GetComponentsInChildren<Renderer>(true).Any(r => r.sharedMaterials.Any(material => material == null)))
+                    throw new InvalidOperationException("Incomplete first-person prefab for " + id);
+                Debug.Log($"[PHASE1] WEAPON_ASSET {id} rig={prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length} " +
+                    $"animator={prefab.GetComponentsInChildren<Animator>(true).Length} fire={weapon.FireSound != null} reload={weapon.ReloadSound != null}");
+            }
         }
 
         private static int ScanHierarchy(GameObject root, string path)

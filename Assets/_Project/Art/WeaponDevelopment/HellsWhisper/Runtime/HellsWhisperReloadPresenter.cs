@@ -14,6 +14,7 @@ namespace Hellfire.WeaponDevelopment
         [SerializeField] Camera _camera;
         [SerializeField] HellsWhisperReloadPresentation _presentation;
         [SerializeField] Renderer _fallbackRenderer;
+        WeaponViewmodelPresenter _viewmodel;
         Transform _root,_pivot;MeshRenderer _model;Material _material;
         ReloadKeyframeDataTask08 _motion;
         readonly HellsWhisperBloodPresence _blood=new HellsWhisperBloodPresence();
@@ -32,6 +33,7 @@ namespace Hellfire.WeaponDevelopment
         {
             if(_controller==null)_controller=GetComponentInParent<WeaponController>();
             if(_camera==null)_camera=GetComponentInParent<Camera>();
+            _viewmodel=GetComponent<WeaponViewmodelPresenter>();
         }
         void OnEnable()
         {
@@ -56,18 +58,20 @@ namespace Hellfire.WeaponDevelopment
         }
         static void DestroyOwned(UnityEngine.Object value)
         {if(Application.isPlaying)Destroy(value);else DestroyImmediate(value);}
+        bool Managed => _viewmodel!=null && _viewmodel.isActiveAndEnabled;
         bool Eligible => _controller!=null && _controller.isActiveAndEnabled && GameModeHelper.CanLocalControl(_controller)
-            && _controller.CurrentWeaponData!=null && _controller.CurrentWeaponData.WeaponId=="pistol"
+            && (Managed ? _viewmodel.CanShow && _viewmodel.PresentedWeapon?.WeaponId=="pistol" : _controller.CurrentWeaponData?.WeaponId=="pistol")
             && _camera!=null && _camera.isActiveAndEnabled;
         void ReloadChanged(bool reloading)
         {if(!reloading)ResetPresentation();}
-        void WeaponChanged(string _) {ResetPresentation();if(!Eligible)SetVisible(false);}
+        void WeaponChanged(string _) {if(_controller.CurrentWeaponData?.WeaponId!="pistol")ResetPresentation();if(!Eligible)SetVisible(false);}
         void LateUpdate()
         {
             if(!Eligible){ResetPresentation();SetVisible(false);return;}
             if(_root==null)Build();
             SetVisible(true);
-            if(!_controller.IsReloading){ResetPresentation();return;}
+            if(Managed) WeaponViewmodelPresenter.ApplyPose(_root,_presentation.viewmodelOffset,_viewmodel.CurrentPose);
+            if(!_controller.IsReloading || _controller.CurrentWeaponData?.WeaponId!="pistol"){ResetPresentation();return;}
             // No elapsed time, coroutine or second timer in this component.
             ApplyProgress(_controller.ReloadProgress);
         }
@@ -130,7 +134,7 @@ namespace Hellfire.WeaponDevelopment
         void SetVisible(bool visible)
         {
             if(_root!=null&&_root.gameObject.activeSelf!=visible)_root.gameObject.SetActive(visible);
-            if(_fallbackRenderer==null)return;
+            if(_fallbackRenderer==null||Managed)return;
             if(visible&&!_fallbackHidden){_fallbackWasEnabled=_fallbackRenderer.enabled;_fallbackRenderer.enabled=false;_fallbackHidden=true;}
             else if(!visible&&_fallbackHidden){_fallbackRenderer.enabled=_fallbackWasEnabled;_fallbackHidden=false;}
         }

@@ -72,6 +72,7 @@ namespace Hellfire.Player
         public bool IsGrounded => _characterController != null && _characterController.isGrounded;
         public float WalkSpeed => _walkSpeed;
         public float SprintSpeed => _sprintSpeed;
+        public bool IsSprinting { get; private set; }
         public Camera PlayerCamera => _playerCamera;
         public float StaminaFraction => _stamina / Mathf.Max(1f, _maxStamina);
         public bool IsOnlineMode
@@ -308,6 +309,7 @@ namespace Hellfire.Player
 
         private void Update()
         {
+            IsSprinting = false;
             if (!GameModeHelper.CanLocalControl(this))
             {
                 return;
@@ -412,7 +414,7 @@ namespace Hellfire.Player
             // 2. Xác định tốc độ (đi bộ, chạy nhanh, đi lùi)
             bool wantsSprint = Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
             bool isMovingBackward = moveInput.y < -0.1f;
-            bool isSprinting = UpdateSprintStamina(wantsSprint && !isMovingBackward && moveInput.sqrMagnitude > 0.01f);
+            IsSprinting = UpdateSprintStamina(wantsSprint && !isMovingBackward && moveInput.sqrMagnitude > 0.01f);
 
             float currentSpeed;
             if (isMovingBackward)
@@ -420,7 +422,7 @@ namespace Hellfire.Player
                 // Đi lùi: 70% walkSpeed (Mục 1.3)
                 currentSpeed = _walkSpeed * _backwardMultiplier;
             }
-            else if (isSprinting)
+            else if (IsSprinting)
             {
                 currentSpeed = _sprintSpeed;
             }
