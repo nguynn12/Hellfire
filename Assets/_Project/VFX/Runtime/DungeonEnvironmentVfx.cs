@@ -21,8 +21,10 @@ namespace Hellfire.Vfx
         private MaterialPropertyBlock _properties;
         private float _nextRefresh;
 #if HELLFIRE_PHASE1_SMOKE
-        internal bool LegacyBudget { get; private set; }
+        internal EnvironmentVfxQuality? QualityOverride;
+        internal bool ControlledPlayback;
 #endif
+        private EnvironmentVfxQuality _appliedQuality = EnvironmentVfxQuality.Off;
 
         internal sealed class Emitter
         {
@@ -30,13 +32,27 @@ namespace Hellfire.Vfx
             public GameObject Instance;
             public Vector3 Position;
             public ParticleSystem[] Systems;
+            public LayerBudget[] Budgets;
             public ParticleSystemRenderer[] HazeRenderers;
             public Color[] HazeColors;
             public float HazeFade = -1f;
         }
 
         public IReadOnlyList<Emitter> Emitters => _emitters;
-        public bool EffectsEnabled { get; set; } = true;
+        internal readonly struct LayerBudget
+        {
+            public readonly float Rate, Width, Height;
+            public readonly bool Haze, Ash;
+
+            public LayerBudget(ParticleSystem system, bool haze, bool ash)
+            {
+                Rate = system.emission.rateOverTimeMultiplier;
+                Width = system.main.startSizeXMultiplier;
+                Height = system.main.startSizeYMultiplier;
+                Haze = haze;
+                Ash = ash;
+            }
+        }
 
         private void Awake() => _properties = new MaterialPropertyBlock();
 
@@ -64,6 +80,7 @@ namespace Hellfire.Vfx
                 instance.name = prefab.name;
                 instance.transform.localScale = Vector3.one * scale;
                 var systems = instance.GetComponentsInChildren<ParticleSystem>();
+                var budgets = new LayerBudget[systems.Length];
                 var hazeRenderers = new List<ParticleSystemRenderer>(2);
                 var hazeColors = new List<Color>(2);
                 for (int layer = 0; layer < systems.Length; layer++)
@@ -77,7 +94,10 @@ namespace Hellfire.Vfx
                     var renderer = system.GetComponent<ParticleSystemRenderer>();
                     bool haze = system.GetComponent<EnvironmentParticleDepth>() != null;
                     bool detailHaze = haze && prefab.name == "FrozenMist" && hazeRenderers.Count > 0;
-                    ApplyBudget(system, haze, detailHaze);
+                    var emission = system.emission;
+                    emission.rateOverTimeMultiplier *= .60f;
+                    if (haze) ScaleHaze(system, detailHaze);
+                    budgets[layer] = new LayerBudget(system, haze, prefab.name == "LavaEmber" && layer == 1);
                     if (haze)
                     {
                         hazeRenderers.Add(renderer);
@@ -88,60 +108,60 @@ namespace Hellfire.Vfx
                 _emitters.Add(new Emitter
                 {
                     Room = room.GridPosition, Instance = instance, Position = position, Systems = systems,
+                    Budgets = budgets,
                     HazeRenderers = hazeRenderers.ToArray(), HazeColors = hazeColors.ToArray()
                 });
                 return;
             }
         }
 
-        private void ApplyBudget(ParticleSystem system, bool haze, bool detailHaze)
+        private static void ScaleHaze(ParticleSystem system, bool detail)
         {
-            var emission = system.emission;
-            emission.rateOverTimeMultiplier *= .60f;
-            if (haze) ScaleHaze(system, detailHaze, true);
-        }
-
-        private static void ScaleHaze(ParticleSystem system, bool detail, bool optimized)
-        {
-            static float Factor(float value, bool smaller) => smaller ? value : 1f / value;
             var main = system.main;
-            main.startSizeXMultiplier *= Factor(detail ? .70f : .82f, optimized);
-            main.startSizeYMultiplier *= Factor(detail ? .66f : .78f, optimized);
-            main.startLifetimeMultiplier *= Factor(detail ? .67f : .82f, optimized);
+            main.startSizeXMultiplier *= detail ? .70f : .82f;
+            main.startSizeYMultiplier *= detail ? .66f : .78f;
+            main.startLifetimeMultiplier *= detail ? .67f : .82f;
             var emission = system.emission;
-            emission.rateOverTimeMultiplier *= Factor(detail ? .72f : .88f, optimized);
+            emission.rateOverTimeMultiplier *= detail ? .72f : .88f;
             var shape = system.shape;
-            shape.scale = Vector3.Scale(shape.scale, new Vector3(Factor(.85f, optimized), 1f, Factor(.86f, optimized)));
+            shape.scale = Vector3.Scale(shape.scale, new Vector3(.85f, 1f, .86f));
             var velocity = system.velocityOverLifetime;
-            velocity.xMultiplier *= Factor(.74f, optimized);
+            velocity.xMultiplier *= .74f;
         }
 
-#if HELLFIRE_PHASE1_SMOKE
-        internal void SetLegacyBudget(bool legacy, Vector3 observer)
+        private void ApplyQuality(EnvironmentVfxQuality quality)
         {
-            if (LegacyBudget == legacy) return;
-            Refresh(null);
-            LegacyBudget = legacy;
+            bool low = quality == EnvironmentVfxQuality.Low;
             foreach (var emitter in _emitters)
             {
+                if (emitter.Instance.activeSelf) Stop(emitter);
                 emitter.HazeFade = -1f;
-                for (int i = 0; i < emitter.HazeRenderers.Length; i++)
+                for (int i = 0; i < emitter.Systems.Length; i++)
                 {
-                    var renderer = emitter.HazeRenderers[i];
-                    ScaleHaze(renderer.GetComponent<ParticleSystem>(), i > 0, !legacy);
-                    renderer.enabled = true;
-                    renderer.SetPropertyBlock(null);
+                    var system = emitter.Systems[i];
+                    var budget = emitter.Budgets[i];
+                    // Low keeps glowing motes and a few ash flecks. Soft translucent quads are High only.
+                    system.gameObject.SetActive(!low || !budget.Haze);
+                    var emission = system.emission;
+                    emission.rateOverTimeMultiplier = budget.Rate * (low ? (budget.Ash ? .40f : .75f) : 1f);
+                    var main = system.main;
+                    main.startSizeXMultiplier = budget.Width * (low ? .8f : 1f);
+                    main.startSizeYMultiplier = budget.Height * (low ? .8f : 1f);
                 }
             }
-            Refresh(observer);
+            _appliedQuality = quality;
         }
-#endif
+
+        private static void Stop(Emitter emitter)
+        {
+            foreach (var system in emitter.Systems)
+                if (system.gameObject.activeSelf)
+                    system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+            emitter.Instance.SetActive(false);
+        }
 
         private void UpdateHaze(Emitter emitter, Vector3 observer)
         {
-#if HELLFIRE_PHASE1_SMOKE
-            if (LegacyBudget) return;
-#endif
             float distance = Vector3.Distance(observer, emitter.Position);
             float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(HazeStartFade, HazeEndFade, distance));
             if (Mathf.Approximately(fade, emitter.HazeFade)) return;
@@ -173,6 +193,9 @@ namespace Hellfire.Vfx
 
         private void LateUpdate()
         {
+#if HELLFIRE_PHASE1_SMOKE
+            if (ControlledPlayback) return;
+#endif
             if (Time.unscaledTime < _nextRefresh) return;
             _nextRefresh = Time.unscaledTime + RefreshInterval;
             var camera = PlayerMovement.LocalInstance?.PlayerCamera;
@@ -181,22 +204,30 @@ namespace Hellfire.Vfx
 
         internal void Refresh(Vector3? observer)
         {
+            var quality = GameSettings.EnvironmentVfx;
+#if HELLFIRE_PHASE1_SMOKE
+            quality = QualityOverride ?? quality;
+#endif
+            if (quality != _appliedQuality) ApplyQuality(quality);
+            bool low = quality == EnvironmentVfxQuality.Low;
+            int limit = low ? 1 : ActiveLimit;
+            float range = low ? 16f : Range;
             for (int i = 0; i < ActiveLimit; i++)
             {
                 _nearest[i] = null;
-                _distances[i] = Range * Range;
+                _distances[i] = range * range;
             }
 
-            if (EffectsEnabled && observer.HasValue)
+            if (quality != EnvironmentVfxQuality.Off && observer.HasValue)
             {
                 foreach (var candidate in _emitters)
                 {
                     float distance = (observer.Value - candidate.Position).sqrMagnitude;
                     if (candidate.Instance.activeSelf) distance *= .86f; // Hysteresis near the boundary.
-                    for (int slot = 0; slot < ActiveLimit; slot++)
+                    for (int slot = 0; slot < limit; slot++)
                     {
                         if (distance >= _distances[slot]) continue;
-                        for (int shift = ActiveLimit - 1; shift > slot; shift--)
+                        for (int shift = limit - 1; shift > slot; shift--)
                         {
                             _nearest[shift] = _nearest[shift - 1];
                             _distances[shift] = _distances[shift - 1];
@@ -211,23 +242,19 @@ namespace Hellfire.Vfx
             foreach (var emitter in _emitters)
             {
                 bool active = System.Array.IndexOf(_nearest, emitter) >= 0;
-                if (active) UpdateHaze(emitter, observer.Value);
+                if (active && !low) UpdateHaze(emitter, observer.Value);
                 if (active == emitter.Instance.activeSelf) continue;
                 if (active)
                 {
                     emitter.Instance.SetActive(true);
                     foreach (var system in emitter.Systems)
                     {
+                        if (!system.gameObject.activeSelf) continue;
                         system.Simulate(2.75f, false, true);
                         system.Play(false);
                     }
                 }
-                else
-                {
-                    foreach (var system in emitter.Systems)
-                        system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    emitter.Instance.SetActive(false);
-                }
+                else Stop(emitter);
             }
         }
     }

@@ -32,6 +32,8 @@ namespace Hellfire.Networking
         private bool _testGameOver;
         private bool _finished;
         private string _captureDirectory;
+        private bool _vfxProfile;
+        private bool _vfxSolo;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void SetUp()
@@ -44,6 +46,8 @@ namespace Hellfire.Networking
             var smoke = root.AddComponent<PhaseOneLoopbackSmoke>();
             smoke._host = args.Contains("-hfPhase1Host");
             smoke._testGameOver = args.Contains("-hfPhase1GameOver");
+            smoke._vfxProfile = args.Contains("-hfVfxProfile");
+            smoke._vfxSolo = args.Contains("-hfVfxSolo");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
             smoke.StartCoroutine(smoke.Run());
         }
@@ -104,7 +108,7 @@ namespace Hellfire.Networking
             if (_host)
             {
                 File.WriteAllText(SyncFile, "Lobby");
-                if (!string.IsNullOrEmpty(_captureDirectory))
+                if (!_vfxProfile && !string.IsNullOrEmpty(_captureDirectory))
                 {
                     yield return WaitFor(() => NetworkManager.Singleton.ConnectedClientsIds.Count == 2, "two Lobby players");
                     if (_finished) yield break;
@@ -126,7 +130,7 @@ namespace Hellfire.Networking
                     yield return Capture("Lobby");
                     StartCoroutine(CaptureLoading());
                 }
-                yield return WaitFor(() => NetworkManager.Singleton.ConnectedClientsList.Count == 2 &&
+                yield return WaitFor(() => NetworkManager.Singleton.ConnectedClientsList.Count == (_vfxSolo ? 1 : 2) &&
                     NetworkManager.Singleton.ConnectedClientsList.All(client => client.PlayerObject != null) &&
                     NetworkManager.Singleton.ConnectedClientsList.Where(client => client.ClientId != NetworkManager.ServerClientId)
                         .All(client => client.PlayerObject.GetComponent<PlayerIdentity>()?.IsReady.Value == true), "both players ready");
@@ -148,19 +152,38 @@ namespace Hellfire.Networking
                 .OrderBy(room => room.GridPosition.x).ThenBy(room => room.GridPosition.y)
                 .Select(room => $"{room.GridPosition}:{room.RoomType}:{room.Theme?.name}:{room.Size}:{room.ObstacleBounds.Count}"));
             Debug.Log($"{Tag} PLAYING seed={dungeon.DungeonSeed.Value} rooms={grid.Rooms.Count} signature={signature}");
+            if (captureDungeonVfx || _vfxProfile)
+                if (!DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
+            if (_vfxProfile)
+            {
+                string done = Path.Combine(_captureDirectory, "profile.complete");
+                if (_host)
+                {
+                    yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "profiling after loading overlay");
+                    if (_finished) yield break;
+                    var camera = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>().PlayerCamera;
+                    yield return DungeonVfxSmoke.CaptureGameplay(dungeon.Generator, camera, Capture, _vfxSolo);
+                    File.WriteAllText(done, "Profile complete");
+                    yield return new WaitForSecondsRealtime(2f);
+                }
+                else
+                    yield return WaitFor(() => File.Exists(done), "Host completed VFX profiling", 480f);
+                if (!_finished)
+                {
+                    Debug.Log(Tag + " VFX_PROFILE_COMPLETE");
+                    Application.Quit(0);
+                }
+                yield break;
+            }
             if (Environment.GetEnvironmentVariable("HELLFIRE_QA_VISUALS") == "1")
             {
                 if (!CheckDungeonArt(dungeon.Generator, grid)) { Fail("Dungeon art or open gates/NavMesh"); yield break; }
-                if (captureDungeonVfx && !DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
                 if (_host)
                 {
                     yield return CheckViewmodels(grid.SpawnRoom);
                     if (_finished) yield break;
                     yield return CaptureBiomes(dungeon.Generator, grid);
                     if (_finished) yield break;
-                    if (captureDungeonVfx && !string.IsNullOrEmpty(_captureDirectory))
-                        yield return DungeonVfxSmoke.CaptureGameplay(dungeon.Generator,
-                            NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>().PlayerCamera, Capture);
                 }
             }
             if (_host && !string.IsNullOrEmpty(_captureDirectory))
@@ -424,7 +447,19 @@ namespace Hellfire.Networking
             var fov = GameObject.Find("FovSlider")?.GetComponent<Slider>();
             var volume = GameObject.Find("VolumeSlider")?.GetComponent<Slider>();
             var shake = GameObject.Find("ScreenShakeToggle")?.GetComponent<Toggle>();
-            if (fov == null || volume == null || shake == null) return false;
+            var vfx = GameObject.Find("EnvironmentVfxButton")?.GetComponent<Button>();
+            var vfxText = GameObject.Find("EnvironmentVfxValue")?.GetComponent<TMP_Text>();
+            if (fov == null || volume == null || shake == null || vfx == null || vfxText == null) return false;
+            var originalVfx = GameSettings.EnvironmentVfx;
+            bool vfxConnected = true;
+            for (int i = 0; i < 3; i++)
+            {
+                vfx.onClick.Invoke();
+                var expected = (EnvironmentVfxQuality)(((int)originalVfx + i + 1) % 3);
+                string label = expected == EnvironmentVfxQuality.High ? "CAO" : expected == EnvironmentVfxQuality.Low ? "THẤP" : "TẮT";
+                vfxConnected &= GameSettings.EnvironmentVfx == expected && PlayerPrefs.GetInt("EnvironmentVfxQuality") == (int)expected &&
+                    vfxText.text.EndsWith(label, StringComparison.Ordinal);
+            }
             float originalFov = fov.value;
             float originalVolume = volume.value;
             bool originalShake = shake.isOn;
@@ -433,7 +468,7 @@ namespace Hellfire.Networking
             var pointer = PointerAt(shake.transform as RectTransform, new Vector2(-190f, 0f));
             if (pointer != null) ExecuteEvents.Execute(shake.gameObject, pointer, ExecuteEvents.pointerClickHandler);
             var state = GameObject.Find("ShakeStateText")?.GetComponent<TMP_Text>();
-            bool connected = Mathf.Approximately(GameSettings.FieldOfView, fov.value) &&
+            bool connected = vfxConnected && Mathf.Approximately(GameSettings.FieldOfView, fov.value) &&
                 Mathf.Approximately(AudioListener.volume, volume.value) &&
                 GameSettings.ReduceScreenShake == shake.isOn && shake.isOn != originalShake &&
                 state?.text == (shake.isOn ? "BẬT" : "TẮT");
@@ -656,10 +691,18 @@ namespace Hellfire.Networking
                     "client approaches drop");
                 if (_finished) yield break;
                 Debug.Log($"{Tag} CLIENT_WALKS_TO_PICKUP point={loot.transform.position} player={local.transform.position}");
+                var start = local.transform.position;
+                var facing = local.transform.forward;
+                float startTime = Time.realtimeSinceStartup;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
-                yield return WaitFor(() => (loot == null || !loot.IsSpawned) && rewards > 0, "client receives one loot reward");
+                yield return WaitFor(() => (loot == null || !loot.IsSpawned) && rewards > 0 || Time.realtimeSinceStartup - startTime > 43f,
+                    "client receives one loot reward");
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 if (_finished) yield break;
+                Debug.Log($"{Tag} LOOT_TRACE start={start:F3} facing={facing:F3} end={local.transform.position:F3} " +
+                    $"spawned={loot != null && loot.IsSpawned} rewards={rewards} seconds={Time.realtimeSinceStartup - startTime:F2}");
+                if (loot != null && loot.IsSpawned || rewards == 0)
+                { Fail("client receives one loot reward"); yield break; }
                 yield return new WaitForSecondsRealtime(.25f);
                 if (rewards != 1) { Fail("Loot reward duplicated"); yield break; }
                 Debug.Log(Tag + " CLIENT_PICKUP_ONCE " + (expectedWeapon == null ? "POWERUP" : "WEAPON"));
