@@ -120,6 +120,7 @@ namespace Hellfire.Combat
         [SerializeField] private GameObject _worldModelPrefab;
         [SerializeField] private AudioClip _fireSound;
         [SerializeField] private AudioClip _reloadSound;
+        [SerializeField] private AudioClip _equipSound;
         [SerializeField] private AudioClip _emptySound;
 
         // Getters
@@ -167,6 +168,7 @@ namespace Hellfire.Combat
         public GameObject WorldModelPrefab => _worldModelPrefab;
         public AudioClip FireSound => _fireSound;
         public AudioClip ReloadSound => _reloadSound;
+        public AudioClip EquipSound => _equipSound;
         public AudioClip EmptySound => _emptySound;
 
         /// <summary>

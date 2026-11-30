@@ -275,9 +275,19 @@ namespace Hellfire.Networking
             if (_finished) yield break;
             if (checkWeaponMotion)
             {
-                var viewmodel = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponentInChildren<WeaponViewmodelPresenter>(true);
+                var local = NetworkManager.Singleton.LocalClient.PlayerObject;
+                var viewmodel = local.GetComponentInChildren<WeaponViewmodelPresenter>(true);
                 yield return WaitFor(() => viewmodel != null && !viewmodel.CanShow, "result hides local weapon viewmodel");
                 if (_finished) yield break;
+                var remote = FindObjectsByType<WeaponController>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                    .Where(player => player.IsSpawned && !player.IsOwner).ToArray();
+                if (remote.Length == 0 || remote.Any(player =>
+                    player.GetComponentInChildren<WeaponViewmodelPresenter>(true)?.Audio != null ||
+                    player.PresentationAudioSource != null && player.PresentationAudioSource.isPlaying) ||
+                    viewmodel.Audio != null && viewmodel.Audio.HandlingSource.isPlaying ||
+                    local.GetComponent<WeaponController>().PresentationAudioSource.isPlaying)
+                { Fail("remote or completed match played local weapon audio"); yield break; }
+                Debug.Log($"{Tag} AUDIO_OWNER_ONLY remote={remote.Length}");
                 Debug.Log(Tag + " WEAPON_PRESENTATION_RESULT_HIDDEN");
             }
             Debug.Log(Tag + " " + expected.ToString().ToUpperInvariant() + " " + (_host ? "Host" : "Client"));
@@ -667,6 +677,8 @@ namespace Hellfire.Networking
                 "boss and local player in the encounter");
             if (_finished) yield break;
             var boss = BossStateMachine.ActiveBoss.GetComponent<Health>();
+            var presenter = movement.GetComponentInChildren<WeaponViewmodelPresenter>(true);
+            int beforeAudio = presenter?.Audio?.FirePlays ?? 0;
             if (GameObject.Find("BossHealthBarRoot") == null)
             { Fail("Boss health HUD missing during encounter"); yield break; }
             if (_host) yield return Capture("Boss");
@@ -682,6 +694,9 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
                 if (_host && (hits == 0 || startingHealth <= 0f || (boss != null && boss.CurrentHealth.Value > 0f)))
                 { Fail("Boss defeat did not follow confirmed input hits"); yield break; }
+                if (Environment.GetEnvironmentVariable("HELLFIRE_QA_WEAPON_AUDIO") == "1" &&
+                    (presenter?.Audio?.FirePlays ?? 0) <= beforeAudio)
+                { Fail("local weapon audio missing during real-input boss fight"); yield break; }
                 Debug.Log($"{Tag} BOSS_DEFEATED_WITH_INPUT role={(_host ? "Host" : "Client")} hits={hits}");
             }
             finally

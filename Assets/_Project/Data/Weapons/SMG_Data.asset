@@ -29,6 +29,7 @@ MonoBehaviour:
   _adsPosition: {x: 0, y: 0.075, z: 0.41}
   _viewmodelPrefab: {fileID: 1615717377440837701, guid: d485bc49fe13c4809a15151b98d162e5, type: 3}
   _worldModelPrefab: {fileID: 0}
-  _fireSound: {fileID: 0}
-  _reloadSound: {fileID: 0}
+  _fireSound: {fileID: 8300000, guid: c4f2abd169ce5f09a7fcc8c5903e2b6c, type: 3}
+  _reloadSound: {fileID: 8300000, guid: 5faa51135d13543f9e1bc05fb1dd5748, type: 3}
+  _equipSound: {fileID: 8300000, guid: 8ca5e460f9465fe08e3badcd30423224, type: 3}
   _emptySound: {fileID: 0}

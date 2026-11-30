@@ -120,8 +120,12 @@ namespace Hellfire.EditorTools
                 if (prefab == null || prefab.GetComponentsInChildren<MeshRenderer>(true).Length == 0 ||
                     prefab.GetComponentsInChildren<Renderer>(true).Any(r => r.sharedMaterials.Any(material => material == null)))
                     throw new InvalidOperationException("Incomplete first-person prefab for " + id);
+                if (weapon.FireSound == null || weapon.ReloadSound == null || weapon.EquipSound == null ||
+                    Mathf.Abs(weapon.ReloadSound.length - weapon.ReloadTime) > .02f)
+                    throw new InvalidOperationException("Missing or mistimed first-person audio for " + id);
                 Debug.Log($"[PHASE1] WEAPON_ASSET {id} rig={prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length} " +
-                    $"animator={prefab.GetComponentsInChildren<Animator>(true).Length} fire={weapon.FireSound != null} reload={weapon.ReloadSound != null}");
+                    $"animator={prefab.GetComponentsInChildren<Animator>(true).Length} " +
+                    $"fire={weapon.FireSound.name} reload={weapon.ReloadSound.name} equip={weapon.EquipSound.name}");
             }
         }
 

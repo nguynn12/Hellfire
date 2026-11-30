@@ -25,6 +25,7 @@ namespace Hellfire.Combat
         private float _sprintBlend, _travelBlend, _phase;
         private bool _wasVisible;
         private ViewmodelPose _reloadPose;
+        internal WeaponPresentationAudio Audio { get; private set; }
 
         public WeaponData PresentedWeapon { get; private set; }
         public bool CanShow { get; private set; }
@@ -48,12 +49,18 @@ namespace Hellfire.Combat
 
         private void OnEnable()
         {
-            if (_controller != null) _controller.OnWeaponFired += Fired;
+            if (_controller == null) return;
+            _controller.OnWeaponFired += Fired;
+            _controller.OnReloadStateChanged += ReloadChanged;
         }
 
         private void OnDisable()
         {
-            if (_controller != null) _controller.OnWeaponFired -= Fired;
+            if (_controller != null)
+            {
+                _controller.OnWeaponFired -= Fired;
+                _controller.OnReloadStateChanged -= ReloadChanged;
+            }
             CanShow = false;
             HideView();
         }
@@ -62,6 +69,19 @@ namespace Hellfire.Combat
         {
             _firedWeapon = _controller.CurrentWeaponData;
             _fireTime = Time.time;
+            LocalAudio()?.Fire(_firedWeapon);
+        }
+
+        private void ReloadChanged(bool active)
+        {
+            if (active) LocalAudio()?.Reload(_controller.CurrentWeaponData, _controller.ActiveReloadDuration);
+            else Audio?.EndReload();
+        }
+
+        private WeaponPresentationAudio LocalAudio()
+        {
+            if (!GameModeHelper.CanLocalControl(_controller) || _controller.PresentationAudioSource == null) return null;
+            return Audio ??= new WeaponPresentationAudio(_controller.PresentationAudioSource);
         }
 
         private void LateUpdate()
@@ -88,6 +108,7 @@ namespace Hellfire.Combat
                 if (_lowered >= 1f)
                 {
                     Show(target);
+                    if (!_controller.IsReloading) LocalAudio()?.Equip(target);
                     profile = WeaponPresentationMotion.For(target?.WeaponId);
                 }
             }
@@ -134,6 +155,7 @@ namespace Hellfire.Combat
 
         private void HideView()
         {
+            Audio?.Stop();
             if (_model != null) _model.SetActive(false);
             if (_placeholder != null) _placeholder.enabled = false;
             _model = null;
