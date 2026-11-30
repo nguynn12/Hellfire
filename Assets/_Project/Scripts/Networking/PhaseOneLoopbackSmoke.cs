@@ -778,7 +778,8 @@ namespace Hellfire.Networking
             var weapon = movement.GetComponent<WeaponController>();
             float deadline = Time.realtimeSinceStartup + timeout;
             float mouseGain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
-            while (!completed() && Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
+            while (movement != null && camera != null && GameManager.Instance != null && !completed() &&
+                   Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
             {
                 if (health.IsDowned.Value || health.IsDead.Value)
                 {
@@ -790,11 +791,12 @@ namespace Hellfire.Networking
                 }
                 var origin = camera.transform.position;
                 if (bossRoom && BossStateMachine.ActiveBoss is { } boss &&
-                    Vector3.Distance(boss.transform.position, origin) < 4.8f &&
+                    Vector3.Distance(boss.transform.position, origin) < 5.8f &&
                     TryChooseEscapeDirection(room, origin, boss.transform.position, out var escape))
                 {
                     InputSystem.QueueStateEvent(mouse, new MouseState { delta = AimDelta(camera, escape, mouseGain) });
-                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));
+                    InputSystem.QueueStateEvent(keyboard, Vector3.Angle(Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up), escape) < 24f
+                        ? new KeyboardState(Key.W, Key.LeftShift) : new KeyboardState());
                 }
                 else if (TryFindVisibleTarget(room, origin, out Vector3 point))
                 {
@@ -803,9 +805,12 @@ namespace Hellfire.Networking
                     if (bossRoom || _walkDungeon)
                     {
                         Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
-                        Key strafe = room.Contains(origin + right * 2f, 1f) ? Key.D : Key.A;
-                        if (_host && room.Contains(origin - right * 2f, 1f)) strafe = Key.A;
-                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(strafe));
+                        Vector3 strafe = _host ? -right : right;
+                        bool Clear(Vector3 step) => room.Contains(origin + step * 2f, 1f) &&
+                            !Physics.Raycast(origin, step, 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                        if (!Clear(strafe)) strafe = Clear(-strafe) ? -strafe : Vector3.zero;
+                        var keys = strafe == Vector3.zero ? new KeyboardState() : new KeyboardState(Vector3.Dot(strafe, right) > 0f ? Key.D : Key.A);
+                        InputSystem.QueueStateEvent(keyboard, keys);
                     }
                     else if (Vector3.Distance(point, origin) < 5f)
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
@@ -814,7 +819,9 @@ namespace Hellfire.Networking
                     if ((bossRoom || _walkDungeon) && weapon.CurrentWeaponData.IsAutomatic)
                     {
                         var state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Left);
-                        if (_walkDungeon && !bossRoom) state = state.WithButton(MouseButton.Right);
+                        if (_walkDungeon || bossRoom) state = state.WithButton(MouseButton.Right);
+                        if (bossRoom && Vector3.Angle(camera.transform.forward, direction) > 4.5f)
+                            state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Right);
                         InputSystem.QueueStateEvent(mouse, state);
                     }
                     else
@@ -836,7 +843,8 @@ namespace Hellfire.Networking
             }
             InputSystem.QueueStateEvent(mouse, new MouseState());
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            if (!completed()) Fail($"real-input fight did not finish in {room.RoomType}; playerHealth={health.CurrentHealth.Value}, " +
+            if (movement == null || GameManager.Instance == null) Fail($"session ended during {room.RoomType}");
+            else if (!completed()) Fail($"real-input fight did not finish in {room.RoomType}; playerHealth={health.CurrentHealth.Value}, " +
                 $"bossHealth={BossStateMachine.ActiveBoss?.GetComponent<Health>().CurrentHealth.Value}");
         }
 

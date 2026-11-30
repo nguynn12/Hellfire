@@ -243,13 +243,34 @@ namespace Hellfire.Networking
                 var treasure = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Treasure);
                 var route = FindRoute(grid, grid.SpawnRoom, treasure).Concat(FindRoute(grid, treasure, grid.BossRoom)).ToArray();
                 var cleared = new HashSet<Vector2Int>();
+                var previousRoom = grid.SpawnRoom;
                 for (int i = 0; i < route.Length; i++)
                 {
                     var room = route[i];
                     bool encounter = room.RoomType is DungeonRoomType.Combat or DungeonRoomType.Boss;
                     var target = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "LAN QA walk");
+                    if (encounter && !cleared.Contains(room.GridPosition))
+                    {
+                        var outward = (previousRoom.WorldCenter - room.WorldCenter).normalized;
+                        float halfWidth = Mathf.Abs(outward.x) > .5f ? room.Size.x * .5f : room.Size.y * .5f;
+                        var entry = room.WorldCenter + outward * (halfWidth - .9f) + Vector3.Cross(Vector3.up, outward) * (_host ? .55f : -.55f);
+                        yield return WalkTo(movement, keyboard, mouse, entry, .28f);
+                        if (_finished) yield break;
+                        Mark($"entry{i}-{(_host ? "Host" : "Client")}");
+                        yield return WaitMark($"entry{i}-{(_host ? "Client" : "Host")}");
+                        if (_finished) yield break;
+                        var forward = -outward;
+                        float gain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
+                        InputSystem.QueueDeltaStateEvent(mouse.delta, AimDelta(movement.PlayerCamera, forward, gain));
+                        yield return new WaitForSecondsRealtime(_host ? .4f : .33f);
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+                        yield return WaitFor(() => room.Contains(player.transform.position, 2f), "walk across encounter doorway", 4f);
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                        if (_finished) yield break;
+                    }
                     yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => room.Contains(player.transform.position, encounter ? 2.0f : 3.0f));
                     if (_finished) yield break;
+                    previousRoom = room;
                     Debug.Log($"{Tag} LAN_ROOM_ENTERED {i + 1}/{route.Length} {room.GridPosition} {room.RoomType}");
                     Mark($"room{i}-{(_host ? "Host" : "Client")}");
                     yield return WaitMark($"room{i}-{(_host ? "Client" : "Host")}");
@@ -257,6 +278,11 @@ namespace Hellfire.Networking
 
                     if (room == treasure)
                     {
+                        if (_host)
+                        {
+                            LogRuntimeMaterials(room);
+                            yield return CaptureMaterialComparison(treasure, i);
+                        }
                         yield return WalkLoot(movement, keyboard, mouse);
                         if (_finished) yield break;
                     }
@@ -267,6 +293,11 @@ namespace Hellfire.Networking
                         .Any(enemy => enemy.IsSpawned && room.Contains(enemy.transform.position)), "replicated gates closed and enemies spawned");
                     if (_finished) yield break;
                     Debug.Log($"{Tag} LAN_GATE_CLOSED {room.GridPosition}");
+                    if (_host)
+                    {
+                        LogRuntimeMaterials(room);
+                        yield return Capture($"Room-{i:00}-{room.RoomType}");
+                    }
                     Mark($"gate{i}-{(_host ? "Host" : "Client")}");
                     yield return WaitMark($"gate{i}-{(_host ? "Client" : "Host")}");
                     if (_finished) yield break;
@@ -340,7 +371,7 @@ namespace Hellfire.Networking
             float deadline = Time.realtimeSinceStartup + 30f;
             Vector3[] corners = Array.Empty<Vector3>();
             int corner = 0;
-            while (Time.realtimeSinceStartup < deadline && (stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
+            while (position != null && Time.realtimeSinceStartup < deadline && (stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
             {
                 if (corner >= corners.Length)
                 {
@@ -369,11 +400,42 @@ namespace Hellfire.Networking
                 yield return null;
             }
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (position == null) { Fail("session ended while walking"); yield break; }
             if ((stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
                 Fail($"walking to {target:F2} stalled at {position.position:F2}");
         }
 
         private static float PlanarDistance(Vector3 a, Vector3 b) => Vector3.ProjectOnPlane(a - b, Vector3.up).magnitude;
+
+        private static void LogRuntimeMaterials(DungeonRoomNode room)
+        {
+            var renderers = FindObjectsByType<MeshRenderer>().Where(renderer => room.Contains(renderer.bounds.center));
+            foreach (var renderer in renderers)
+                foreach (var material in renderer.sharedMaterials)
+                    if (material == null || material.shader == null || !material.shader.isSupported ||
+                        material.shader.name is "Standard" or "Hidden/InternalErrorShader")
+                        Debug.LogWarning($"{Tag} MATERIAL_ERROR {renderer.transform.root.name}/{renderer.name} material={material?.name} shader={material?.shader?.name}");
+            foreach (var enemy in FindObjectsByType<EnemyStateMachine>().Where(item => room.Contains(item.transform.position)))
+                foreach (var renderer in enemy.GetComponentsInChildren<MeshRenderer>())
+                    Debug.Log($"{Tag} MATERIAL_ENEMY {enemy.name}/{renderer.name} {renderer.sharedMaterial?.name} {renderer.sharedMaterial?.shader?.name}");
+        }
+
+        private IEnumerator CaptureMaterialComparison(DungeonRoomNode room, int step)
+        {
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_MATERIAL_COMPARE") != "1") yield break;
+            var chest = FindObjectsByType<LootChest>().FirstOrDefault(item => !item.IsBossChest && room.Contains(item.transform.position));
+            if (chest == null) yield break;
+            var renderers = chest.GetComponentsInChildren<MeshRenderer>().Where(renderer => renderer.name is "ChestBase" or "LidMesh").ToArray();
+            var materials = renderers.Select(renderer => renderer.sharedMaterial).ToArray();
+            for (int i = 0; i < renderers.Length; i++) renderers[i].sharedMaterial = null;
+            try { yield return Capture($"Room-{step:00}-Chest-FormerEmptySlots"); }
+            finally
+            {
+                for (int i = 0; i < renderers.Length; i++)
+                    if (renderers[i] != null) renderers[i].sharedMaterial = materials[i];
+            }
+            yield return Capture($"Room-{step:00}-Chest-URP");
+        }
 
         private IEnumerator WalkLoot(PlayerMovement movement, Keyboard keyboard, Mouse mouse)
         {
