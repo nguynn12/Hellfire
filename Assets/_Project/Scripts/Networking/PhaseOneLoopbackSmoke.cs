@@ -25,7 +25,8 @@ namespace Hellfire.Networking
     // Compiled only into the QA build. Both players use the real scene and Netcode APIs.
     internal sealed partial class PhaseOneLoopbackSmoke : MonoBehaviour
     {
-        private const ushort Port = 17781;
+        private static ushort Port => ushort.TryParse(Environment.GetEnvironmentVariable("HELLFIRE_QA_PORT"), out ushort port)
+            && port > 0 ? port : (ushort)17781;
         private const string Tag = "[PHASE1]";
         private static string SyncFile => Path.Combine(Path.GetTempPath(), "hellfire-qa-" + Port + "-lobby");
         private bool _host;
@@ -34,6 +35,7 @@ namespace Hellfire.Networking
         private string _captureDirectory;
         private bool _vfxProfile;
         private bool _vfxSolo;
+        private bool _walkDungeon;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void SetUp()
@@ -48,8 +50,9 @@ namespace Hellfire.Networking
             smoke._testGameOver = args.Contains("-hfPhase1GameOver");
             smoke._vfxProfile = args.Contains("-hfVfxProfile");
             smoke._vfxSolo = args.Contains("-hfVfxSolo");
+            smoke._walkDungeon = args.Contains("-hfLanWalk");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
-            smoke.StartCoroutine(smoke.Run());
+            smoke.StartCoroutine(args.Contains("-hfLanEdges") ? smoke.CheckLanEdges() : smoke.Run());
         }
 
         private IEnumerator Run()
@@ -90,7 +93,7 @@ namespace Hellfire.Networking
             if (!Click(entry)) { Fail("MainMenu action missing: " + entry); yield break; }
             string addressField = _host ? "HostRoomNameInput" : "JoinIpInput";
             string portField = _host ? "HostPortInput" : "JoinPortInput";
-            if (!Fill(addressField, _host ? "Phase1QA" : "127.0.0.1") || !Fill(portField, Port.ToString()) ||
+            if (!Fill(addressField, _host ? "Phase1QA" : QaHostAddress) || !Fill(portField, Port.ToString()) ||
                 !Click(_host ? "HostStartBtn" : "JoinConnectBtn"))
             { Fail("MainMenu connection form"); yield break; }
 
@@ -181,10 +184,13 @@ namespace Hellfire.Networking
                 if (!CheckDungeonArt(dungeon.Generator, grid)) { Fail("Dungeon art or open gates/NavMesh"); yield break; }
                 if (_host)
                 {
-                    yield return CheckViewmodels(grid.SpawnRoom);
-                    if (_finished) yield break;
-                    yield return CaptureBiomes(dungeon.Generator, grid);
-                    if (_finished) yield break;
+                    if (!_walkDungeon)
+                    {
+                        yield return CheckViewmodels(grid.SpawnRoom);
+                        if (_finished) yield break;
+                        yield return CaptureBiomes(dungeon.Generator, grid);
+                        if (_finished) yield break;
+                    }
                 }
             }
             if (_host && checkWeaponMotion)
@@ -225,7 +231,12 @@ namespace Hellfire.Networking
                 InputSystem.RemoveDevice(menuKeyboard);
             }
 
-            if (_host)
+            if (_walkDungeon)
+            {
+                yield return WalkDungeon(dungeon, grid);
+                if (_finished) yield break;
+            }
+            else if (_host)
             {
                 var manager = NetworkManager.Singleton;
                 var local = manager.LocalClient.PlayerObject;
@@ -249,7 +260,7 @@ namespace Hellfire.Networking
                 }
             }
 
-            if (!_host && !_testGameOver)
+            if (!_walkDungeon && !_host && !_testGameOver)
             {
                 yield return CheckClientLoot(captureDungeonVfx || checkWeaponMotion);
                 if (_finished) yield break;
@@ -771,7 +782,7 @@ namespace Hellfire.Networking
             {
                 if (health.IsDowned.Value || health.IsDead.Value)
                 {
-                    if (!bossRoom) break;
+                    if (!bossRoom && !_walkDungeon) break;
                     InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                     InputSystem.QueueStateEvent(mouse, new MouseState());
                     yield return new WaitForSecondsRealtime(.2f);
@@ -789,7 +800,7 @@ namespace Hellfire.Networking
                 {
                     Vector3 direction = (point - origin).normalized;
                     Vector2 aimDelta = AimDelta(camera, direction, mouseGain);
-                    if (bossRoom)
+                    if (bossRoom || _walkDungeon)
                     {
                         Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
                         Key strafe = room.Contains(origin + right * 2f, 1f) ? Key.D : Key.A;
@@ -800,9 +811,11 @@ namespace Hellfire.Networking
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
                     else
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                    if (bossRoom && weapon.CurrentWeaponData.IsAutomatic)
+                    if ((bossRoom || _walkDungeon) && weapon.CurrentWeaponData.IsAutomatic)
                     {
-                        InputSystem.QueueStateEvent(mouse, new MouseState { delta = aimDelta }.WithButton(MouseButton.Left));
+                        var state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Left);
+                        if (_walkDungeon && !bossRoom) state = state.WithButton(MouseButton.Right);
+                        InputSystem.QueueStateEvent(mouse, state);
                     }
                     else
                     {
@@ -918,8 +931,11 @@ namespace Hellfire.Networking
         private IEnumerator WaitFor(Func<bool> ready, string step, float timeout = 45f)
         {
             float deadline = Time.realtimeSinceStartup + timeout;
-            while (!ready() && Time.realtimeSinceStartup < deadline) yield return null;
-            if (!ready()) Fail(step);
+            while (!ready())
+            {
+                if (Time.realtimeSinceStartup >= deadline) { Fail(step); yield break; }
+                yield return null;
+            }
         }
 
         private void Fail(string step)

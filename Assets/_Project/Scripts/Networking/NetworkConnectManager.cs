@@ -129,11 +129,12 @@ namespace Hellfire.Networking
 
         public bool StartClient(string targetIp, ushort port = 7777)
         {
+            if (string.IsNullOrWhiteSpace(targetIp)) return false;
             _isShuttingDownIntentionally = false;
             DisconnectReason = string.Empty;
             _currentPort = port > 0 ? port : _defaultPort;
 
-            string ipToUse = string.IsNullOrWhiteSpace(targetIp) ? "127.0.0.1" : targetIp.Trim();
+            string ipToUse = targetIp.Trim();
             ConfigureTransport(ipToUse, _currentPort);
 
             var nm = NetworkManager.Singleton;
@@ -166,9 +167,13 @@ namespace Hellfire.Networking
             return success;
         }
 
-        public void Disconnect()
+        public void Disconnect() => ReturnToMenu(string.Empty);
+
+        private void ReturnToMenu(string reason)
         {
+            if (_isShuttingDownIntentionally) return;
             _isShuttingDownIntentionally = true;
+            DisconnectReason = reason;
 
             if (_connectTimeoutCoroutine != null)
             {
@@ -188,6 +193,11 @@ namespace Hellfire.Networking
                 nm.Shutdown();
             }
 
+            if (!string.IsNullOrEmpty(reason))
+            {
+                Debug.LogWarning($"[NetworkConnectManager] Điều hướng về Main Menu: {reason}");
+                OnDisconnectedWithReason?.Invoke(reason);
+            }
             SceneManager.LoadScene(_mainMenuSceneName);
         }
 
@@ -260,7 +270,7 @@ namespace Hellfire.Networking
             Debug.Log($"[NetworkConnectManager] Server đã dừng. (WasHost: {wasHost})");
             if (!_isShuttingDownIntentionally)
             {
-                TriggerDisconnectNotice("Mất kết nối với máy chủ.");
+                ReturnToMenu("Mất kết nối với máy chủ.");
             }
         }
 
@@ -308,24 +318,9 @@ namespace Hellfire.Networking
                         ? nm.DisconnectReason
                         : "Mất kết nối với chủ phòng.";
 
-                    TriggerDisconnectNotice(reason);
+                    ReturnToMenu(reason);
                 }
             }
-        }
-
-        private void TriggerDisconnectNotice(string reason)
-        {
-            DisconnectReason = reason;
-            Debug.LogWarning($"[NetworkConnectManager] Điều hướng về Main Menu: {reason}");
-
-            if (LanDiscovery.Instance != null)
-            {
-                LanDiscovery.Instance.StopBroadcasting();
-                LanDiscovery.Instance.StopListening();
-            }
-
-            OnDisconnectedWithReason?.Invoke(reason);
-            SceneManager.LoadScene(_mainMenuSceneName);
         }
 
         private void OnDestroy()
@@ -340,15 +335,14 @@ namespace Hellfire.Networking
 
         private System.Collections.IEnumerator ConnectTimeoutRoutine()
         {
-            yield return new WaitForSeconds(_connectTimeoutSeconds);
+            yield return new WaitForSecondsRealtime(_connectTimeoutSeconds);
 
             var nm = NetworkManager.Singleton;
             if (nm != null && !nm.IsServer && !nm.IsConnectedClient)
             {
                 Debug.LogWarning($"[NetworkConnectManager] Đã quá {_connectTimeoutSeconds}s chưa kết nối được tới Host!");
                 _connectTimeoutCoroutine = null;
-                Disconnect();
-                TriggerDisconnectNotice($"Không thể kết nối tới phòng sau {_connectTimeoutSeconds:F0} giây. Vui lòng kiểm tra địa chỉ IP và thử lại.");
+                ReturnToMenu($"Không thể kết nối tới phòng sau {_connectTimeoutSeconds:F0} giây. Vui lòng kiểm tra địa chỉ IP và thử lại.");
             }
         }
     }
