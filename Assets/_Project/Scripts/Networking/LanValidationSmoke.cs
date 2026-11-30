@@ -267,7 +267,7 @@ namespace Hellfire.Networking
                         yield return WaitFor(() => File.Exists(entryFile) && long.TryParse(File.ReadAllText(entryFile), out enterAt),
                             "synchronized doorway entry", 5f);
                         if (_finished) yield break;
-                        yield return WaitFor(() => DateTime.UtcNow.Ticks >= enterAt, "wait to cross the doorway", 3f);
+                        yield return CrossDoorway(movement, keyboard, mouse, room, -axis, enterAt);
                         if (_finished) yield break;
                     }
                     yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => room.Contains(player.transform.position, encounter ? 2.0f : 3.0f));
@@ -401,6 +401,26 @@ namespace Hellfire.Networking
 
         private static float PlanarDistance(Vector3 a, Vector3 b) => Vector3.ProjectOnPlane(a - b, Vector3.up).magnitude;
 
+        private IEnumerator CrossDoorway(PlayerMovement movement, Keyboard keyboard, Mouse mouse,
+            DungeonRoomNode room, Vector3 forward, long enterAt)
+        {
+            var camera = movement.PlayerCamera;
+            float gain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
+            // The server already has the host pose. Lead with the client to allow its owner transform to replicate.
+            if (_host) enterAt += TimeSpan.FromMilliseconds(160).Ticks;
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (!room.Contains(movement.transform.position, 2f) && Time.realtimeSinceStartup < deadline)
+            {
+                InputSystem.QueueDeltaStateEvent(mouse.delta, AimDelta(camera, forward, gain));
+                bool advance = DateTime.UtcNow.Ticks >= enterAt && Vector3.Angle(camera.transform.forward, forward) < 6f;
+                InputSystem.QueueStateEvent(keyboard, advance ? new KeyboardState(Key.W) : new KeyboardState());
+                yield return null;
+            }
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (!room.Contains(movement.transform.position, 2f))
+                Fail($"doorway entry stalled for room {room.GridPosition} at {movement.transform.position:F2}");
+        }
+
         private IEnumerator FightWalkEncounter(PlayerMovement movement, Keyboard keyboard, Mouse mouse,
             DungeonRoomNode room, Func<bool> completed, float timeout)
         {
@@ -420,7 +440,8 @@ namespace Hellfire.Networking
             weapon.OnHitTargetConfirmed += Hit;
             try
             {
-                while (!completed() && Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
+                while (movement != null && camera != null && health != null && ally != null && GameManager.Instance != null &&
+                    !completed() && Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
                 {
                     float now = Time.realtimeSinceStartup;
                     if (now >= nextScan)
@@ -466,12 +487,13 @@ namespace Hellfire.Networking
                     else if (!visible && nearest != null)
                         TryEncounterStep(room, position, nearest.transform.position, false, out stride);
 
-                    Vector3 direction = visible ? (target - camera.transform.position).normalized : stride;
+                    bool sprintAway = stride != Vector3.zero && nearest is BossStateMachine && nearestRange < retreat;
+                    Vector3 direction = visible && !sprintAway ? (target - camera.transform.position).normalized : stride;
                     var input = new MouseState();
                     if (direction.sqrMagnitude > .01f)
                     {
                         input.delta = AimDelta(camera, direction, gain);
-                        bool fire = visible && Vector3.Angle(camera.transform.forward, direction) < 3.0f;
+                        bool fire = visible && !sprintAway && Vector3.Angle(camera.transform.forward, direction) < 3.0f;
                         if (fire) input = input.WithButton(MouseButton.Left);
                         if (visible && stride == Vector3.zero) input = input.WithButton(MouseButton.Right);
                     }
@@ -482,7 +504,9 @@ namespace Hellfire.Networking
                         nextScan = Mathf.Min(nextScan, now + .04f);
                     yield return null;
                 }
-                if (!completed())
+                if (GameManager.Instance == null || movement == null || ally == null)
+                    Fail($"walk encounter {room.GridPosition}/{room.RoomType} interrupted by session shutdown; sent={shots} hits={hits}");
+                else if (!completed())
                     Fail($"walk encounter {room.GridPosition}/{room.RoomType} ended state={GameManager.Instance.CurrentState.Value} " +
                         $"hp={health.CurrentHealth.Value:F0}/{ally.CurrentHealth.Value:F0} sent={shots} hits={hits}");
             }
