@@ -309,10 +309,6 @@ namespace Hellfire.UI
         public void ShowJoinIpPanel()
         {
             SetPanelActive(_joinIpPanel);
-            if (_joinIpInput != null && string.IsNullOrEmpty(_joinIpInput.text))
-            {
-                _joinIpInput.text = "127.0.0.1";
-            }
             if (_joinPortInput != null && string.IsNullOrEmpty(_joinPortInput.text))
             {
                 _joinPortInput.text = "7777";
@@ -368,8 +364,7 @@ namespace Hellfire.UI
         public void OnClickJoinDirectIp()
         {
             SavePlayerName();
-            string ip = _joinIpInput != null ? _joinIpInput.text : "127.0.0.1";
-            if (!System.Net.IPAddress.TryParse(ip.Trim(), out _))
+            if (!System.Net.IPAddress.TryParse(_joinIpInput?.text.Trim(), out var ip))
             {
                 SetStatus("Địa chỉ IP không hợp lệ.");
                 InfernalTheme.Focus(_joinIpInput);
@@ -380,7 +375,7 @@ namespace Hellfire.UI
             SetStatus($"Đang kết nối tới {ip}:{port}...");
             if (NetworkConnectManager.Instance != null)
             {
-                bool ok = NetworkConnectManager.Instance.StartClient(ip, port);
+                bool ok = NetworkConnectManager.Instance.StartClient(ip.ToString(), port);
                 if (!ok)
                 {
                     SetStatus("Không thể kết nối tới máy chủ.");
