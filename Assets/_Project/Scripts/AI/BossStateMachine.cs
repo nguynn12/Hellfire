@@ -40,6 +40,9 @@ namespace Hellfire.AI
         private float _phase2RangedTimer;
         private bool _isPhase2RangedMode = false;
         private readonly HashSet<Health> _playersHit = new HashSet<Health>();
+        private const float MeleeWindup = .55f;
+        private Coroutine _pendingMelee;
+        private Material _fireballMaterial;
 
         public static BossStateMachine ActiveBoss { get; private set; }
         public static event System.Action<BossStateMachine> OnBossSpawned;
@@ -75,6 +78,8 @@ namespace Hellfire.AI
 
         public override void OnNetworkDespawn()
         {
+            CancelMelee();
+            if (_fireballMaterial != null) Destroy(_fireballMaterial);
             base.OnNetworkDespawn();
 
             if (ActiveBoss == this)
@@ -87,6 +92,7 @@ namespace Hellfire.AI
         protected override void Update()
         {
             if (!IsServer || CurrentState == EnemyState.Dead) return;
+            if (_pendingMelee != null) return;
 
             // Nếu đang trong PhaseTransition thì không chạy logic thường (đang đợi coroutine chuyển phase)
             if (_currentPhase == BossPhase.PhaseTransition)
@@ -166,6 +172,7 @@ namespace Hellfire.AI
 
         private IEnumerator PhaseTransitionRoutine()
         {
+            CancelMelee();
             _hasTransitioned = true;
             _currentPhase = BossPhase.PhaseTransition;
 
@@ -230,10 +237,34 @@ namespace Hellfire.AI
 
         private void ExecuteMeleeSwipeAOE()
         {
-            PlayAttackFeedbackClientRpc();
+            Vector3 center = transform.position + transform.forward * 2f;
+            WarnMeleeClientRpc();
+            _pendingMelee = StartCoroutine(ResolveMelee(center));
+        }
 
-            // Quét vùng trước mặt trong bán kính 4m
-            DamagePlayersInArea(transform.position + transform.forward * 2f, 2.5f, _phase1MeleeDamage, 15f);
+        [ClientRpc]
+        private void WarnMeleeClientRpc() => StartCoroutine(FlashMaterialRoutine(new Color(1f, .76f, .1f), MeleeWindup));
+
+        private IEnumerator ResolveMelee(Vector3 center)
+        {
+#if HELLFIRE_PHASE1_SMOKE
+            float warned = Time.time;
+#endif
+            yield return new WaitForSeconds(MeleeWindup);
+            _pendingMelee = null;
+            if (!IsSpawned || _health.IsDead.Value ||
+                Networking.GameManager.Instance?.CurrentState.Value != Networking.GameState.BossFight) yield break;
+            DamagePlayersInArea(center, 2.5f, _phase1MeleeDamage, 15f);
+#if HELLFIRE_PHASE1_SMOKE
+            Debug.Log($"[BOSS_QA] MELEE windup={Time.time - warned:F2} hits={_playersHit.Count} time={Time.time:F2}");
+#endif
+        }
+
+        private void CancelMelee()
+        {
+            if (_pendingMelee == null) return;
+            StopCoroutine(_pendingMelee);
+            _pendingMelee = null;
         }
 
         private void ExecuteFireballRangedAOE()
@@ -250,7 +281,8 @@ namespace Hellfire.AI
         private IEnumerator FireballExplosionRoutine(Vector3 center, float delay)
         {
             yield return new WaitForSeconds(delay);
-
+            if (!IsSpawned || _health.IsDead.Value ||
+                Networking.GameManager.Instance?.CurrentState.Value != Networking.GameState.BossFight) yield break;
             DamagePlayersInArea(center, _fireballExplosionRadius, _phase2FireballDamage, 20f);
         }
 
@@ -281,8 +313,15 @@ namespace Hellfire.AI
             var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             sphere.transform.position = from;
             sphere.transform.localScale = Vector3.one * 0.8f;
-            sphere.GetComponent<Renderer>().material.color = Color.red;
-            Destroy(sphere.GetComponent<Collider>());
+            var collider = sphere.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            var renderer = sphere.GetComponent<Renderer>();
+            if (_fireballMaterial == null && _renderers.Length > 0 && _renderers[0] != null && _renderers[0].sharedMaterial != null)
+            {
+                _fireballMaterial = new Material(_renderers[0].sharedMaterial) { color = Color.red };
+            }
+            if (_fireballMaterial != null) renderer.sharedMaterial = _fireballMaterial;
 
             float elapsed = 0f;
             float duration = 0.4f;
@@ -337,6 +376,7 @@ namespace Hellfire.AI
 
         protected override void HandleDeath(ulong killerId)
         {
+            CancelMelee();
             base.HandleDeath(killerId);
 
             if (!Hellfire.GameModeHelper.IsServerOrOffline) return;

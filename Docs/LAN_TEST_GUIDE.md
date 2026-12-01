@@ -38,3 +38,7 @@
 
 - Lấy `Player.log` từ cả Host lẫn Client ngay sau lỗi. macOS lưu tại `~/Library/Logs/DefaultCompany/Hellfire/Player.log`. Trên Windows, dán `%USERPROFILE%\AppData\LocalLow` vào Explorer rồi mở thư mục `DefaultCompany\Hellfire` để lấy `Player.log`. [Unity](https://docs.unity3d.com/6000.0/Documentation/Manual/log-files.html)
 - Kèm các bước tái hiện, thời gian, vai trò Host/Client, scene cuối, seed nếu đã vào dungeon, và ảnh thông báo nếu có. Che phần IP nội bộ và tên máy trong bản log chia sẻ rộng.
+
+## Tạo bản Development cho Windows nếu cần
+
+Mở project tại đúng commit của gói macOS bằng Unity `6000.5.6f1`. Trong **File → Build Profiles → Add Build Profile**, chọn **Windows**. Nếu Unity hiện **Install with Unity Hub**, dùng Hub để thêm Windows Build Support cho bản Editor đó, rồi mở lại Editor. Trong Windows Build Profile, chọn **Intel 64-bit (x86_64)**, bật **Development Build** và kiểm tra danh sách có **MainMenu**, **Lobby**, **Gameplay** trước khi Build. Gửi nguyên thư mục build cho người thử. [Unity Platform Browser](https://docs.unity3d.com/6000.0/Documentation/Manual/platform-browser-reference.html) · [Unity Windows Build Settings](https://docs.unity3d.com/6000.0/Documentation/Manual/WindowsStandaloneBinaries.html)

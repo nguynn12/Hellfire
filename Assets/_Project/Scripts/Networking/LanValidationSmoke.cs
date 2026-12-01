@@ -22,8 +22,9 @@ namespace Hellfire.Networking
     internal sealed partial class PhaseOneLoopbackSmoke
     {
         private static string QaHostAddress => Environment.GetEnvironmentVariable("HELLFIRE_QA_HOST_IP") ?? "127.0.0.1";
-        private static string LanStep(string step) => SyncFile + "." + step;
-        private static void Mark(string step) => File.WriteAllText(LanStep(step), step);
+        private int _walkRun;
+        private string LanStep(string step) => SyncFile + "." + _walkRun + "." + step;
+        private void Mark(string step) => File.WriteAllText(LanStep(step), step);
         private IEnumerator WaitMark(string step) => WaitFor(() => File.Exists(LanStep(step)), step, 115f);
 
         private static bool SceneIs(string scene) => SceneManager.GetActiveScene().name == scene;
@@ -213,6 +214,9 @@ namespace Hellfire.Networking
         }
 
         private IEnumerator WalkDungeon(DungeonManager dungeon, DungeonGrid grid)
+            => WalkDungeon(dungeon, grid, false);
+
+        private IEnumerator WalkDungeon(DungeonManager dungeon, DungeonGrid grid, bool stopAfterLoot)
         {
             var player = NetworkManager.Singleton.LocalClient.PlayerObject;
             var movement = player.GetComponent<PlayerMovement>();
@@ -243,13 +247,27 @@ namespace Hellfire.Networking
                 var treasure = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Treasure);
                 var route = FindRoute(grid, grid.SpawnRoom, treasure).Concat(FindRoute(grid, treasure, grid.BossRoom)).ToArray();
                 var cleared = new HashSet<Vector2Int>();
+                var previousRoom = grid.SpawnRoom;
                 for (int i = 0; i < route.Length; i++)
                 {
                     var room = route[i];
                     bool encounter = room.RoomType is DungeonRoomType.Combat or DungeonRoomType.Boss;
                     var target = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "LAN QA walk");
+                    if (i == 0 && encounter && !_host)
+                    {
+                        yield return WaitMark("leadArrived");
+                        if (_finished) yield break;
+                        var outside = player.transform.position;
+                        yield return new WaitForSecondsRealtime(1.1f);
+                        if (room.Contains(player.transform.position) ||
+                            (player.transform.position - outside).sqrMagnitude > .35f ||
+                            dungeon.Generator.RoomGates[room.GridPosition].Any(gate => gate.IsClosed))
+                        { Fail("gate closed or mobile Client moved before walking in"); yield break; }
+                        Debug.Log($"{Tag} PARTY_WAIT_OPEN room={room.GridPosition} clientUnmoved");
+                    }
                     yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => room.Contains(player.transform.position, encounter ? 2.0f : 3.0f));
                     if (_finished) yield break;
+                    if (i == 0 && encounter && _host) Mark("leadArrived");
                     Debug.Log($"{Tag} LAN_ROOM_ENTERED {i + 1}/{route.Length} {room.GridPosition} {room.RoomType}");
                     Mark($"room{i}-{(_host ? "Host" : "Client")}");
                     yield return WaitMark($"room{i}-{(_host ? "Client" : "Host")}");
@@ -257,8 +275,19 @@ namespace Hellfire.Networking
 
                     if (room == treasure)
                     {
+                        if (_host)
+                        {
+                            LogRuntimeMaterials(room);
+                            yield return CaptureMaterialComparison(treasure, i);
+                        }
                         yield return WalkLoot(movement, keyboard, mouse);
                         if (_finished) yield break;
+                        if (stopAfterLoot)
+                        {
+                            Debug.Log($"{Tag} SECOND_RUN_COMBAT_LOOT seed={dungeon.DungeonSeed.Value}");
+                            yield return Capture("Second-Run-Loot");
+                            yield break;
+                        }
                     }
                     if (!encounter || !cleared.Add(room.GridPosition)) continue;
 
@@ -267,6 +296,11 @@ namespace Hellfire.Networking
                         .Any(enemy => enemy.IsSpawned && room.Contains(enemy.transform.position)), "replicated gates closed and enemies spawned");
                     if (_finished) yield break;
                     Debug.Log($"{Tag} LAN_GATE_CLOSED {room.GridPosition}");
+                    if (_host)
+                    {
+                        LogRuntimeMaterials(room);
+                        yield return Capture($"Room-{i:00}-{room.RoomType}");
+                    }
                     Mark($"gate{i}-{(_host ? "Host" : "Client")}");
                     yield return WaitMark($"gate{i}-{(_host ? "Client" : "Host")}");
                     if (_finished) yield break;
@@ -312,6 +346,58 @@ namespace Hellfire.Networking
             }
         }
 
+        private IEnumerator CheckSecondRun(DungeonManager oldDungeon, DungeonGrid oldGrid)
+        {
+            ulong owner = NetworkManager.Singleton.LocalClientId;
+            yield return WaitFor(() => oldDungeon == null && DungeonManager.Instance == null &&
+                BossStateMachine.ActiveBoss == null && !FindObjectsByType<EnemyStateMachine>().Any(enemy => enemy.IsSpawned) &&
+                !FindObjectsByType<ItemPickup>().Any(item => item.IsSpawned) &&
+                !FindObjectsByType<LootChest>().Any(chest => chest.IsSpawned) && SpawnedPlayers() == 2,
+                "Victory Lobby cleanup and exactly two players");
+            if (_finished) yield break;
+            var lobbyPlayer = NetworkManager.Singleton.LocalClient.PlayerObject;
+            var lobbyHealth = lobbyPlayer.GetComponent<Health>();
+            var lobbyWeapon = lobbyPlayer.GetComponent<WeaponController>();
+            if (lobbyHealth.IsDead.Value || lobbyHealth.IsDowned.Value ||
+                !Mathf.Approximately(lobbyHealth.CurrentHealth.Value, lobbyHealth.MaxHealth) ||
+                lobbyWeapon.CurrentAmmo != lobbyWeapon.CurrentWeaponData.MagSize || lobbyPlayer.GetComponent<PlayerWallet>().Souls.Value != 0)
+            { Fail($"Lobby retained previous run state hp={lobbyHealth.CurrentHealth.Value}/{lobbyHealth.MaxHealth}"); yield break; }
+            Debug.Log($"{Tag} POST_VICTORY_LOBBY hp={lobbyHealth.CurrentHealth.Value}/{lobbyHealth.MaxHealth} downed={lobbyHealth.IsDowned.Value}");
+            yield return Capture("Victory-Returned-Lobby");
+            if (_host)
+            {
+                var seed = Environment.GetEnvironmentVariable("HELLFIRE_QA_SECOND_SEED");
+                if (!string.IsNullOrEmpty(seed)) Environment.SetEnvironmentVariable("HELLFIRE_QA_DUNGEON_SEED", seed);
+                yield return WaitFor(() => NetworkManager.Singleton.ConnectedClientsList.Where(client =>
+                    client.ClientId != NetworkManager.ServerClientId).All(client => client.PlayerObject != null &&
+                        client.PlayerObject.GetComponent<PlayerIdentity>().IsReady.Value) && Click("StartGameButton"), "start second run from same Lobby");
+            }
+            else
+            {
+                var identity = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerIdentity>();
+                if (!identity.IsReady.Value) yield return WaitFor(() => Click("ReadyButton"), "ready again after Victory");
+            }
+            if (_finished) yield break;
+            yield return WaitFor(() => SceneIs("Gameplay") && GameManager.Instance?.CurrentState.Value == GameState.Playing &&
+                DungeonManager.Instance?.Generator?.ActiveGrid != null && GameObject.Find("LoadingPanel") == null &&
+                SpawnedPlayers() == 2, "second dungeon synchronized");
+            if (_finished) yield break;
+            var second = DungeonManager.Instance;
+            var grid = second.Generator.ActiveGrid;
+            var local = NetworkManager.Singleton.LocalClient.PlayerObject;
+            var health = local.GetComponent<Health>();
+            var weapon = local.GetComponent<WeaponController>();
+            var movement = local.GetComponent<PlayerMovement>();
+            if (local.OwnerClientId != owner || grid == oldGrid || SpawnedPlayers() != 2 ||
+                health.IsDead.Value || health.IsDowned.Value || !Mathf.Approximately(health.CurrentHealth.Value, health.MaxHealth) ||
+                weapon.CurrentAmmo != weapon.CurrentWeaponData.MagSize || !movement.PlayerCamera.isActiveAndEnabled ||
+                GameObject.Find("AmmoText") == null || DungeonManager.ClearedRoomsClient.Count != 0)
+            { Fail($"second run did not reset state hp={health.CurrentHealth.Value}/{health.MaxHealth} ammo={weapon.CurrentAmmo}/{weapon.CurrentWeaponData.MagSize} downed={health.IsDowned.Value}"); yield break; }
+            Debug.Log($"{Tag} SECOND_RUN_READY seed={second.DungeonSeed.Value} rooms={grid.Rooms.Count} players={SpawnedPlayers()}");
+            _walkRun++;
+            yield return WalkDungeon(second, grid, true);
+        }
+
         private static IEnumerable<DungeonRoomNode> FindRoute(DungeonGrid grid, DungeonRoomNode start, DungeonRoomNode end)
         {
             var pending = new Queue<DungeonRoomNode>();
@@ -340,7 +426,7 @@ namespace Hellfire.Networking
             float deadline = Time.realtimeSinceStartup + 30f;
             Vector3[] corners = Array.Empty<Vector3>();
             int corner = 0;
-            while (Time.realtimeSinceStartup < deadline && (stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
+            while (position != null && Time.realtimeSinceStartup < deadline && (stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
             {
                 if (corner >= corners.Length)
                 {
@@ -369,11 +455,61 @@ namespace Hellfire.Networking
                 yield return null;
             }
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (position == null) { Fail("session ended while walking"); yield break; }
             if ((stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
                 Fail($"walking to {target:F2} stalled at {position.position:F2}");
         }
 
         private static float PlanarDistance(Vector3 a, Vector3 b) => Vector3.ProjectOnPlane(a - b, Vector3.up).magnitude;
+
+        private static void LogRuntimeMaterials(DungeonRoomNode room)
+        {
+            var renderers = FindObjectsByType<MeshRenderer>().Where(renderer => room.Contains(renderer.bounds.center));
+            foreach (var renderer in renderers)
+                foreach (var material in renderer.sharedMaterials)
+                    if (material == null || material.shader == null || !material.shader.isSupported ||
+                        material.shader.name is "Standard" or "Hidden/InternalErrorShader")
+                        Debug.LogWarning($"{Tag} MATERIAL_ERROR {renderer.transform.root.name}/{renderer.name} material={material?.name} shader={material?.shader?.name}");
+            foreach (var enemy in FindObjectsByType<EnemyStateMachine>().Where(item => room.Contains(item.transform.position)))
+                foreach (var renderer in enemy.GetComponentsInChildren<MeshRenderer>())
+                    Debug.Log($"{Tag} MATERIAL_ENEMY {enemy.name}/{renderer.name} {renderer.sharedMaterial?.name} {renderer.sharedMaterial?.shader?.name}");
+        }
+
+        private void VerifySpecialRoomMaterials()
+        {
+            string[] nodes = { "ChestBase", "LidMesh", "AltarBase", "FlameVisual", "ShopCounterBase", "SpinningCoin" };
+            var renderers = FindObjectsByType<MeshRenderer>().Where(renderer => nodes.Contains(renderer.name)).ToArray();
+            foreach (string node in nodes)
+            {
+                if (!renderers.Any(renderer => renderer.name == node))
+                { Fail("material audit missing " + node); return; }
+            }
+            foreach (var renderer in renderers)
+            {
+                var material = renderer.sharedMaterial;
+                if (material == null || material.shader == null || !material.shader.isSupported ||
+                    material.shader.name != "Universal Render Pipeline/Lit")
+                { Fail("invalid runtime URP material on " + renderer.name); return; }
+                Debug.Log($"{Tag} MATERIAL_URP {renderer.transform.root.name}/{renderer.name} {material.name}");
+            }
+        }
+
+        private IEnumerator CaptureMaterialComparison(DungeonRoomNode room, int step)
+        {
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_MATERIAL_COMPARE") != "1") yield break;
+            var chest = FindObjectsByType<LootChest>().FirstOrDefault(item => !item.IsBossChest && room.Contains(item.transform.position));
+            if (chest == null) yield break;
+            var renderers = chest.GetComponentsInChildren<MeshRenderer>().Where(renderer => renderer.name is "ChestBase" or "LidMesh").ToArray();
+            var materials = renderers.Select(renderer => renderer.sharedMaterial).ToArray();
+            for (int i = 0; i < renderers.Length; i++) renderers[i].sharedMaterial = null;
+            try { yield return Capture($"Room-{step:00}-Chest-FormerEmptySlots"); }
+            finally
+            {
+                for (int i = 0; i < renderers.Length; i++)
+                    if (renderers[i] != null) renderers[i].sharedMaterial = materials[i];
+            }
+            yield return Capture($"Room-{step:00}-Chest-URP");
+        }
 
         private IEnumerator WalkLoot(PlayerMovement movement, Keyboard keyboard, Mouse mouse)
         {

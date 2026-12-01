@@ -40,6 +40,7 @@ namespace Hellfire.Dungeon
         private readonly HashSet<Vector2Int> _roomsFinishedSpawning = new HashSet<Vector2Int>();
         private Coroutine _roomLockRoutine;
         private Vector2Int? _activeEncounter;
+        private const float DownedGatherGraceSeconds = 6f;
         [Header("Party gathering (Mục 20.5)")]
         [SerializeField] private float _partyTeleportDelay = 0.5f;
         [SerializeField] private float _roomEnemySpawnDelay = 0.8f;
@@ -677,7 +678,7 @@ namespace Hellfire.Dungeon
                         // 1. Server mỗi 0.2s kiểm tra các phòng đang Idle: nếu có ít nhất 1 người chơi còn sống
                         // và không Downed có vị trí nằm trong vùng "lõi" của phòng (roomSize - 3) thì khóa (Mục 17.4)
                         var entrant = _activeEncounter == null ? FindRoomEntrant(room) : null;
-                        if (entrant != null) LockRoom(room, entrant);
+                        if (entrant != null) LockRoom(room);
                     }
                     else if (lockState == RoomLockState.Locked)
                     {
@@ -713,12 +714,12 @@ namespace Hellfire.Dungeon
             return entrant;
         }
 
-        private void LockRoom(DungeonRoomNode room, NetworkObject entrant)
+        private void LockRoom(DungeonRoomNode room)
         {
             if (!IsServer || _activeEncounter != null || _roomLockStates[room.GridPosition] != RoomLockState.Idle) return;
             _activeEncounter = room.GridPosition;
             _roomLockStates[room.GridPosition] = RoomLockState.Gathering;
-            StartCoroutine(GatherPartyAndLock(room, entrant));
+            StartCoroutine(GatherPartyAndLock(room));
         }
 
         private bool NeedsGathering(DungeonRoomNode room, Vector3 position)
@@ -764,7 +765,57 @@ namespace Hellfire.Dungeon
             return false;
         }
 
-        private IEnumerator GatherPartyAndLock(DungeonRoomNode room, NetworkObject entrant)
+        private IEnumerator GatherPartyAndLock(DungeonRoomNode room)
+        {
+            float recoveryAt = Time.time + DownedGatherGraceSeconds;
+            bool recoveryAttempted = false;
+            int readySamples = 0;
+            Debug.Log($"[PartyGather] room={room.GridPosition} waiting for safe arrival");
+            var sampleInterval = new WaitForSeconds(.2f);
+            while (IsServer && IsCombatActive)
+            {
+                var anchor = FindRoomEntrant(room);
+                if (anchor == null) break;
+                bool ready = true, mobileOutside = false;
+                foreach (var client in NetworkManager.Singleton.ConnectedClientsList)
+                {
+                    var player = client.PlayerObject;
+                    if (player == null || !player.IsSpawned)
+                    {
+                        ready = false;
+                        mobileOutside = true;
+                        continue;
+                    }
+                    var health = player.GetComponent<Health>();
+                    if (health == null || health.IsDead.Value || !NeedsGathering(room, player.transform.position)) continue;
+                    ready = false;
+                    if (!health.IsDowned.Value) mobileOutside = true;
+                }
+
+                readySamples = ready ? readySamples + 1 : 0;
+                if (readySamples >= 2)
+                {
+                    _roomLockStates[room.GridPosition] = RoomLockState.Locked;
+                    SetRoomGatesClientRpc(room.GridPosition, true);
+                    Debug.Log($"[PartyGather] room={room.GridPosition} Locked downedRecovery={recoveryAttempted}");
+                    yield return DelayedRoomSpawnRoutine(room);
+                    yield break;
+                }
+                if (!ready && !mobileOutside && !recoveryAttempted && Time.time >= recoveryAt)
+                {
+                    recoveryAttempted = true;
+                    RecoverDownedPartyMembers(room, anchor);
+                    yield return new WaitForSeconds(_partyTeleportDelay);
+                    continue;
+                }
+                yield return sampleInterval;
+            }
+            _roomLockStates[room.GridPosition] = RoomLockState.Idle;
+            if (_activeEncounter == room.GridPosition) _activeEncounter = null;
+            Debug.Log($"[PartyGather] room={room.GridPosition} released without locking");
+        }
+
+        private void RecoverDownedPartyMembers(DungeonRoomNode room, NetworkObject entrant)
         {
             var occupied = new List<Vector3>();
             var pending = new List<NetworkObject>();
@@ -776,7 +827,7 @@ namespace Hellfire.Dungeon
                 var player = client.PlayerObject;
                 var health = player != null ? player.GetComponent<Health>() : null;
                 if (health == null || health.IsDead.Value) continue; // Downed remains in the party.
-                if (NeedsGathering(room, player.transform.position)) pending.Add(player);
+                if (health.IsDowned.Value && NeedsGathering(room, player.transform.position)) pending.Add(player);
                 else occupied.Add(player.transform.position);
             }
             // Reserve the whole party before sending any RPC; retain valid spacing.
@@ -785,9 +836,7 @@ namespace Hellfire.Dungeon
                 if (!TryGatherPosition(room, entrant.transform.position, occupied, out var target))
                 {
                     Debug.LogWarning($"[PartyTeleport] No valid gathering slot in {room.GridPosition}; gates remain open.");
-                    _roomLockStates[room.GridPosition] = RoomLockState.Idle;
-                    _activeEncounter = null;
-                    yield break;
+                    return;
                 }
                 destinations.Add(target); occupied.Add(target);
             }
@@ -798,32 +847,13 @@ namespace Hellfire.Dungeon
                 if (movement == null)
                 {
                     Debug.LogError($"[PartyTeleport] Missing PlayerMovement on {player.name}");
-                    _roomLockStates[room.GridPosition] = RoomLockState.Idle; _activeEncounter = null;
-                    yield break;
+                    return;
                 }
+                var from = player.transform.position;
                 movement.TeleportOwnerClientRpc(destinations[i], player.transform.rotation,
                     new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { player.OwnerClientId } } });
-                Debug.Log($"[PartyTeleport] room={room.GridPosition} entrant={entrant.OwnerClientId} target={player.OwnerClientId} downed={player.GetComponent<Health>().IsDowned.Value} destination={destinations[i]}");
+                Debug.Log($"[PartyTeleport] room={room.GridPosition} entrant={entrant.OwnerClientId} target={player.OwnerClientId} downed=True distance={Vector3.Distance(from, destinations[i]):F2}m from={from} destination={destinations[i]}");
             }
-            Debug.Log($"[PartyTeleport] room={room.GridPosition} entrant={entrant.OwnerClientId} gathered={pending.Count}; waiting {_partyTeleportDelay:F1}s before gates");
-            yield return new WaitForSeconds(_partyTeleportDelay);
-            if (!IsServer || !IsCombatActive) yield break;
-            // Owner transforms must have arrived. Never lock someone outside under packet delay.
-            foreach (var client in NetworkManager.Singleton.ConnectedClientsList)
-            {
-                var player = client.PlayerObject;
-                var health = player != null ? player.GetComponent<Health>() : null;
-                if (health != null && !health.IsDead.Value && NeedsGathering(room, player.transform.position))
-                {
-                    Debug.LogWarning($"[PartyTeleport] Awaiting owner {client.ClientId}; retry gathering with gates open.");
-                    _roomLockStates[room.GridPosition] = RoomLockState.Idle; _activeEncounter = null;
-                    yield break;
-                }
-            }
-            _roomLockStates[room.GridPosition] = RoomLockState.Locked;
-            SetRoomGatesClientRpc(room.GridPosition, true);
-            Debug.Log($"[PartyTeleport] room={room.GridPosition} Locked; spawning after {_roomEnemySpawnDelay:F1}s");
-            yield return DelayedRoomSpawnRoutine(room);
         }
 
         private IEnumerator DelayedRoomSpawnRoutine(DungeonRoomNode room)

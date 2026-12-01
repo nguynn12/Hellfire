@@ -233,6 +233,8 @@ namespace Hellfire.Networking
 
             if (_walkDungeon)
             {
+                VerifySpecialRoomMaterials();
+                if (_finished) yield break;
                 yield return WalkDungeon(dungeon, grid);
                 if (_finished) yield break;
             }
@@ -264,8 +266,18 @@ namespace Hellfire.Networking
             {
                 yield return CheckClientLoot(captureDungeonVfx || checkWeaponMotion);
                 if (_finished) yield break;
-                yield return CheckBossFight(NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>(),
-                    Keyboard.current, InputSystem.AddDevice<Mouse>(), grid.BossRoom);
+                var movement = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>();
+                var keyboard = Keyboard.current;
+                var mouse = InputSystem.AddDevice<Mouse>();
+                var combat = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Combat);
+                var gates = dungeon.Generator.RoomGates[combat.GridPosition];
+                yield return WaitFor(() => combat.Contains(movement.transform.position) && gates.All(gate => gate.IsClosed),
+                    "Client combat smoke room");
+                if (_finished) yield break;
+                yield return Press(keyboard, Key.Digit2);
+                yield return FightThroughInput(movement, keyboard, mouse, combat, () => gates.All(gate => !gate.IsClosed), 90f);
+                if (_finished) yield break;
+                yield return CheckBossFight(movement, keyboard, mouse, grid.BossRoom);
                 if (_finished) yield break;
             }
 
@@ -302,6 +314,14 @@ namespace Hellfire.Networking
                 Debug.Log(Tag + " WEAPON_PRESENTATION_RESULT_HIDDEN");
             }
             Debug.Log(Tag + " " + expected.ToString().ToUpperInvariant() + " " + (_host ? "Host" : "Client"));
+            if (_walkDungeon && expected == GameState.Victory)
+            {
+                yield return WaitFor(() => FindObjectsByType<LootChest>().Any(chest => chest.IsSpawned && chest.IsBossChest),
+                    "boss reward chest replicated");
+                if (_finished) yield break;
+                VerifySpecialRoomMaterials();
+                if (_finished) yield break;
+            }
             string prefix = _testGameOver ? "GameOver" : "Victory";
             yield return WaitFor(() => GameObject.Find(prefix + "OverlayPanel") != null, "visible result panel");
             if (_finished) yield break;
@@ -326,6 +346,11 @@ namespace Hellfire.Networking
                 GameManager.Instance?.CurrentState.Value == GameState.Lobby, "return to Lobby for both players");
             if (_finished) yield break;
             Debug.Log(Tag + " RETURN_LOBBY " + (_host ? "Host" : "Client"));
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_SECOND_RUN") == "1")
+            {
+                yield return CheckSecondRun(dungeon, grid);
+                if (_finished) yield break;
+            }
             if (_host) yield return new WaitForSecondsRealtime(1.5f);
             _finished = true;
             Application.Quit(0);
@@ -640,6 +665,7 @@ namespace Hellfire.Networking
 
             var combat = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Combat);
             Teleport(local, combat);
+            Teleport(remote, combat, Vector3.right * 2f);
             yield return WaitFor(() => dungeon.IsRoomLocked(combat.GridPosition) &&
                 dungeon.EnemySpawner.GetAliveEnemyCountInRoom(combat.GridPosition) > 0, "combat gate and enemy spawn");
             if (_finished) yield break;
@@ -667,6 +693,7 @@ namespace Hellfire.Networking
 
                 var boss = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Boss);
                 Teleport(local, boss);
+                Teleport(remote, boss, Vector3.right * 3f);
                 yield return CheckBossFight(movement, keyboard, mouse, boss);
             }
             finally
@@ -680,8 +707,9 @@ namespace Hellfire.Networking
             var weapon = movement.GetComponent<WeaponController>();
             yield return WaitFor(() => !weapon.IsReloading, "ready to switch loadout for Boss");
             if (_finished) yield break;
-            yield return Press(keyboard, Key.Digit2);
-            if (weapon.CurrentWeaponData != weapon.AvailableWeapons[1])
+            int loadout = _walkDungeon && _host ? 3 : 1;
+            yield return Press(keyboard, loadout == 3 ? Key.Digit4 : Key.Digit2);
+            if (weapon.CurrentWeaponData != weapon.AvailableWeapons[loadout])
             { Fail("Boss loadout switch did not register"); yield break; }
             yield return WaitFor(() => BossStateMachine.ActiveBoss != null &&
                 GameManager.Instance.CurrentState.Value == GameState.BossFight && room.Contains(movement.transform.position),
@@ -778,7 +806,8 @@ namespace Hellfire.Networking
             var weapon = movement.GetComponent<WeaponController>();
             float deadline = Time.realtimeSinceStartup + timeout;
             float mouseGain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
-            while (!completed() && Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
+            while (movement != null && camera != null && GameManager.Instance != null && !completed() &&
+                   Time.realtimeSinceStartup < deadline && GameManager.Instance.CurrentState.Value != GameState.GameOver)
             {
                 if (health.IsDowned.Value || health.IsDead.Value)
                 {
@@ -790,11 +819,12 @@ namespace Hellfire.Networking
                 }
                 var origin = camera.transform.position;
                 if (bossRoom && BossStateMachine.ActiveBoss is { } boss &&
-                    Vector3.Distance(boss.transform.position, origin) < 4.8f &&
+                    Vector3.Distance(boss.transform.position, origin) < 5.8f &&
                     TryChooseEscapeDirection(room, origin, boss.transform.position, out var escape))
                 {
                     InputSystem.QueueStateEvent(mouse, new MouseState { delta = AimDelta(camera, escape, mouseGain) });
-                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));
+                    InputSystem.QueueStateEvent(keyboard, Vector3.Angle(Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up), escape) < 24f
+                        ? new KeyboardState(Key.W, Key.LeftShift) : new KeyboardState());
                 }
                 else if (TryFindVisibleTarget(room, origin, out Vector3 point))
                 {
@@ -803,18 +833,23 @@ namespace Hellfire.Networking
                     if (bossRoom || _walkDungeon)
                     {
                         Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
-                        Key strafe = room.Contains(origin + right * 2f, 1f) ? Key.D : Key.A;
-                        if (_host && room.Contains(origin - right * 2f, 1f)) strafe = Key.A;
-                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(strafe));
+                        Vector3 strafe = _host ? -right : right;
+                        bool Clear(Vector3 step) => room.Contains(origin + step * 2f, 1f) &&
+                            !Physics.Raycast(origin, step, 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                        if (!Clear(strafe)) strafe = Clear(-strafe) ? -strafe : Vector3.zero;
+                        var keys = strafe == Vector3.zero ? new KeyboardState() : new KeyboardState(Vector3.Dot(strafe, right) > 0f ? Key.D : Key.A);
+                        InputSystem.QueueStateEvent(keyboard, keys);
                     }
                     else if (Vector3.Distance(point, origin) < 5f)
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
                     else
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                    if ((bossRoom || _walkDungeon) && weapon.CurrentWeaponData.IsAutomatic)
+                    if (bossRoom || _walkDungeon)
                     {
-                        var state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Left);
-                        if (_walkDungeon && !bossRoom) state = state.WithButton(MouseButton.Right);
+                        var state = new MouseState { delta = aimDelta }.WithButton(MouseButton.Right);
+                        bool trigger = weapon.CurrentWeaponData.IsAutomatic || !mouse.leftButton.isPressed;
+                        if (trigger && (!bossRoom || Vector3.Angle(camera.transform.forward, direction) <= 4.5f))
+                            state = state.WithButton(MouseButton.Left);
                         InputSystem.QueueStateEvent(mouse, state);
                     }
                     else
@@ -836,7 +871,8 @@ namespace Hellfire.Networking
             }
             InputSystem.QueueStateEvent(mouse, new MouseState());
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            if (!completed()) Fail($"real-input fight did not finish in {room.RoomType}; playerHealth={health.CurrentHealth.Value}, " +
+            if (movement == null || GameManager.Instance == null) Fail($"session ended during {room.RoomType}");
+            else if (!completed()) Fail($"real-input fight did not finish in {room.RoomType}; playerHealth={health.CurrentHealth.Value}, " +
                 $"bossHealth={BossStateMachine.ActiveBoss?.GetComponent<Health>().CurrentHealth.Value}");
         }
 
@@ -922,9 +958,9 @@ namespace Hellfire.Networking
             return true;
         }
 
-        private static void Teleport(NetworkObject player, DungeonRoomNode room)
+        private static void Teleport(NetworkObject player, DungeonRoomNode room, Vector3 offset = default)
         {
-            Vector3 target = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "Phase 1 QA entrant");
+            Vector3 target = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter + offset, room, "Phase 1 QA entrant");
             player.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(target, Quaternion.identity);
         }
 

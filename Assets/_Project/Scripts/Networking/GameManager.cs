@@ -3,6 +3,8 @@
 // Môi trường thực thi: Cả hai (Server-authoritative cập nhật state, Client quan sát).
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Hellfire.Combat;
 using Unity.Netcode;
 using Unity.Collections;
@@ -62,6 +64,7 @@ namespace Hellfire.Networking
         public event Action<GameState, GameState> OnGameStateChanged;
 
         private float _checkGameOverTimer = 0f;
+        private NetworkSceneManager _returnSceneManager;
 
         private void Awake()
         {
@@ -95,6 +98,7 @@ namespace Hellfire.Networking
         public override void OnNetworkDespawn()
         {
             CurrentState.OnValueChanged -= HandleStateChanged;
+            StopWaitingForLobby();
         }
 
         private void HandleStateChanged(GameState previousState, GameState newState)
@@ -220,20 +224,56 @@ namespace Hellfire.Networking
             if (!IsServer || (CurrentState.Value != GameState.Victory && CurrentState.Value != GameState.GameOver))
                 return;
 
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.SceneManager != null)
+            if (_returnSceneManager != null) return;
+            var sceneManager = NetworkManager.Singleton?.SceneManager;
+            if (sceneManager != null)
             {
                 Debug.Log($"[GameManager] Host đang chuyển tất cả người chơi về Sảnh ({_lobbySceneName})...");
-                var status = NetworkManager.Singleton.SceneManager.LoadScene(_lobbySceneName, LoadSceneMode.Single);
-                if (status == SceneEventProgressStatus.Started)
-                    SetState(GameState.Lobby);
-                else
+                _returnSceneManager = sceneManager;
+                sceneManager.OnLoadEventCompleted += FinishReturnToLobby;
+                var status = sceneManager.LoadScene(_lobbySceneName, LoadSceneMode.Single);
+                if (status != SceneEventProgressStatus.Started)
+                {
+                    StopWaitingForLobby();
                     Debug.LogWarning($"[GameManager] Không mở được sảnh: {status}");
+                }
             }
             else
             {
                 SetState(GameState.Lobby);
                 SceneManager.LoadScene(_lobbySceneName);
             }
+        }
+
+        private void StopWaitingForLobby()
+        {
+            if (_returnSceneManager == null) return;
+            _returnSceneManager.OnLoadEventCompleted -= FinishReturnToLobby;
+            _returnSceneManager = null;
+        }
+
+        private void FinishReturnToLobby(string sceneName, LoadSceneMode mode, List<ulong> completed, List<ulong> timedOut)
+        {
+            if (sceneName != _lobbySceneName || mode != LoadSceneMode.Single) return;
+            StopWaitingForLobby();
+            var network = NetworkManager.Singleton;
+            var prefab = network.NetworkConfig.PlayerPrefab?.GetComponent<NetworkObject>();
+            if (prefab != null)
+            {
+                // Connection-owned players survive a Single scene load. Recreate their per-run state in the new lobby.
+                var players = network.ConnectedClientsList.Where(client => client.PlayerObject != null)
+                    .OrderBy(client => client.ClientId).Select(client => (client.ClientId, client.PlayerObject)).ToArray();
+                foreach (var (_, player) in players) player.Despawn(true);
+                foreach (var (clientId, _) in players)
+                    if (network.ConnectedClients.ContainsKey(clientId))
+                        Instantiate(prefab).SpawnAsPlayerObject(clientId, false);
+                Debug.Log($"[GameManager] Lobby player reset completed for {players.Length} connection(s).");
+            }
+            else
+            {
+                Debug.LogError("[GameManager] Cannot reset players after the match: missing player prefab.");
+            }
+            SetState(GameState.Lobby);
         }
 
         public bool CanPlayerMove()

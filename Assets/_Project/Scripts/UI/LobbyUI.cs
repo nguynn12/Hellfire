@@ -468,6 +468,7 @@ namespace Hellfire.UI
                 Debug.LogWarning("[LobbyUI] Chỉ Host mới có quyền bắt đầu game!");
                 return;
             }
+            if (GameManager.Instance != null && GameManager.Instance.CurrentState.Value != GameState.Lobby) return;
 
             // Kiểm tra lại tính sẵn sàng trước khi cho phép load scene
             int connectedCount = nm.ConnectedClientsIds.Count;
