@@ -267,18 +267,20 @@ namespace Hellfire.Networking
                     }
                     if (encounter)
                     {
-                        // Center the approach before crossing the doorway on the real input path.
+                        // Give each player space to pass the other player's collider in the doorway.
                         var entry = (room.WorldCenter - previousRoom.WorldCenter).normalized;
                         float halfRoom = (entry.x == 0f ? room.Size.y : room.Size.x) * .5f;
-                        Vector3 doorway = room.WorldCenter - entry * (halfRoom + 3f);
-                        yield return WalkTo(movement, keyboard, mouse, doorway, .35f);
+                        Vector3 lane = Vector3.Cross(Vector3.up, entry) * (_host ? -.7f : .7f);
+                        Vector3 doorway = room.WorldCenter - entry * halfRoom + lane;
+                        yield return WalkTo(movement, keyboard, mouse, doorway - entry * 3f, .4f);
                         if (_finished) yield break;
+                        yield return WalkTo(movement, keyboard, mouse, doorway + entry * 3f, .55f);
                     }
-                    yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => encounter
-                        ? room.Contains(player.transform.position, 2f) ||
-                          (room.Contains(player.transform.position, .65f) &&
-                           dungeon.Generator.RoomGates[room.GridPosition].All(gate => gate.IsClosed))
-                        : room.Contains(player.transform.position, 3f));
+                    else
+                    {
+                        yield return WalkTo(movement, keyboard, mouse, target, 1.7f,
+                            () => room.Contains(player.transform.position, 3f));
+                    }
                     if (_finished) yield break;
                     previousRoom = room;
                     if (i == 0 && encounter && _host) Mark("leadArrived");
