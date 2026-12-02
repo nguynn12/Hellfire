@@ -675,7 +675,8 @@ namespace Hellfire.Dungeon
                 if (!IsServer || _generator == null || _generator.ActiveGrid == null) continue;
 
                 var state = GameManager.Instance != null ? GameManager.Instance.CurrentState.Value : GameState.Generating;
-                if (state != GameState.Playing && state != GameState.BossFight) continue;
+                if (GameManager.Instance?.IsBossRewardOpen == true ||
+                    (state != GameState.Playing && state != GameState.BossFight)) continue;
 
                 // Duyệt qua các phòng Combat và Boss
                 foreach (var kvp in _generator.ActiveGrid.Rooms)

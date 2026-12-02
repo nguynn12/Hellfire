@@ -388,6 +388,7 @@ namespace Hellfire.AI
             }
 
             // 1. Sinh Rương Boss (Mục 6.3: 100% rơi bùa lợi, 50% rơi thêm vũ khí)
+            Hellfire.Items.LootChest chest = null;
             if (_bossChestPrefab != null)
             {
                 Vector3 chestProposed = transform.position + transform.forward * 2f;
@@ -396,7 +397,7 @@ namespace Hellfire.AI
                 );
                 var chestObj = Instantiate(_bossChestPrefab, chestPos, Quaternion.identity);
                 var netObj = chestObj.GetComponent<NetworkObject>();
-                var chest = chestObj.GetComponent<Hellfire.Items.LootChest>();
+                chest = chestObj.GetComponent<Hellfire.Items.LootChest>();
                 if (chest != null)
                 {
                     chest.IsBossChest = true;
@@ -411,7 +412,7 @@ namespace Hellfire.AI
             // 2. Kích hoạt trạng thái Victory trên GameManager (Mục 10.2)
             if (Hellfire.Networking.GameManager.Instance != null)
             {
-                Hellfire.Networking.GameManager.Instance.TriggerVictory();
+                Hellfire.Networking.GameManager.Instance.TriggerVictory(chest);
             }
         }
     }

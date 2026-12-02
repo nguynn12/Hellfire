@@ -345,6 +345,8 @@ namespace Hellfire.Networking
                     {
                         yield return WalkTo(movement, keyboard, mouse, remote.transform.position, 1.7f);
                         if (_finished) yield break;
+                        yield return AimInteraction(movement, mouse, remote.transform.position + Vector3.up * .8f, ally);
+                        if (_finished) yield break;
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
                         yield return WaitFor(() => !ally.IsDowned.Value && !ally.IsDead.Value, "revive after combat clearance", 8f);
                         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
@@ -544,8 +546,7 @@ namespace Hellfire.Networking
                 var approach = chest.transform.position - chest.transform.forward * 2.15f;
                 yield return WalkTo(movement, keyboard, mouse, approach, .85f);
                 if (_finished) yield break;
-                yield return Press(keyboard, Key.E);
-                yield return WaitFor(() => chest.IsOpened.Value, "walk route treasure chest opened");
+                yield return OpenChestThroughInput(movement, keyboard, mouse, chest);
                 if (_finished) yield break;
                 if (!_vfxSolo)
                 {

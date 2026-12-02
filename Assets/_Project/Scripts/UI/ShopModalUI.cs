@@ -57,11 +57,13 @@ namespace Hellfire.UI
             Instance = this;
 
             EnsureUIHierarchy();
+            if (_panelRoot != null) InfernalTheme.UseBodyFonts(_panelRoot.transform);
+            InfernalTheme.Display(_headerTitleText);
         }
 
         private void Start()
         {
-            if (_panelRoot != null)
+            if (!_isOpen && _panelRoot != null)
             {
                 _panelRoot.SetActive(false);
             }
@@ -69,6 +71,7 @@ namespace Hellfire.UI
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             if (_localWallet != null)
             {
                 _localWallet.OnSoulsChanged -= HandleSoulsChanged;
@@ -102,7 +105,7 @@ namespace Hellfire.UI
                 {
                     TryBuyOffer(4);
                 }
-                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
+                else if (!GameplayHUD.HandlesPause && Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
                     CloseModal();
                 }
@@ -217,7 +220,7 @@ namespace Hellfire.UI
                     if (_cardDescriptions[i] != null) _cardDescriptions[i].text = itemInfo.Description;
                     if (_cardPrices[i] != null)
                     {
-                        _cardPrices[i].text = $"💰 <b>{itemInfo.Price}</b> Linh hồn";
+                        _cardPrices[i].text = $"<b>{itemInfo.Price}</b> Linh hồn";
                     }
 
                     int offerIndex = i;
@@ -423,7 +426,7 @@ namespace Hellfire.UI
             closeTextRect.anchorMax = Vector2.one;
             closeTextRect.sizeDelta = Vector2.zero;
             var closeTmp = closeTextObj.AddComponent<TextMeshProUGUI>();
-            closeTmp.text = "✕ Đóng [ESC]";
+            closeTmp.text = "Đóng [ESC]";
             closeTmp.fontSize = 15f;
             closeTmp.alignment = TextAlignmentOptions.Center;
             closeTmp.color = Color.white;
@@ -504,7 +507,7 @@ namespace Hellfire.UI
                 pRect.anchorMax = new Vector2(0.5f, 0.25f);
                 pRect.sizeDelta = new Vector2(190f, 30f);
                 var pTmp = priceObj.AddComponent<TextMeshProUGUI>();
-                pTmp.text = "💰 50 Linh hồn";
+                pTmp.text = "50 Linh hồn";
                 pTmp.fontSize = 15f;
                 pTmp.fontStyle = FontStyles.Bold;
                 pTmp.alignment = TextAlignmentOptions.Center;

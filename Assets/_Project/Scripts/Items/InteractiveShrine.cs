@@ -13,7 +13,6 @@ using Hellfire.UI;
 using TMPro;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Hellfire.Items
 {
@@ -26,7 +25,7 @@ namespace Hellfire.Items
 
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Collider))]
-    public class InteractiveShrine : NetworkBehaviour
+    public class InteractiveShrine : NetworkBehaviour, IWorldInteraction
     {
         [Header("Shrine Identity")]
         [Tooltip("Mã ID duy nhất của tế đàn trên bản đồ")]
@@ -40,6 +39,7 @@ namespace Hellfire.Items
 
         [Tooltip("Khoảng cách tối đa để có thể tương tác (mét)")]
         [SerializeField] private float _interactionDistance = 3.0f;
+        [SerializeField, Min(0f)] private float _interactionHoldSeconds;
 
         [Header("World Space 3D Prompt hoặc UI Canvas")]
         [SerializeField] private TMP_Text _promptText;
@@ -69,7 +69,7 @@ namespace Hellfire.Items
         private static readonly int EmissionColorPropId = Shader.PropertyToID("_EmissionColor");
 
         private bool _isUsedByLocalPlayer = false;
-        private bool _isLocalPlayerInRange = false;
+        private Collider[] _interactionColliders;
         private List<UpgradeOptionData> _cachedOptions;
 
         // Đồng bộ ShrineId qua mạng để client nhận đúng ID xác định từ phòng Upgrade (Mục 17.6)
@@ -108,18 +108,8 @@ namespace Hellfire.Items
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
             if (_glowController == null) _glowController = GetComponentInChildren<GlowLightController>();
 
-            // Tự động tạo 3D Text Prompt nếu chưa có
-            if (_promptText == null)
-            {
-                var textObj = new GameObject("PromptText");
-                textObj.transform.SetParent(transform, false);
-                textObj.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-                _promptText = textObj.AddComponent<TextMeshPro>();
-                _promptText.fontSize = 4;
-                _promptText.alignment = TextAlignmentOptions.Center;
-                _promptText.color = Color.yellow;
-                _promptText.gameObject.SetActive(false);
-            }
+            if (_promptText != null) _promptText.gameObject.SetActive(false);
+            _interactionColliders = GetComponents<Collider>();
         }
 
         private void Start()
@@ -138,17 +128,6 @@ namespace Hellfire.Items
             if (!IsSpawned)
             {
                 GenerateOptions();
-            }
-
-            // Đảm bảo có UI modal trong scene nếu chưa có
-            if (ShrineChoiceModalUI.Instance == null)
-            {
-                var existingUI = FindAnyObjectByType<ShrineChoiceModalUI>();
-                if (existingUI == null)
-                {
-                    var uiObj = new GameObject("ShrineChoiceModalUI");
-                    uiObj.AddComponent<ShrineChoiceModalUI>();
-                }
             }
 
             ApplyGlowVisuals();
@@ -294,164 +273,26 @@ namespace Hellfire.Items
             }
         }
 
-        private void Update()
-        {
-            if (_isUsedByLocalPlayer)
-            {
-                if (_promptText != null && _promptText.gameObject.activeSelf)
-                {
-                    _promptText.gameObject.SetActive(false);
-                }
-                return;
-            }
+        private void OnEnable() => InteractionPrompt.Register(this);
+        private void OnDisable() => InteractionPrompt.Unregister(this);
 
-            CheckLocalPlayerInteraction();
+        string IWorldInteraction.Prompt => "Tương tác";
+        float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
+        Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up;
+        bool IWorldInteraction.Confirmed => ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen;
+
+        bool IWorldInteraction.IsAvailable(Vector3 position)
+        {
+            if (_isUsedByLocalPlayer || (!IsSpawned && !GameModeHelper.IsOffline)) return false;
+            float rangeSquared = _interactionDistance * _interactionDistance;
+            foreach (var collider in _interactionColliders)
+                if (collider.enabled && (collider.ClosestPoint(position) - position).sqrMagnitude <= rangeSquared) return true;
+            return false;
         }
 
-        private void CheckLocalPlayerInteraction()
+        void IWorldInteraction.Interact(PlayerMovement player)
         {
-            GameObject localPlayerObj = null;
-
-            if (PlayerMovement.LocalInstance != null)
-            {
-                localPlayerObj = PlayerMovement.LocalInstance.gameObject;
-            }
-            else if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null && NetworkManager.Singleton.LocalClient.PlayerObject != null)
-            {
-                localPlayerObj = NetworkManager.Singleton.LocalClient.PlayerObject.gameObject;
-            }
-            else
-            {
-                // Fallback khi test Offline: tìm Player trong Scene
-                var playerMove = FindAnyObjectByType<PlayerMovement>();
-                if (playerMove != null)
-                {
-                    localPlayerObj = playerMove.gameObject;
-                }
-            }
-
-            if (localPlayerObj == null) return;
-
-            // Tính khoảng cách từ người chơi đến bề mặt gần nhất của Collider (nếu có), thay vì chỉ đo từ tâm
-            var colliders = GetComponents<Collider>();
-            float dist = float.MaxValue;
-            if (colliders != null && colliders.Length > 0)
-            {
-                foreach (var col in colliders)
-                {
-                    if (col.enabled)
-                    {
-                        float d = Vector3.Distance(col.ClosestPoint(localPlayerObj.transform.position), localPlayerObj.transform.position);
-                        if (d < dist) dist = d;
-                    }
-                }
-            }
-            else
-            {
-                dist = Vector3.Distance(transform.position, localPlayerObj.transform.position);
-            }
-
-            // Nếu người chơi ở trong bán kính tương tác hoặc đang chạm vào collider
-            _isLocalPlayerInRange = (dist <= _interactionDistance || dist <= 0.05f);
-
-            if (_promptText != null)
-            {
-                _promptText.gameObject.SetActive(_isLocalPlayerInRange);
-                if (_isLocalPlayerInRange)
-                {
-                    _promptText.text = _shrineType == ShrineType.WeaponModifierShrine
-                        ? "[E] Mở Bàn Cường Hóa"
-                        : "[E] Cầu Nguyện Tế Đàn";
-
-                    // Chỉ xoay LookRotation nếu là 3D World Space Text (không nằm trong Canvas UI)
-                    var cam = Camera.main != null ? Camera.main : FindAnyObjectByType<Camera>();
-                    if (cam != null && _promptText.GetComponentInParent<Canvas>() == null)
-                    {
-                        _promptText.transform.rotation = Quaternion.LookRotation(_promptText.transform.position - cam.transform.position);
-                    }
-                }
-            }
-
-            // Người chơi nhấn phím E khi ở gần tế đàn
-            if (_isLocalPlayerInRange && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                OpenChoiceUI();
-            }
-
-            // Xử lý phím tắt 1, 2, 3 khi mở giao diện Fallback
-            if (_showFallbackChoiceGUI && Keyboard.current != null)
-            {
-                if (Keyboard.current.digit1Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(0); }
-                else if (Keyboard.current.digit2Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(1); }
-                else if (Keyboard.current.digit3Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(2); }
-                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
-                {
-                    _showFallbackChoiceGUI = false;
-                    var pm = FindAnyObjectByType<PlayerMovement>();
-                    if (pm != null) pm.SetCursorLock(true);
-                }
-            }
-        }
-
-        private bool _showFallbackChoiceGUI = false;
-
-        private void OnGUI()
-        {
-            if (_isUsedByLocalPlayer) return;
-
-            // 1. Luôn hiển thị gợi ý tương tác [E] giữa màn hình (đảm bảo 100% người chơi luôn thấy)
-            if (_isLocalPlayerInRange && !_showFallbackChoiceGUI && (ShrineChoiceModalUI.Instance == null || !ShrineChoiceModalUI.Instance.IsOpen))
-            {
-                GUIStyle promptStyle = new GUIStyle(GUI.skin.box);
-                promptStyle.fontSize = 22;
-                promptStyle.fontStyle = FontStyle.Bold;
-                promptStyle.alignment = TextAnchor.MiddleCenter;
-                promptStyle.normal.textColor = Color.yellow;
-
-                float w = 340f;
-                float h = 50f;
-                float x = (Screen.width - w) / 2f;
-                float y = Screen.height * 0.65f;
-
-                string promptText = _shrineType == ShrineType.WeaponModifierShrine
-                    ? "[E] Mở Bàn Cường Hóa"
-                    : "[E] Cầu Nguyện Tế Đàn";
-
-                GUI.Box(new Rect(x, y, w, h), promptText, promptStyle);
-            }
-
-            // 2. Giao diện Fallback 3 thẻ bài nếu Canvas UI chưa sẵn sàng
-            if (_showFallbackChoiceGUI && _cachedOptions != null && _cachedOptions.Count >= 3)
-            {
-                GUIStyle panelStyle = new GUIStyle(GUI.skin.box);
-                panelStyle.fontSize = 24;
-                panelStyle.fontStyle = FontStyle.Bold;
-                panelStyle.alignment = TextAnchor.UpperCenter;
-
-                float panelW = Screen.width * 0.7f;
-                float panelH = Screen.height * 0.6f;
-                float panelX = (Screen.width - panelW) / 2f;
-                float panelY = (Screen.height - panelH) / 2f;
-
-                GUI.Box(new Rect(panelX, panelY, panelW, panelH), "\n=== CHỌN BAN PHƯỚC TẾ ĐÀN ===", panelStyle);
-
-                float cardW = (panelW - 60f) / 3f;
-                float cardH = panelH * 0.6f;
-                float startX = panelX + 20f;
-                float cardY = panelY + panelH * 0.25f;
-
-                for (int i = 0; i < 3; i++)
-                {
-                    var opt = _cachedOptions[i];
-                    Rect btnRect = new Rect(startX + i * (cardW + 10f), cardY, cardW, cardH);
-                    string label = $"[PHÍM {i + 1}]\n\n{opt.Title}\n\n{opt.Description}\n\n(Bấm để chọn)";
-                    if (GUI.Button(btnRect, label))
-                    {
-                        _showFallbackChoiceGUI = false;
-                        OnOptionSelectedLocally(i);
-                    }
-                }
-            }
+            if (((IWorldInteraction)this).IsAvailable(player.transform.position)) OpenChoiceUI();
         }
 
         private void OpenChoiceUI()
@@ -468,35 +309,14 @@ namespace Hellfire.Items
                 ? "Nâng cấp hỏa lực cho TẤT CẢ vũ khí (giữ nguyên khi đổi súng)"
                 : "Chọn 1 trong 3 ban phước vĩnh viễn (Phím [1], [2], [3] hoặc Click)";
 
-            bool uiOpened = false;
-
-            // 1. Thử mở qua Singleton Canvas UI
-            if (ShrineChoiceModalUI.Instance != null)
+            var modal = ShrineChoiceModalUI.Instance;
+            if (modal == null && GameplayHUD.InteractionCanvas is { } canvas)
             {
-                ShrineChoiceModalUI.Instance.Open(title, subtitle, _cachedOptions, OnOptionSelectedLocally);
-                uiOpened = ShrineChoiceModalUI.Instance.IsOpen;
+                var root = new GameObject("ShrineChoiceModalUI");
+                root.transform.SetParent(canvas.transform, false);
+                modal = root.AddComponent<ShrineChoiceModalUI>();
             }
-
-            // 2. Thử tìm Canvas UI trong Scene
-            if (!uiOpened)
-            {
-                var modal = FindAnyObjectByType<ShrineChoiceModalUI>();
-                if (modal != null)
-                {
-                    modal.Open(title, subtitle, _cachedOptions, OnOptionSelectedLocally);
-                    uiOpened = modal.IsOpen;
-                }
-            }
-
-            // 3. Nếu chưa có Canvas UI, tự động kích hoạt Fallback OnGUI
-            if (!uiOpened)
-            {
-                _showFallbackChoiceGUI = true;
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-                var pm = FindAnyObjectByType<PlayerMovement>();
-                if (pm != null) pm.SetCursorLock(false);
-            }
+            if (modal != null) modal.Open(title, subtitle, _cachedOptions, OnOptionSelectedLocally);
         }
 
         private void OnOptionSelectedLocally(int choiceIndex)

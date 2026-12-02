@@ -105,10 +105,21 @@ namespace Hellfire.UI
             Paint(image.transform, "Panel", Color.white);
         }
 
+        public static void UseBodyFont(TMP_Text label)
+        {
+            if (label != null && Body != null && label.font != Body) label.font = Body;
+        }
+
+        public static void UseBodyFonts(Transform root)
+        {
+            if (root == null) return;
+            foreach (var label in root.GetComponentsInChildren<TMP_Text>(true)) UseBodyFont(label);
+        }
+
         public static void Type(TMP_Text label, float size, Color color, bool heading = false)
         {
             if (label == null) return;
-            if (Body != null) label.font = Body;
+            UseBodyFont(label);
             label.fontSize = size;
             label.color = color;
             label.fontStyle = heading ? FontStyles.Bold : FontStyles.Normal;

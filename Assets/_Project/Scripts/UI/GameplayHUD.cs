@@ -53,8 +53,6 @@ namespace Hellfire.UI
 
         [Header("Revive Interaction UI")]
         [SerializeField] private GameObject _revivePromptPanel;
-        [SerializeField] private TextMeshProUGUI _revivePromptText;
-        [SerializeField] private Slider _reviveProgressBar;
 
         [Header("Teammate HUD & Markers (Mục 16.2 & 16.3)")]
         [SerializeField] private TeammateHUDPanel _teammatePanel;
@@ -93,12 +91,12 @@ namespace Hellfire.UI
 
         private bool _isPaused;
         private static GameplayHUD _activeHud;
+        internal static Canvas InteractionCanvas => _activeHud == null ? null : _activeHud.GetComponentInParent<Canvas>();
         public static bool HandlesPause => _activeHud != null;
         public static bool BlocksGameplayInput => _activeHud != null &&
             (_activeHud._isPaused || (_activeHud._dungeonMapUI != null && _activeHud._dungeonMapUI.IsMapOpen));
         private Health _localPlayerHealth;
         private WeaponController _localWeaponController;
-        private PlayerRevive _localPlayerRevive;
         private PlayerBuffManager _localBuffManager;
         private PlayerStats _localPlayerStats;
         private PlayerWallet _localPlayerWallet;
@@ -191,6 +189,10 @@ namespace Hellfire.UI
             if (_damageIndicatorArrow != null) _damageIndicatorArrow.gameObject.SetActive(false);
             if (_downedOverlayPanel != null) _downedOverlayPanel.SetActive(false);
             if (_revivePromptPanel != null) _revivePromptPanel.SetActive(false);
+            var prompt = new GameObject("InteractionPrompt", typeof(RectTransform), typeof(InteractionPrompt));
+            prompt.transform.SetParent(root, false);
+            InfernalTheme.Place(prompt.transform, new Vector2(.5f, .5f), 0, -124, 256, 144);
+            prompt.GetComponent<InteractionPrompt>().Initialize();
             if (_reloadPromptText != null) _reloadPromptText.gameObject.SetActive(false);
             if (_shieldIndicatorPanel != null) _shieldIndicatorPanel.SetActive(false);
             if (_buffToastText != null) _buffToastText.gameObject.SetActive(false);
@@ -237,8 +239,6 @@ namespace Hellfire.UI
 
             // Revive
             if (_revivePromptPanel == null) _revivePromptPanel = FindInHierarchy(root, "RevivePromptPanel");
-            if (_revivePromptText == null) _revivePromptText = FindComponentInHierarchy<TextMeshProUGUI>(root, "RevivePromptText");
-            if (_reviveProgressBar == null) _reviveProgressBar = FindComponentInHierarchy<Slider>(root, "ReviveProgressBar");
 
             // Pause Menu
             if (_pauseMenuPanel == null) _pauseMenuPanel = FindInHierarchy(root, "PauseMenuPanel");
@@ -589,6 +589,16 @@ namespace Hellfire.UI
             if (UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
+                if (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen)
+                {
+                    ShopModalUI.Instance.CloseModal();
+                    return;
+                }
+                if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
+                {
+                    ShrineChoiceModalUI.Instance.CloseModal();
+                    return;
+                }
                 // Chỉ cho phép mở pause menu nếu không ở màn hình kết quả
                 if ((_victoryOverlayPanel == null || !_victoryOverlayPanel.activeSelf) &&
                     (_gameOverOverlayPanel == null || !_gameOverOverlayPanel.activeSelf))
@@ -634,16 +644,6 @@ namespace Hellfire.UI
                         HandleWeaponChanged(_localWeaponController.CurrentWeaponData.WeaponName);
                         HandleAmmoChanged(_localWeaponController.CurrentAmmo, _localWeaponController.CurrentWeaponData.MagSize);
                     }
-                }
-            }
-
-            if (_localPlayerRevive == null)
-            {
-                _localPlayerRevive = localPlayer.GetComponent<PlayerRevive>();
-                if (_localPlayerRevive != null)
-                {
-                    _localPlayerRevive.OnRevivePromptChanged += HandleRevivePromptChanged;
-                    _localPlayerRevive.OnReviveProgressChanged += HandleReviveProgressChanged;
                 }
             }
 
@@ -817,12 +817,6 @@ namespace Hellfire.UI
                 _localWeaponController.OnReloadStateChanged -= HandleReloadStateChanged;
                 _localWeaponController.OnHitTargetConfirmed -= ShowHitmarker;
                 _localWeaponController.OnKillConfirmed -= ShowKillConfirmation;
-            }
-
-            if (_localPlayerRevive != null)
-            {
-                _localPlayerRevive.OnRevivePromptChanged -= HandleRevivePromptChanged;
-                _localPlayerRevive.OnReviveProgressChanged -= HandleReviveProgressChanged;
             }
 
             if (_localBuffManager != null)
@@ -1137,29 +1131,6 @@ namespace Hellfire.UI
                 {
                     buttons[i].gameObject.AddComponent<UIButtonFeedback>();
                 }
-            }
-        }
-
-        private void HandleRevivePromptChanged(string prompt)
-        {
-            if (_revivePromptPanel != null)
-            {
-                _revivePromptPanel.SetActive(!string.IsNullOrEmpty(prompt));
-            }
-
-            if (_revivePromptText != null && !string.IsNullOrEmpty(prompt))
-            {
-                _revivePromptText.text = prompt;
-            }
-        }
-
-        private void HandleReviveProgressChanged(float current, float max)
-        {
-            if (_reviveProgressBar != null)
-            {
-                _reviveProgressBar.gameObject.SetActive(current > 0.05f);
-                _reviveProgressBar.maxValue = max;
-                _reviveProgressBar.value = current;
             }
         }
 

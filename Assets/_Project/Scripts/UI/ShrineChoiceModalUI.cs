@@ -47,14 +47,21 @@ namespace Hellfire.UI
             Instance = this;
 
             EnsureUIHierarchy();
+            if (_panelRoot != null) InfernalTheme.UseBodyFonts(_panelRoot.transform);
+            InfernalTheme.Display(_headerTitleText);
         }
 
         private void Start()
         {
-            if (_panelRoot != null)
+            if (!_isOpen && _panelRoot != null)
             {
                 _panelRoot.SetActive(false);
             }
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void Update()
@@ -76,7 +83,7 @@ namespace Hellfire.UI
                 {
                     SelectChoice(2);
                 }
-                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
+                else if (!GameplayHUD.HandlesPause && Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
                     CloseModal();
                 }

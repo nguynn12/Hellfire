@@ -293,6 +293,13 @@ namespace Hellfire.Networking
 
                 if (_testGameOver)
                 {
+                    if (Environment.GetEnvironmentVariable("HELLFIRE_QA_HOLD_E") == "1")
+                    {
+                        var stationMouse = InputSystem.AddDevice<Mouse>();
+                        yield return CheckInteractionStations(local.GetComponent<PlayerMovement>(), keyboard, stationMouse);
+                        InputSystem.RemoveDevice(stationMouse);
+                        if (_finished) yield break;
+                    }
                     yield return CheckReviveAndGameOver(local, grid.SpawnRoom, keyboard);
                     if (_finished) yield break;
                 }
@@ -681,10 +688,16 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
                 yield return Capture("TeammateDowned");
             }
+            var movement = hostPlayer.GetComponent<PlayerMovement>();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            yield return AimInteraction(movement, mouse, client.transform.position + Vector3.up * .8f, health);
+            if (_finished) yield break;
+            if (!string.IsNullOrEmpty(_motionDirectory)) StartCoroutine(CaptureMotion("Revive-HoldE", 4.2f));
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
             yield return WaitFor(() => !health.IsDowned.Value && health.CurrentHealth.Value > 0f, "revive completed by player input");
             if (_finished) yield break;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            InputSystem.RemoveDevice(mouse);
             Debug.Log(Tag + " REVIVE_CLIENT");
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
@@ -747,8 +760,7 @@ namespace Hellfire.Networking
             var awayFromDrop = chest.transform.position - chest.transform.forward * 2.35f;
             movement.TeleportOwnerClientRpc(awayFromDrop, Quaternion.identity);
             yield return new WaitForSecondsRealtime(.25f);
-            yield return Press(keyboard, Key.E);
-            yield return WaitFor(() => chest.IsOpened.Value, "interact with network loot chest");
+            yield return OpenChestThroughInput(movement, keyboard, mouse, chest);
             if (_finished) yield break;
 
             ItemPickup loot = FindObjectsByType<ItemPickup>().FirstOrDefault(item => item.IsSpawned);
@@ -836,7 +848,7 @@ namespace Hellfire.Networking
             {
                 Debug.Log($"{Tag} BOSS_INPUT role={(_host ? "Host" : "Client")} weapon={weapon.CurrentWeaponData.name} startingBossHealth={startingHealth}");
                 yield return FightThroughInput(movement, keyboard, mouse, room,
-                    () => GameManager.Instance.CurrentState.Value == GameState.Victory, 150f);
+                    () => boss == null || boss.IsDead.Value || GameManager.Instance.CurrentState.Value == GameState.Victory, 150f);
                 if (_finished) yield break;
                 if (_host && (hits == 0 || startingHealth <= 0f || (boss != null && boss.CurrentHealth.Value > 0f)))
                 { Fail("Boss defeat did not follow confirmed input hits"); yield break; }
@@ -849,6 +861,8 @@ namespace Hellfire.Networking
             {
                 weapon.OnHitTargetConfirmed -= CountHit;
             }
+            if (_host && _walkDungeon)
+                yield return OpenBossRewardThroughInput(movement, keyboard, mouse, room);
         }
 
         private IEnumerator CheckClientLoot(bool captureDungeonVfx)
