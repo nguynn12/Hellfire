@@ -734,7 +734,7 @@ namespace Hellfire.Dungeon
             StartCoroutine(GatherPartyAndLock(room));
         }
 
-        internal bool IsEncounterEntryClear(DungeonRoomNode room, Vector3 position)
+        private bool IsEncounterEntryClear(DungeonRoomNode room, Vector3 position)
         {
             if (!room.Contains(position)) return false;
             // Keep the doorway clear of players before enabling the gate collider.

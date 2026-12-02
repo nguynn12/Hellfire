@@ -275,7 +275,9 @@ namespace Hellfire.Networking
                         if (_finished) yield break;
                     }
                     yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => encounter
-                        ? dungeon.IsEncounterEntryClear(room, player.transform.position)
+                        ? room.Contains(player.transform.position, 2f) ||
+                          (room.Contains(player.transform.position, .65f) &&
+                           dungeon.Generator.RoomGates[room.GridPosition].All(gate => gate.IsClosed))
                         : room.Contains(player.transform.position, 3f));
                     if (_finished) yield break;
                     previousRoom = room;
