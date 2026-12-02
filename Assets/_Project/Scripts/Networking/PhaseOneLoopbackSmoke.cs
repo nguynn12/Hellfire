@@ -70,7 +70,11 @@ namespace Hellfire.Networking
             yield return WaitFor(() => NetworkConnectManager.Instance != null, "MainMenu network bootstrap");
             if (_finished) yield break;
             Debug.Log(Tag + " MAIN_MENU " + SceneManager.GetActiveScene().name);
-            if (_performance != null) yield return new WaitForSecondsRealtime(5f);
+            if (_performance != null)
+            {
+                yield return new WaitForSecondsRealtime(5f);
+                yield return _performance.WarmPipelineStates();
+            }
             if (_profileSettings)
             {
                 yield return CheckGraphicsProfileSettings();

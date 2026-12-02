@@ -11,6 +11,7 @@ using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Rendering;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering.Universal;
 
 namespace Hellfire.Networking
@@ -50,6 +51,8 @@ namespace Hellfire.Networking
         private float _experimentalScale;
         private bool _measureRenderPasses;
         private int _droppedSamples;
+        private GraphicsStateCollection _graphicsStates;
+        private string _traceOutput;
 
         public static GameplayPerformanceSmoke Start(GameObject root, string output)
         {
@@ -61,6 +64,13 @@ namespace Hellfire.Networking
                 int preset = Array.IndexOf(QualitySettings.names, quality);
                 if (preset >= 0) QualitySettings.SetQualityLevel(preset);
                 Debug.Log($"[PHASE1] PERFORMANCE_QUALITY requested={quality} active={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+            }
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_TRACE_PSO") == "1")
+            {
+                probe._graphicsStates = new GraphicsStateCollection();
+                if (probe._graphicsStates.BeginTrace())
+                    probe._traceOutput = Path.ChangeExtension(output, ".graphicsstate");
+                Debug.Log($"[PHASE1] PSO_TRACE started={probe._traceOutput != null} api={SystemInfo.graphicsDeviceType}");
             }
             if (int.TryParse(Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_CAP"), out int cap) && cap > 0)
             {
@@ -87,6 +97,34 @@ namespace Hellfire.Networking
                 probe._counters[i] = ProfilerRecorder.StartNew(category, probe._names[i], 1);
             }
             return probe;
+        }
+
+        public IEnumerator WarmPipelineStates()
+        {
+            string file = Environment.GetEnvironmentVariable("HELLFIRE_QA_WARM_PSO");
+            if (string.IsNullOrEmpty(file)) yield break;
+            var states = new GraphicsStateCollection();
+            string quality = QualitySettings.names[QualitySettings.GetQualityLevel()];
+            if (!states.LoadFromFile(file) || states.graphicsDeviceType != SystemInfo.graphicsDeviceType ||
+                states.runtimePlatform != Application.platform || states.qualityLevelName != quality)
+            {
+                Debug.LogError($"[PHASE1] PSO_WARMUP cannot use collection for {Application.platform}/{SystemInfo.graphicsDeviceType}/{quality}");
+                Destroy(states);
+                yield break;
+            }
+
+            double start = Time.realtimeSinceStartupAsDouble;
+            int stateCount = states.totalGraphicsStateCount;
+            while (!states.isWarmedUp)
+            {
+                var step = states.WarmUpProgressively(8);
+                while (!step.IsCompleted) yield return null;
+                step.Complete();
+                if (Time.realtimeSinceStartupAsDouble - start > 45) break;
+                yield return null;
+            }
+            Debug.Log($"[PHASE1] PSO_WARMUP completed={states.completedWarmupCount}/{stateCount} seconds={Time.realtimeSinceStartupAsDouble - start:F2} ready={states.isWarmedUp}");
+            Destroy(states);
         }
 
         private void LateUpdate()
@@ -261,6 +299,12 @@ namespace Hellfire.Networking
         private void OnApplicationQuit()
         {
             if (string.IsNullOrEmpty(_output)) return;
+            if (_traceOutput != null)
+            {
+                _graphicsStates.EndTrace();
+                bool saved = _graphicsStates.SaveToFile(_traceOutput);
+                Debug.Log($"[PHASE1] PSO_TRACE saved={saved} states={_graphicsStates.totalGraphicsStateCount}");
+            }
             if (_droppedSamples > 0)
                 Debug.LogWarning($"[PHASE1] Performance capture reached capacity, dropped {_droppedSamples} frames.");
             using var writer = new StreamWriter(_output);
@@ -280,6 +324,7 @@ namespace Hellfire.Networking
 
         private void OnDestroy()
         {
+            if (_graphicsStates != null) Destroy(_graphicsStates);
             if (_counters == null) return;
             foreach (var counter in _counters) counter.Dispose();
         }
