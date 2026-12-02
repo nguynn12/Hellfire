@@ -36,6 +36,8 @@ namespace Hellfire.Networking
         private bool _vfxProfile;
         private bool _vfxSolo;
         private bool _walkDungeon;
+        private bool _profileViews;
+        private GameplayPerformanceSmoke _performance;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void SetUp()
@@ -52,6 +54,10 @@ namespace Hellfire.Networking
             smoke._vfxSolo = args.Contains("-hfVfxSolo");
             smoke._walkDungeon = args.Contains("-hfLanWalk");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
+            smoke._profileViews = args.Contains("-hfPerfViews");
+            string perfOutput = Environment.GetEnvironmentVariable("HELLFIRE_QA_PERF_DIR");
+            if (!string.IsNullOrEmpty(perfOutput))
+                smoke._performance = GameplayPerformanceSmoke.Start(root, Path.Combine(perfOutput, smoke._host ? "Host-frames.csv" : "Client-frames.csv"));
             smoke.StartCoroutine(args.Contains("-hfLanEdges") ? smoke.CheckLanEdges() : smoke.Run());
         }
 
@@ -60,6 +66,7 @@ namespace Hellfire.Networking
             yield return WaitFor(() => NetworkConnectManager.Instance != null, "MainMenu network bootstrap");
             if (_finished) yield break;
             Debug.Log(Tag + " MAIN_MENU " + SceneManager.GetActiveScene().name);
+            if (_performance != null) yield return new WaitForSecondsRealtime(5f);
             if (_host && !string.IsNullOrEmpty(_captureDirectory))
             {
                 yield return new WaitForSecondsRealtime(.4f);
@@ -138,6 +145,7 @@ namespace Hellfire.Networking
                     NetworkManager.Singleton.ConnectedClientsList.Where(client => client.ClientId != NetworkManager.ServerClientId)
                         .All(client => client.PlayerObject.GetComponent<PlayerIdentity>()?.IsReady.Value == true), "both players ready");
                 if (_finished) yield break;
+                if (_performance != null) yield return new WaitForSecondsRealtime(5f);
                 yield return WaitFor(() => Click("StartGameButton"), "Lobby Start Game button");
             }
             else
@@ -158,6 +166,16 @@ namespace Hellfire.Networking
             Debug.Log($"{Tag} PLAYING seed={dungeon.DungeonSeed.Value} rooms={grid.Rooms.Count} signature={signature}");
             if (captureDungeonVfx || _vfxProfile)
                 if (!DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
+            if (_profileViews && _performance != null)
+            {
+                yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "profiling after loading overlay");
+                if (_finished) yield break;
+                var camera = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>().PlayerCamera;
+                yield return _performance.SampleViews(dungeon.Generator, camera);
+                _finished = true;
+                Application.Quit(0);
+                yield break;
+            }
             if (_vfxProfile)
             {
                 string done = Path.Combine(_captureDirectory, "profile.complete");

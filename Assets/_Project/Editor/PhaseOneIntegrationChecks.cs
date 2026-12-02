@@ -76,7 +76,18 @@ namespace Hellfire.EditorTools
                     extraScriptingDefines = new[] { "HELLFIRE_PHASE1_SMOKE" },
                     options = BuildOptions.Development
                 };
-                var result = BuildPipeline.BuildPlayer(build).summary;
+                bool originalFrameTiming = PlayerSettings.enableFrameTimingStats;
+                BuildSummary result;
+                try
+                {
+                    if (Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_TIMINGS") == "1")
+                        PlayerSettings.enableFrameTimingStats = true;
+                    result = BuildPipeline.BuildPlayer(build).summary;
+                }
+                finally
+                {
+                    PlayerSettings.enableFrameTimingStats = originalFrameTiming;
+                }
                 Debug.Log($"[PHASE1] BUILD {result.result}, errors={result.totalErrors}, warnings={result.totalWarnings}");
                 EditorApplication.Exit(result.result == BuildResult.Succeeded ? 0 : 1);
             }
