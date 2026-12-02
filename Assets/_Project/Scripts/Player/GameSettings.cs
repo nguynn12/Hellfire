@@ -16,6 +16,16 @@ namespace Hellfire.Player
         public const string KeyReduceScreenShake = "ReduceScreenShake";
         public const string KeyMouseSensitivity = "MouseSensitivity";
         private const string KeyEnvironmentVfx = "EnvironmentVfxQuality";
+        private const string KeyGraphicsProfile = "GraphicsProfile";
+        private const string PerformanceProfile = "Mobile";
+        private const string StandardProfile = "PC";
+
+        public static bool CanSwitchGraphicsProfile =>
+            Array.IndexOf(QualitySettings.names, PerformanceProfile) >= 0 &&
+            Array.IndexOf(QualitySettings.names, StandardProfile) >= 0;
+
+        public static bool UsesPerformanceProfile =>
+            QualitySettings.GetQualityLevel() == Array.IndexOf(QualitySettings.names, PerformanceProfile);
         public const EnvironmentVfxQuality DefaultEnvironmentVfx = EnvironmentVfxQuality.Low;
 
         public const float DefaultFOV = 90.0f;
@@ -95,6 +105,20 @@ namespace Hellfire.Player
             _environmentVfx = vfx >= 0 && vfx <= (int)EnvironmentVfxQuality.High ? (EnvironmentVfxQuality)vfx : DefaultEnvironmentVfx;
 
             AudioListener.volume = _masterVolume;
+            string graphicsProfile = PlayerPrefs.GetString(KeyGraphicsProfile);
+            int quality = Array.IndexOf(QualitySettings.names, graphicsProfile);
+            if (quality >= 0 && quality != QualitySettings.GetQualityLevel())
+                QualitySettings.SetQualityLevel(quality);
+        }
+
+        public static void SetPerformanceProfile(bool performance)
+        {
+            string profile = performance ? PerformanceProfile : StandardProfile;
+            int quality = Array.IndexOf(QualitySettings.names, profile);
+            if (quality < 0) return;
+            QualitySettings.SetQualityLevel(quality);
+            PlayerPrefs.SetString(KeyGraphicsProfile, profile);
+            PlayerPrefs.Save();
         }
 
         public static void SetFOV(float value)

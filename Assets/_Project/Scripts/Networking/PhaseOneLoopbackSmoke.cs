@@ -37,6 +37,7 @@ namespace Hellfire.Networking
         private bool _vfxSolo;
         private bool _walkDungeon;
         private bool _profileViews;
+        private bool _profileSettings;
         private GameplayPerformanceSmoke _performance;
         private string _motionDirectory;
 
@@ -56,6 +57,7 @@ namespace Hellfire.Networking
             smoke._walkDungeon = args.Contains("-hfLanWalk");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
             smoke._profileViews = args.Contains("-hfPerfViews");
+            smoke._profileSettings = args.Contains("-hfPerfSettings");
             smoke._motionDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_MOTION_DIR");
             string perfOutput = Environment.GetEnvironmentVariable("HELLFIRE_QA_PERF_DIR");
             if (!string.IsNullOrEmpty(perfOutput))
@@ -69,6 +71,12 @@ namespace Hellfire.Networking
             if (_finished) yield break;
             Debug.Log(Tag + " MAIN_MENU " + SceneManager.GetActiveScene().name);
             if (_performance != null) yield return new WaitForSecondsRealtime(5f);
+            if (_profileSettings)
+            {
+                yield return CheckGraphicsProfileSettings();
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (_host && !string.IsNullOrEmpty(_captureDirectory))
             {
                 yield return new WaitForSecondsRealtime(.4f);
@@ -565,6 +573,51 @@ namespace Hellfire.Networking
             var hits = new System.Collections.Generic.List<RaycastResult>();
             EventSystem.current.RaycastAll(pointer, hits);
             return hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(target) ? pointer : null;
+        }
+
+        private IEnumerator CheckGraphicsProfileSettings()
+        {
+            if (!Click("SettingsButton")) { Fail("Settings button"); yield break; }
+            yield return new WaitForSecondsRealtime(.5f);
+            yield return Capture("Graphics-BeforeSwitch");
+            var button = GameObject.Find("GraphicsProfileButton")?.GetComponent<Button>();
+            var label = GameObject.Find("GraphicsProfileValue")?.GetComponent<TMP_Text>();
+            if (button == null || label == null)
+            { Fail("graphics profile control; profiles=" + string.Join(",", QualitySettings.names)); yield break; }
+            var pointer = PointerAt(button.transform as RectTransform, Vector2.zero);
+            if (pointer == null)
+            { Fail("graphics profile hitbox"); yield break; }
+            var vfx = GameObject.Find("EnvironmentVfxValue")?.GetComponent<TMP_Text>();
+            if (vfx == null) { Fail("environment effects label missing"); yield break; }
+            vfx.ForceMeshUpdate();
+            if (vfx.isTextTruncated) { Fail("environment effects label truncated"); yield break; }
+
+            string saved = PlayerPrefs.GetString("GraphicsProfile", "");
+            bool original = GameSettings.UsesPerformanceProfile;
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+                    bool expected = i == 0 ? !original : original;
+                    string profile = expected ? "Mobile" : "PC";
+                    if (GameSettings.UsesPerformanceProfile != expected || PlayerPrefs.GetString("GraphicsProfile") != profile ||
+                        label.text.Contains("HIỆU NĂNG") != expected)
+                    { Fail("graphics profile switch and persistence"); yield break; }
+                    yield return new WaitForSecondsRealtime(.25f);
+                    label.ForceMeshUpdate();
+                    if (label.isTextTruncated) { Fail("graphics profile label truncated"); yield break; }
+                    yield return Capture("Graphics-" + profile);
+                    Debug.Log($"{Tag} GRAPHICS_SETTINGS {profile} {Screen.width}x{Screen.height}");
+                }
+            }
+            finally
+            {
+                GameSettings.SetPerformanceProfile(original);
+                if (string.IsNullOrEmpty(saved)) PlayerPrefs.DeleteKey("GraphicsProfile");
+                else PlayerPrefs.SetString("GraphicsProfile", saved);
+                PlayerPrefs.Save();
+            }
         }
 
         private static bool CheckSettings()

@@ -55,6 +55,13 @@ namespace Hellfire.Networking
         {
             var probe = root.AddComponent<GameplayPerformanceSmoke>();
             probe._output = output;
+            string quality = Environment.GetEnvironmentVariable("HELLFIRE_QA_QUALITY");
+            if (!string.IsNullOrEmpty(quality))
+            {
+                int preset = Array.IndexOf(QualitySettings.names, quality);
+                if (preset >= 0) QualitySettings.SetQualityLevel(preset);
+                Debug.Log($"[PHASE1] PERFORMANCE_QUALITY requested={quality} active={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+            }
             if (int.TryParse(Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_CAP"), out int cap) && cap > 0)
             {
                 QualitySettings.vSyncCount = 0;
