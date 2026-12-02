@@ -734,18 +734,18 @@ namespace Hellfire.Dungeon
             StartCoroutine(GatherPartyAndLock(room));
         }
 
-        private bool NeedsGathering(DungeonRoomNode room, Vector3 position)
+        internal bool IsEncounterEntryClear(DungeonRoomNode room, Vector3 position)
         {
-            if (!room.Contains(position)) return true;
-            // A player in a doorway must be moved clear of the closing gate too.
+            if (!room.Contains(position)) return false;
+            // Keep the doorway clear of players before enabling the gate collider.
             foreach (var dir in DungeonGrid.CardinalDirections)
             {
                 if (!room.HasConnection(room.GridPosition + dir)) continue;
                 Vector3 local = position - room.WorldCenter;
-                if (dir.x != 0 && Mathf.Abs(local.x - dir.x * room.Size.x * .5f) <= 1.5f && Mathf.Abs(local.z) <= _generator.CorridorWidth * .5f) return true;
-                if (dir.y != 0 && Mathf.Abs(local.z - dir.y * room.Size.y * .5f) <= 1.5f && Mathf.Abs(local.x) <= _generator.CorridorWidth * .5f) return true;
+                if (dir.x != 0 && Mathf.Abs(local.x - dir.x * room.Size.x * .5f) <= 1.5f && Mathf.Abs(local.z) <= _generator.CorridorWidth * .5f) return false;
+                if (dir.y != 0 && Mathf.Abs(local.z - dir.y * room.Size.y * .5f) <= 1.5f && Mathf.Abs(local.x) <= _generator.CorridorWidth * .5f) return false;
             }
-            return false;
+            return true;
         }
 
         private bool TryGatherPosition(DungeonRoomNode room, Vector3 entrant, List<Vector3> occupied, out Vector3 target)
@@ -799,7 +799,7 @@ namespace Hellfire.Dungeon
                         continue;
                     }
                     var health = player.GetComponent<Health>();
-                    if (health == null || health.IsDead.Value || !NeedsGathering(room, player.transform.position)) continue;
+                    if (health == null || health.IsDead.Value || IsEncounterEntryClear(room, player.transform.position)) continue;
                     ready = false;
                     if (!health.IsDowned.Value) mobileOutside = true;
                 }
@@ -839,7 +839,7 @@ namespace Hellfire.Dungeon
                 var player = client.PlayerObject;
                 var health = player != null ? player.GetComponent<Health>() : null;
                 if (health == null || health.IsDead.Value) continue; // Downed remains in the party.
-                if (health.IsDowned.Value && NeedsGathering(room, player.transform.position)) pending.Add(player);
+                if (health.IsDowned.Value && !IsEncounterEntryClear(room, player.transform.position)) pending.Add(player);
                 else occupied.Add(player.transform.position);
             }
             // Reserve the whole party before sending any RPC; retain valid spacing.

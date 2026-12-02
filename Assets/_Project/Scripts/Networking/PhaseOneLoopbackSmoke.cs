@@ -38,6 +38,7 @@ namespace Hellfire.Networking
         private bool _walkDungeon;
         private bool _profileViews;
         private GameplayPerformanceSmoke _performance;
+        private string _motionDirectory;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void SetUp()
@@ -55,6 +56,7 @@ namespace Hellfire.Networking
             smoke._walkDungeon = args.Contains("-hfLanWalk");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
             smoke._profileViews = args.Contains("-hfPerfViews");
+            smoke._motionDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_MOTION_DIR");
             string perfOutput = Environment.GetEnvironmentVariable("HELLFIRE_QA_PERF_DIR");
             if (!string.IsNullOrEmpty(perfOutput))
                 smoke._performance = GameplayPerformanceSmoke.Start(root, Path.Combine(perfOutput, smoke._host ? "Host-frames.csv" : "Client-frames.csv"));
@@ -172,6 +174,15 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
                 var camera = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>().PlayerCamera;
                 yield return _performance.SampleViews(dungeon.Generator, camera);
+                if (!_vfxSolo)
+                {
+                    string own = SyncFile + (_host ? ".perf-host" : ".perf-client");
+                    string peer = SyncFile + (_host ? ".perf-client" : ".perf-host");
+                    File.WriteAllText(own, "Complete");
+                    yield return WaitFor(() => File.Exists(peer), "peer completed performance views", 60f);
+                    if (_finished) yield break;
+                    if (_host) yield return new WaitForSecondsRealtime(.75f);
+                }
                 _finished = true;
                 Application.Quit(0);
                 yield break;
@@ -501,6 +512,27 @@ namespace Hellfire.Networking
         {
             yield return WaitFor(() => GameObject.Find("LoadingPanel") != null, "loading overlay");
             if (!_finished) yield return Capture("Loading");
+        }
+
+        private IEnumerator CaptureMotion(string moment, float duration)
+        {
+            if (string.IsNullOrEmpty(_motionDirectory)) yield break;
+            string role = _host ? "Host" : "Client";
+            string folder = Path.Combine(_motionDirectory, moment + "-" + role);
+            Directory.CreateDirectory(folder);
+            double start = Time.realtimeSinceStartupAsDouble;
+            var endOfFrame = new WaitForEndOfFrame();
+            var pause = new WaitForSecondsRealtime(.12f);
+            while (Time.realtimeSinceStartupAsDouble - start < duration)
+            {
+                yield return endOfFrame;
+                int milliseconds = Mathf.RoundToInt((float)(Time.realtimeSinceStartupAsDouble - start) * 1000f);
+                var snapshot = ScreenCapture.CaptureScreenshotAsTexture();
+                if (snapshot == null) yield break;
+                File.WriteAllBytes(Path.Combine(folder, $"{milliseconds:00000}.jpg"), snapshot.EncodeToJPG(76));
+                Destroy(snapshot);
+                yield return pause;
+            }
         }
 
         private IEnumerator Capture(string screen)

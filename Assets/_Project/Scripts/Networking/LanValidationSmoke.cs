@@ -265,8 +265,20 @@ namespace Hellfire.Networking
                         { Fail("gate closed or mobile Client moved before walking in"); yield break; }
                         Debug.Log($"{Tag} PARTY_WAIT_OPEN room={room.GridPosition} clientUnmoved");
                     }
-                    yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => room.Contains(player.transform.position, encounter ? 2.0f : 3.0f));
+                    if (encounter)
+                    {
+                        // Center the approach before crossing the doorway on the real input path.
+                        var entry = (room.WorldCenter - previousRoom.WorldCenter).normalized;
+                        float halfRoom = (entry.x == 0f ? room.Size.y : room.Size.x) * .5f;
+                        Vector3 doorway = room.WorldCenter - entry * (halfRoom + 3f);
+                        yield return WalkTo(movement, keyboard, mouse, doorway, .35f);
+                        if (_finished) yield break;
+                    }
+                    yield return WalkTo(movement, keyboard, mouse, target, 1.7f, () => encounter
+                        ? dungeon.IsEncounterEntryClear(room, player.transform.position)
+                        : room.Contains(player.transform.position, 3f));
                     if (_finished) yield break;
+                    previousRoom = room;
                     if (i == 0 && encounter && _host) Mark("leadArrived");
                     Debug.Log($"{Tag} LAN_ROOM_ENTERED {i + 1}/{route.Length} {room.GridPosition} {room.RoomType}");
                     Mark($"room{i}-{(_host ? "Host" : "Client")}");
@@ -302,6 +314,8 @@ namespace Hellfire.Networking
                         yield return Capture($"Room-{i:00}-{room.RoomType}");
                     }
                     Mark($"gate{i}-{(_host ? "Host" : "Client")}");
+                    if (!stopAfterLoot && (i == 0 || room == grid.BossRoom) && !string.IsNullOrEmpty(_motionDirectory))
+                        StartCoroutine(CaptureMotion(room.RoomType.ToString(), 7f));
                     yield return WaitMark($"gate{i}-{(_host ? "Client" : "Host")}");
                     if (_finished) yield break;
                     if (room == grid.BossRoom)
@@ -457,7 +471,8 @@ namespace Hellfire.Networking
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             if (position == null) { Fail("session ended while walking"); yield break; }
             if ((stop == null || !stop()) && PlanarDistance(position.position, target) > tolerance)
-                Fail($"walking to {target:F2} stalled at {position.position:F2}");
+                Fail($"walking to {target:F2} stalled at {position.position:F2}; state={GameManager.Instance?.CurrentState.Value} " +
+                    $"downed={movement.GetComponent<Health>().IsDowned.Value} corner={corner}/{corners.Length}");
         }
 
         private static float PlanarDistance(Vector3 a, Vector3 b) => Vector3.ProjectOnPlane(a - b, Vector3.up).magnitude;

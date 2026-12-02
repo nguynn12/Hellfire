@@ -73,6 +73,7 @@ namespace Hellfire.Dungeon
             return Mathf.Clamp(Mathf.RoundToInt(rolled * multiplier), 1, _maxEnemiesPerRoom);
         }
 
+        private static readonly Unity.Profiling.ProfilerMarker SpawnEncounterEnemyMarker = new("Hellfire.Enemy.Spawn");
         private float _containmentTimer;
         private void Update()
         {
@@ -198,12 +199,15 @@ namespace Hellfire.Dungeon
                     yield return new WaitForSeconds(_spawnRetryDelay);
                 }
 
-                var enemyObj = Instantiate(prefabToSpawn, spawnPos, Quaternion.Euler(0f, rng.Next(360), 0f));
-                var netObj = enemyObj.GetComponent<NetworkObject>();
-                if (netObj != null)
+                using (SpawnEncounterEnemyMarker.Auto())
                 {
-                    netObj.Spawn(true);
-                    _roomAliveEnemies[room.GridPosition].Add(enemyObj);
+                    var enemyObj = Instantiate(prefabToSpawn, spawnPos, Quaternion.Euler(0f, rng.Next(360), 0f));
+                    var netObj = enemyObj.GetComponent<NetworkObject>();
+                    if (netObj != null)
+                    {
+                        netObj.Spawn(true);
+                        _roomAliveEnemies[room.GridPosition].Add(enemyObj);
+                    }
                 }
             }
 

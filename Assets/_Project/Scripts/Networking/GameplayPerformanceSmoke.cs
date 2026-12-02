@@ -7,6 +7,7 @@ using System.Linq;
 using Hellfire.Dungeon;
 using Unity.Netcode;
 using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Rendering;
@@ -28,11 +29,15 @@ namespace Hellfire.Networking
         private readonly string[] _names = { "GC Allocated In Frame", "Total Used Memory", "Draw Calls Count",
             "SetPass Calls Count", "Hellfire.Dungeon.Generate", "Hellfire.NavMesh.Submit",
             "Physics.Simulate", "Canvas.BuildBatch", "Animator.Update", "PreLateUpdate.AIUpdatePostScript",
-            "NetworkEarlyUpdate", "ParticleSystem.Update", "Camera.Render", "GC.Collect" };
+            "NetworkEarlyUpdate", "ParticleSystem.Update", "Camera.Render", "GC.Collect", "Hellfire.Enemy.Spawn",
+            "Shader.CreateGPUProgram", "Shader.Parse", "RenderPipelineManager.DoRenderLoop_Internal",
+            "Gfx.WaitForPresentOnGfxThread", "Gfx.PresentFrame", "LoadSceneOperation", "Loading.UpdatePreloading" };
         private readonly ProfilerCategory[] _categories = { ProfilerCategory.Memory, ProfilerCategory.Memory,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
             ProfilerCategory.Physics, ProfilerCategory.Render, ProfilerCategory.Animation, ProfilerCategory.Scripts,
-            ProfilerCategory.Scripts, ProfilerCategory.Particles, ProfilerCategory.Render, ProfilerCategory.Memory };
+            ProfilerCategory.Scripts, ProfilerCategory.Particles, ProfilerCategory.Render, ProfilerCategory.Memory, ProfilerCategory.Scripts,
+            ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render,
+            ProfilerCategory.Loading, ProfilerCategory.Loading };
         private readonly Sample[] _samples = new Sample[Capacity];
         private readonly FrameTiming[] _timing = new FrameTiming[1];
         private string _output;
@@ -43,18 +48,37 @@ namespace Hellfire.Networking
         private int _count;
         private ulong _lastTiming;
         private float _experimentalScale;
+        private bool _measureRenderPasses;
         private int _droppedSamples;
 
         public static GameplayPerformanceSmoke Start(GameObject root, string output)
         {
             var probe = root.AddComponent<GameplayPerformanceSmoke>();
             probe._output = output;
+            if (int.TryParse(Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_CAP"), out int cap) && cap > 0)
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = cap;
+            }
             float.TryParse(Environment.GetEnvironmentVariable("HELLFIRE_QA_RENDER_SCALE"), NumberStyles.Float,
                 CultureInfo.InvariantCulture, out probe._experimentalScale);
+            probe._measureRenderPasses = Environment.GetEnvironmentVariable("HELLFIRE_QA_RENDER_PASSES") == "1";
             probe._counters = new ProfilerRecorder[probe._names.Length];
             probe._values = new long[Capacity, probe._names.Length];
+            var handles = new System.Collections.Generic.List<ProfilerRecorderHandle>();
+            ProfilerRecorderHandle.GetAvailable(handles);
             for (int i = 0; i < probe._names.Length; i++)
-                probe._counters[i] = ProfilerRecorder.StartNew(probe._categories[i], probe._names[i], 1);
+            {
+                var category = probe._categories[i];
+                foreach (var handle in handles)
+                {
+                    var info = ProfilerRecorderHandle.GetDescription(handle);
+                    if (info.Name != probe._names[i]) continue;
+                    category = info.Category;
+                    break;
+                }
+                probe._counters[i] = ProfilerRecorder.StartNew(category, probe._names[i], 1);
+            }
             return probe;
         }
 
@@ -115,12 +139,18 @@ namespace Hellfire.Networking
             var rotation = view.localRotation;
             var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             float originalScale = pipeline == null ? 1f : pipeline.renderScale;
+            var cameraData = camera.GetUniversalAdditionalCameraData();
+            var ao = _measureRenderPasses ? FindAmbientOcclusion(pipeline) : null;
+            bool aoEnabled = ao != null && ao.isActive;
+            bool shadows = cameraData.renderShadows;
+            bool post = cameraData.renderPostProcessing;
             try
             {
                 foreach (string biome in new[] { "Lava", "Ice" })
                 {
                     var room = grid.Rooms.Values.FirstOrDefault(candidate => candidate.RoomType == DungeonRoomType.Combat &&
                         generator.QaBiome(candidate) == biome);
+                    if (view == null) yield break;
                     if (room == null) continue;
                     Vector2Int direction = room.ConnectedNeighbors[0] - room.GridPosition;
                     var forward = new Vector3(direction.x, 0, direction.y);
@@ -135,7 +165,31 @@ namespace Hellfire.Networking
                         yield return Measure(biome + "CombatViewRepeat");
                     }
 
+                    if (_measureRenderPasses)
+                    {
+                        if (aoEnabled)
+                        {
+                            ao.SetActive(false);
+                            yield return Measure(biome + "WithoutSSAO");
+                            ao.SetActive(true);
+                        }
+                        if (shadows)
+                        {
+                            cameraData.renderShadows = false;
+                            yield return Measure(biome + "WithoutShadows");
+                            cameraData.renderShadows = true;
+                        }
+                        if (post)
+                        {
+                            cameraData.renderPostProcessing = false;
+                            yield return Measure(biome + "WithoutPost");
+                            cameraData.renderPostProcessing = true;
+                        }
+                        yield return Measure(biome + "RenderPassesRestored");
+                    }
+
                     var corridor = grid.Corridors.FirstOrDefault(edge => generator.QaBiome(CorridorSource(grid, edge)) == biome);
+                    if (view == null) yield break;
                     if (corridor == null) continue;
                     var a = grid.Rooms[corridor.RoomA];
                     var b = grid.Rooms[corridor.RoomB];
@@ -146,6 +200,7 @@ namespace Hellfire.Networking
                     view.SetPositionAndRotation(midpoint + Vector3.up * 1.65f, Quaternion.LookRotation(along));
                     yield return Measure(biome + "CorridorView");
                 }
+                if (view == null) yield break;
                 var boss = grid.BossRoom;
                 Vector2Int exit = boss.ConnectedNeighbors[0] - boss.GridPosition;
                 var facing = new Vector3(exit.x, 0, exit.y);
@@ -156,9 +211,28 @@ namespace Hellfire.Networking
             {
                 if (pipeline != null && pipeline.renderScale != originalScale)
                     pipeline.renderScale = originalScale;
-                view.SetLocalPositionAndRotation(position, rotation);
+                if (ao != null) ao.SetActive(aoEnabled);
+                if (cameraData != null)
+                {
+                    cameraData.renderShadows = shadows;
+                    cameraData.renderPostProcessing = post;
+                }
+                if (view != null) view.SetLocalPositionAndRotation(position, rotation);
                 _phase = null;
             }
+        }
+
+        private static ScriptableRendererFeature FindAmbientOcclusion(UniversalRenderPipelineAsset pipeline)
+        {
+            if (pipeline == null) return null;
+            foreach (var data in pipeline.rendererDataList)
+            {
+                if (data == null) continue;
+                foreach (var feature in data.rendererFeatures)
+                    if (feature != null && feature.GetType().Name == "ScreenSpaceAmbientOcclusion")
+                        return feature;
+            }
+            return null;
         }
 
         private static DungeonRoomNode CorridorSource(DungeonGrid grid, DungeonCorridorEdge corridor)
@@ -173,6 +247,7 @@ namespace Hellfire.Networking
             _phase = "ViewWarmup";
             yield return new WaitForSecondsRealtime(2f);
             _phase = view;
+            Debug.Log($"[PHASE1] PERFORMANCE_VIEW {view} {Screen.width}x{Screen.height}");
             yield return new WaitForSecondsRealtime(6f);
         }
 
