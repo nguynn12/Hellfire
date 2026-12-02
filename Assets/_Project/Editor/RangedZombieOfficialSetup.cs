@@ -3,6 +3,7 @@ using System.IO;
 using Hellfire.AI;
 using Hellfire.Combat;
 using Hellfire.Dungeon;
+using TMPro;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEditor;
@@ -85,16 +86,16 @@ namespace Hellfire.Editor
             if (eyeRend != null && archerMat != null) eyeRend.sharedMaterial = archerMat;
 
             // 6. Floating Label: ZOMBIE TẦM XA
-            var labelObj = new GameObject("Label_Floating");
-            labelObj.transform.SetParent(root.transform);
-            labelObj.transform.localPosition = new Vector3(0f, 2.3f, 0f);
-            labelObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            var textMesh = labelObj.AddComponent<TextMesh>();
+            var labelObj = new GameObject("Label_Floating", typeof(TextMeshPro));
+            var textMesh = labelObj.GetComponent<TextMeshPro>();
+            textMesh.rectTransform.SetParent(root.transform, false);
+            textMesh.rectTransform.sizeDelta = Vector2.zero;
+            textMesh.rectTransform.SetLocalPositionAndRotation(new Vector3(0f, 2.3f, 0f), Quaternion.Euler(0f, 180f, 0f));
+            textMesh.font = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
             textMesh.text = "ZOMBIE TẦM XA";
-            textMesh.fontSize = 36;
-            textMesh.characterSize = 0.12f;
-            textMesh.alignment = TextAlignment.Center;
-            textMesh.anchor = TextAnchor.MiddleCenter;
+            textMesh.fontSize = 4.340706f;
+            textMesh.alignment = TextAlignmentOptions.Center;
+            textMesh.textWrappingMode = TextWrappingModes.NoWrap;
             textMesh.color = new Color(1f, 0.85f, 0.1f, 1f);
 
             // 7. Hitboxes (Head x2.0, Torso x1.0, Limb x0.75)

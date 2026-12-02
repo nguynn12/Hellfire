@@ -74,6 +74,8 @@ namespace Hellfire.Dungeon
         }
 
         private static readonly Unity.Profiling.ProfilerMarker SpawnEncounterEnemyMarker = new("Hellfire.Enemy.Spawn");
+        private static readonly Unity.Profiling.ProfilerMarker InstantiateEnemyMarker = new("Hellfire.Enemy.Instantiate");
+        private static readonly Unity.Profiling.ProfilerMarker NetworkSpawnEnemyMarker = new("Hellfire.Enemy.NetworkSpawn");
         private float _containmentTimer;
         private void Update()
         {
@@ -201,11 +203,14 @@ namespace Hellfire.Dungeon
 
                 using (SpawnEncounterEnemyMarker.Auto())
                 {
-                    var enemyObj = Instantiate(prefabToSpawn, spawnPos, Quaternion.Euler(0f, rng.Next(360), 0f));
+                    GameObject enemyObj;
+                    using (InstantiateEnemyMarker.Auto())
+                        enemyObj = Instantiate(prefabToSpawn, spawnPos, Quaternion.Euler(0f, rng.Next(360), 0f));
                     var netObj = enemyObj.GetComponent<NetworkObject>();
                     if (netObj != null)
                     {
-                        netObj.Spawn(true);
+                        using (NetworkSpawnEnemyMarker.Auto())
+                            netObj.Spawn(true);
                         _roomAliveEnemies[room.GridPosition].Add(enemyObj);
                     }
                 }

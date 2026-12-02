@@ -87,6 +87,7 @@ namespace Hellfire.Dungeon
         );
 
         public bool IsDungeonReady { get; private set; }
+        internal int ShaderWarmupPercent { get; private set; } = -1;
 
         public event Action<int> OnDungeonReady;
         public event Action<int> OnAllClientsReady;
@@ -166,6 +167,7 @@ namespace Hellfire.Dungeon
                 StopCoroutine(_dungeonBuildRoutine);
                 _dungeonBuildRoutine = null;
             }
+            ShaderWarmupPercent = -1;
 
             if (IsServer)
             {
@@ -204,6 +206,8 @@ namespace Hellfire.Dungeon
         private IEnumerator BuildDungeonSequence(int seed)
         {
             IsDungeonReady = false;
+            ShaderWarmupPercent = -1;
+            yield return GameplayShaderWarmup.Prepare(percent => ShaderWarmupPercent = percent);
 
             // 1. Dựng hình học bản đồ từ Seed
             if (_generator != null)

@@ -160,6 +160,8 @@ namespace Hellfire.UI
             }
         }
 
+        private (int ready, int total, int shaderPercent) _lastReadyStatus = (-1, -1, -2);
+
         private void UpdateReadyStatus()
         {
             if (_readyStatusText == null) return;
@@ -177,7 +179,13 @@ namespace Hellfire.UI
                 total = Mathf.Max(1, GameManager.Instance.LockedPlayerCount.Value, ready);
             }
 
-            _readyStatusText.text = $"Đang tạo hầm ngục... {ready}/{total} sẵn sàng";
+            int shaderPercent = DungeonManager.Instance?.ShaderWarmupPercent ?? -1;
+            var status = (ready, total, shaderPercent);
+            if (status == _lastReadyStatus) return;
+            _lastReadyStatus = status;
+            _readyStatusText.text = shaderPercent >= 0
+                ? $"Đang chuẩn bị đồ họa... {shaderPercent}%"
+                : $"Đang tạo hầm ngục... {ready}/{total} sẵn sàng";
         }
 
         private void HandleGameStateChanged(GameState prev, GameState next)

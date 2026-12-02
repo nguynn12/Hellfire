@@ -216,6 +216,13 @@ namespace Hellfire.Networking
         private IEnumerator WalkDungeon(DungeonManager dungeon, DungeonGrid grid)
             => WalkDungeon(dungeon, grid, false);
 
+        private IEnumerator SyncWalkStep(string step)
+        {
+            if (_vfxSolo) yield break;
+            Mark(step + (_host ? "-Host" : "-Client"));
+            yield return WaitMark(step + (_host ? "-Client" : "-Host"));
+        }
+
         private IEnumerator WalkDungeon(DungeonManager dungeon, DungeonGrid grid, bool stopAfterLoot)
         {
             var player = NetworkManager.Singleton.LocalClient.PlayerObject;
@@ -229,20 +236,21 @@ namespace Hellfire.Networking
             weapon.OnHitTargetConfirmed += Hit;
             try
             {
-                yield return WaitFor(() => SpawnedPlayers() == 2 && grid.SpawnRoom.Contains(player.transform.position) && GameObject.Find("LoadingPanel") == null, "both at valid spawn");
+                yield return WaitFor(() => SpawnedPlayers() == (_vfxSolo ? 1 : 2) &&
+                    grid.SpawnRoom.Contains(player.transform.position) && GameObject.Find("LoadingPanel") == null, "valid player spawn");
                 if (_finished) yield break;
-                var remote = FindObjectsByType<PlayerIdentity>().Single(p => p.IsSpawned && !p.IsOwner);
-                var remoteStart = remote.transform.position;
-                Mark(_host ? "hostSpawned" : "clientSpawned");
-                yield return WaitMark(_host ? "clientSpawned" : "hostSpawned");
+                var remote = _vfxSolo ? null : FindObjectsByType<PlayerIdentity>().Single(p => p.IsSpawned && !p.IsOwner);
+                var remoteStart = remote == null ? Vector3.zero : remote.transform.position;
+                yield return SyncWalkStep("spawned");
                 if (_finished) yield break;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(_host ? Key.D : Key.A, Key.LeftShift));
                 yield return new WaitForSecondsRealtime(.35f);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                yield return WaitFor(() => movement.StaminaFraction < .995f && Vector3.Distance(remoteStart, remote.transform.position) > .45f,
+                yield return WaitFor(() => movement.StaminaFraction < .995f &&
+                    (_vfxSolo || Vector3.Distance(remoteStart, remote.transform.position) > .45f),
                     "sprint stamina and replicated movement", 3f);
                 if (_finished) yield break;
-                Debug.Log(Tag + " LAN_REMOTE_MOVEMENT_AND_STAMINA");
+                Debug.Log(Tag + (_vfxSolo ? " SOLO_STAMINA" : " LAN_REMOTE_MOVEMENT_AND_STAMINA"));
 
                 var treasure = grid.Rooms.Values.First(room => room.RoomType == DungeonRoomType.Treasure);
                 var route = FindRoute(grid, grid.SpawnRoom, treasure).Concat(FindRoute(grid, treasure, grid.BossRoom)).ToArray();
@@ -283,10 +291,9 @@ namespace Hellfire.Networking
                     }
                     if (_finished) yield break;
                     previousRoom = room;
-                    if (i == 0 && encounter && _host) Mark("leadArrived");
+                    if (i == 0 && encounter && _host && !_vfxSolo) Mark("leadArrived");
                     Debug.Log($"{Tag} LAN_ROOM_ENTERED {i + 1}/{route.Length} {room.GridPosition} {room.RoomType}");
-                    Mark($"room{i}-{(_host ? "Host" : "Client")}");
-                    yield return WaitMark($"room{i}-{(_host ? "Client" : "Host")}");
+                    yield return SyncWalkStep($"room{i}");
                     if (_finished) yield break;
 
                     if (room == treasure)
@@ -317,10 +324,9 @@ namespace Hellfire.Networking
                         LogRuntimeMaterials(room);
                         yield return Capture($"Room-{i:00}-{room.RoomType}");
                     }
-                    Mark($"gate{i}-{(_host ? "Host" : "Client")}");
                     if (!stopAfterLoot && (i == 0 || room == grid.BossRoom) && !string.IsNullOrEmpty(_motionDirectory))
                         StartCoroutine(CaptureMotion(room.RoomType.ToString(), 7f));
-                    yield return WaitMark($"gate{i}-{(_host ? "Client" : "Host")}");
+                    yield return SyncWalkStep($"gate{i}");
                     if (_finished) yield break;
                     if (room == grid.BossRoom)
                     {
@@ -334,8 +340,8 @@ namespace Hellfire.Networking
                     if (_finished) yield break;
                     Debug.Log($"{Tag} LAN_GATE_OPEN {room.GridPosition}");
                     if (hitHud) Debug.Log(Tag + " LAN_HITMARKER");
-                    var ally = remote.GetComponent<Health>();
-                    if (ally.IsDowned.Value && !health.IsDowned.Value)
+                    var ally = remote == null ? null : remote.GetComponent<Health>();
+                    if (ally != null && ally.IsDowned.Value && !health.IsDowned.Value)
                     {
                         yield return WalkTo(movement, keyboard, mouse, remote.transform.position, 1.7f);
                         if (_finished) yield break;
@@ -349,8 +355,7 @@ namespace Hellfire.Networking
                         yield return WaitFor(() => !health.IsDowned.Value && !health.IsDead.Value, "replicated revive before continuing", 12f);
                     if (_finished) yield break;
                     if (health.IsDead.Value) { Fail("player died before clearing route"); yield break; }
-                    Mark($"clear{i}-{(_host ? "Host" : "Client")}");
-                    yield return WaitMark($"clear{i}-{(_host ? "Client" : "Host")}");
+                    yield return SyncWalkStep($"clear{i}");
                     if (_finished) yield break;
                 }
                 Debug.Log($"{Tag} LAN_WALK_COMPLETE transitions={route.Length} input=keyboard/mouse qaTeleports=0");
@@ -542,11 +547,14 @@ namespace Hellfire.Networking
                 yield return Press(keyboard, Key.E);
                 yield return WaitFor(() => chest.IsOpened.Value, "walk route treasure chest opened");
                 if (_finished) yield break;
-                yield return WaitMark("walkLoot");
-                if (_finished) yield break;
-                if (FindObjectsByType<ItemPickup>().Any(item => item.IsSpawned && PlanarDistance(item.transform.position, chest.transform.position) < 6f))
-                    Fail("picked-up treasure remained on server");
-                yield break;
+                if (!_vfxSolo)
+                {
+                    yield return WaitMark("walkLoot");
+                    if (_finished) yield break;
+                    if (FindObjectsByType<ItemPickup>().Any(item => item.IsSpawned && PlanarDistance(item.transform.position, chest.transform.position) < 6f))
+                        Fail("picked-up treasure remained on server");
+                    yield break;
+                }
             }
 
             ItemPickup loot = null;
@@ -573,7 +581,7 @@ namespace Hellfire.Networking
                 yield return new WaitForSecondsRealtime(.25f);
                 if (rewards != 1) { Fail($"walk loot rewards={rewards}"); yield break; }
                 Debug.Log(Tag + " LAN_LOOT_ONCE");
-                Mark("walkLoot");
+                if (!_vfxSolo) Mark("walkLoot");
             }
             finally
             {

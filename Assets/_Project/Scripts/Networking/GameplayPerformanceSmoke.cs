@@ -32,13 +32,14 @@ namespace Hellfire.Networking
             "Physics.Simulate", "Canvas.BuildBatch", "Animator.Update", "PreLateUpdate.AIUpdatePostScript",
             "NetworkEarlyUpdate", "ParticleSystem.Update", "Camera.Render", "GC.Collect", "Hellfire.Enemy.Spawn",
             "Shader.CreateGPUProgram", "Shader.Parse", "RenderPipelineManager.DoRenderLoop_Internal",
-            "Gfx.WaitForPresentOnGfxThread", "Gfx.PresentFrame", "LoadSceneOperation", "Loading.UpdatePreloading" };
+            "Gfx.WaitForPresentOnGfxThread", "Gfx.PresentFrame", "LoadSceneOperation", "Loading.UpdatePreloading",
+            "Hellfire.Enemy.Instantiate", "Hellfire.Enemy.NetworkSpawn" };
         private readonly ProfilerCategory[] _categories = { ProfilerCategory.Memory, ProfilerCategory.Memory,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
             ProfilerCategory.Physics, ProfilerCategory.Render, ProfilerCategory.Animation, ProfilerCategory.Scripts,
             ProfilerCategory.Scripts, ProfilerCategory.Particles, ProfilerCategory.Render, ProfilerCategory.Memory, ProfilerCategory.Scripts,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render,
-            ProfilerCategory.Loading, ProfilerCategory.Loading };
+            ProfilerCategory.Loading, ProfilerCategory.Loading, ProfilerCategory.Scripts, ProfilerCategory.Scripts };
         private readonly Sample[] _samples = new Sample[Capacity];
         private readonly FrameTiming[] _timing = new FrameTiming[1];
         private string _output;
@@ -161,6 +162,7 @@ namespace Hellfire.Networking
             var dungeon = DungeonManager.Instance;
             var generator = dungeon?.Generator;
             var grid = generator?.ActiveGrid;
+            if (dungeon != null && dungeon.ShaderWarmupPercent >= 0) return "ShaderWarmup";
             if (grid == null || !dungeon.IsDungeonReady) return "DungeonLoad";
             foreach (var room in grid.Rooms.Values)
             {
