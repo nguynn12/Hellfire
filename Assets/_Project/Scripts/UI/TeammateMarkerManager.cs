@@ -123,6 +123,7 @@ namespace Hellfire.UI
             distObj.transform.SetParent(root.transform, false);
             var distTmp = distObj.GetComponent<TextMeshProUGUI>();
             distTmp.fontSize = 12;
+            InfernalTheme.UseBodyFont(distTmp);
             distTmp.fontStyle = FontStyles.Bold;
             distTmp.alignment = TextAlignmentOptions.Center;
             distTmp.color = Color.white;

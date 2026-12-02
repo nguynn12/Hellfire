@@ -60,6 +60,7 @@ namespace Hellfire.UI
             Dim(Find(root, "DisconnectModal"), .89f);
             Paint(Find(root, "ModalBox"), "Panel", Color.white);
             Type(root, "DisconnectTitle", 38, Gold, true);
+            Display(Find(root, "DisconnectTitle")?.GetComponent<TMP_Text>());
         }
 
         private static void Form(Transform root, string name, string title)
@@ -158,16 +159,11 @@ namespace Hellfire.UI
             {
                 pauseTitle.text = "TẠM DỪNG";
                 Type(pauseTitle, 47, Gold, true);
+                Display(pauseTitle);
             }
             Ornament(pauseBox, "Sigil", Centre, 0, 53, 30, 30);
             Place(pauseBox, "ResumeButton", 0, -15, 335, 66);
             Place(pauseBox, "LeaveGameButton", 0, -99, 335, 62);
-            var revive = Find(root, "RevivePromptPanel");
-            Place(revive, new Vector2(.5f, 0f), 0, 238, 420, 74);
-            Paint(revive, "Panel", Color.white);
-            Place(revive, "RevivePromptText", 0, 13, 368, 30);
-            Place(revive, "ReviveProgressBar", 0, -16, 302, 16);
-            Type(revive, "RevivePromptText", 22, Bone, true);
             Type(root, "DownedTimerText", 27, Bone, true);
             Type(root, "BuffToastText", 26, Gold, true);
             var hit = Find(root, "Hitmarker");

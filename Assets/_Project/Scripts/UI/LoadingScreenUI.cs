@@ -89,6 +89,7 @@ namespace Hellfire.UI
             InfernalTheme.Place(_spinnerRect, centre, 0, -148, 41, 41);
             InfernalTheme.Place(_titleText.transform, centre, 0, -88, 680, 65);
             InfernalTheme.Type(_titleText, 55, InfernalTheme.Gold, true);
+            InfernalTheme.Display(_titleText);
             InfernalTheme.Place(_readyStatusText.transform, centre, 0, -227, 750, 44);
             InfernalTheme.Type(_readyStatusText, 28, InfernalTheme.Bone, true);
             InfernalTheme.Place(_tipText.transform, centre, 0, -311, 765, 72);
