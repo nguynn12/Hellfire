@@ -3,7 +3,9 @@
 // Môi trường thực thi: Cả hai (Server và mọi Client cùng chạy cục bộ từ cùng seed, kết quả hình học đồng nhất 100%).
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using Unity.Profiling;
 using Hellfire.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
@@ -72,6 +74,13 @@ namespace Hellfire.Dungeon
         public float GridCellSize => _gridCellSize;
         public float CorridorWidth => _corridorWidth;
 
+#if HELLFIRE_PHASE1_SMOKE
+        internal string QaBiome(DungeonRoomNode room) => _roomArt.TryGetValue(room.GridPosition, out var art) &&
+            art == _lavaArt ? "Lava" : "Ice";
+#endif
+
+        private static readonly ProfilerMarker GenerateMarker = new("Hellfire.Dungeon.Generate");
+        private const double GeometryBudgetSeconds = .006;
         public event Action<DungeonGrid> OnDungeonGenerated;
 
         /// <summary>
@@ -79,6 +88,33 @@ namespace Hellfire.Dungeon
         /// TUYỆT ĐỐI dùng System.Random, không dùng UnityEngine.Random cho logic.
         /// </summary>
         public DungeonGrid GenerateDungeon(int dungeonSeed)
+        {
+            GenerateLayout(dungeonSeed);
+            foreach (var build in GeometryWork(dungeonSeed))
+                build();
+            OnDungeonGenerated?.Invoke(_activeGrid);
+            return _activeGrid;
+        }
+
+        public IEnumerator GenerateDungeonOverFrames(int dungeonSeed)
+        {
+            using (GenerateMarker.Auto())
+                GenerateLayout(dungeonSeed);
+            yield return null;
+
+            double sliceStart = Time.realtimeSinceStartupAsDouble;
+            foreach (var build in GeometryWork(dungeonSeed))
+            {
+                using (GenerateMarker.Auto())
+                    build();
+                if (Time.realtimeSinceStartupAsDouble - sliceStart < GeometryBudgetSeconds) continue;
+                yield return null;
+                sliceStart = Time.realtimeSinceStartupAsDouble;
+            }
+            OnDungeonGenerated?.Invoke(_activeGrid);
+        }
+
+        private void GenerateLayout(int dungeonSeed)
         {
             float largest = Mathf.Max(_combatWidthRange.y, _combatDepthRange.y, _bossWidthRange.y,
                 _bossDepthRange.y, _safeWidthRange.y, _safeDepthRange.y);
@@ -162,12 +198,6 @@ namespace Hellfire.Dungeon
                 }
                 Debug.Log($"[DungeonRoom] {room.GridPosition} {room.RoomType} Size={room.Size.x:F2}x{room.Size.y:F2}m");
             }
-
-            // 6. Dựng hình học thế giới thực (Instantiate hình học phòng và hành lang)
-            BuildDungeonGeometry(_activeGrid, dungeonSeed);
-
-            OnDungeonGenerated?.Invoke(_activeGrid);
-            return _activeGrid;
         }
 
         private Vector2Int[] GetShuffledDirections(System.Random rng)
@@ -228,7 +258,7 @@ namespace Hellfire.Dungeon
             }
         }
 
-        private void BuildDungeonGeometry(DungeonGrid grid, int dungeonSeed)
+        private IEnumerable<Action> GeometryWork(int dungeonSeed)
         {
             _roomGates.Clear();
             if (_dungeonRoot == null)
@@ -237,6 +267,7 @@ namespace Hellfire.Dungeon
                 _dungeonRoot = newRoot.transform;
             }
 
+            var grid = _activeGrid;
             _roomArt.Clear();
             foreach (var room in grid.Rooms.Values)
                 _roomArt.Add(room.GridPosition, BiomeArt(room, dungeonSeed));
@@ -245,17 +276,10 @@ namespace Hellfire.Dungeon
             vfxRoot.transform.SetParent(_dungeonRoot, false);
             EnvironmentVfx = vfxRoot.AddComponent<DungeonEnvironmentVfx>();
 
-            // Dựng các phòng
-            foreach (var kvp in grid.Rooms)
-            {
-                BuildRoomGeometry(kvp.Value, dungeonSeed);
-            }
-
-            // Dựng các hành lang kết nối
+            foreach (var room in grid.Rooms.Values)
+                yield return () => BuildRoomGeometry(room, dungeonSeed);
             foreach (var corridor in grid.Corridors)
-            {
-                BuildCorridorGeometry(corridor);
-            }
+                yield return () => BuildCorridorGeometry(corridor);
         }
 
         private DungeonArtSet BiomeArt(DungeonRoomNode room, int seed)

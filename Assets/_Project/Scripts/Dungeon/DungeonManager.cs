@@ -93,6 +93,7 @@ namespace Hellfire.Dungeon
 
         private readonly HashSet<ulong> _readyClients = new HashSet<ulong>();
         private Coroutine _loadingGateTimeoutCoroutine;
+        private Coroutine _dungeonBuildRoutine;
         private bool _gateCompleted = false;
 
         private void Awake()
@@ -152,7 +153,7 @@ namespace Hellfire.Dungeon
                 // Nếu là Client và Seed đã có giá trị sẵn
                 if (DungeonSeed.Value != 0)
                 {
-                    StartCoroutine(BuildDungeonSequence(DungeonSeed.Value));
+                    StartDungeonBuild(DungeonSeed.Value);
                 }
             }
         }
@@ -160,6 +161,11 @@ namespace Hellfire.Dungeon
         public override void OnNetworkDespawn()
         {
             DungeonSeed.OnValueChanged -= HandleSeedChanged;
+            if (_dungeonBuildRoutine != null)
+            {
+                StopCoroutine(_dungeonBuildRoutine);
+                _dungeonBuildRoutine = null;
+            }
 
             if (IsServer)
             {
@@ -185,9 +191,14 @@ namespace Hellfire.Dungeon
         private void HandleSeedChanged(int previousValue, int newValue)
         {
             if (newValue != 0)
-            {
-                StartCoroutine(BuildDungeonSequence(newValue));
-            }
+                StartDungeonBuild(newValue);
+        }
+
+        private void StartDungeonBuild(int seed)
+        {
+            if (_dungeonBuildRoutine != null)
+                StopCoroutine(_dungeonBuildRoutine);
+            _dungeonBuildRoutine = StartCoroutine(BuildDungeonSequence(seed));
         }
 
         private IEnumerator BuildDungeonSequence(int seed)
@@ -197,7 +208,7 @@ namespace Hellfire.Dungeon
             // 1. Dựng hình học bản đồ từ Seed
             if (_generator != null)
             {
-                _generator.GenerateDungeon(seed);
+                yield return _generator.GenerateDungeonOverFrames(seed);
             }
 
             // Chờ 1 frame cho Engine cập nhật GameObject hierarchy và Colliders
@@ -219,6 +230,7 @@ namespace Hellfire.Dungeon
                 yield return null;
             }
 
+            _dungeonBuildRoutine = null;
             IsDungeonReady = true;
             OnDungeonReady?.Invoke(seed);
 

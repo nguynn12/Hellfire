@@ -105,13 +105,13 @@ namespace Hellfire.UI
         private Coroutine _hitmarkerCoroutine;
         private Coroutine _buffToastCoroutine;
         private float _lastHeartbeatTime = 0f;
+        private bool _playerInfoInitialized;
 
         private void UpdateSprintStamina()
         {
             if (_staminaText == null || _staminaFill == null) return;
             var movement = PlayerMovement.LocalInstance;
             int percent = movement == null ? 100 : Mathf.RoundToInt(movement.StaminaFraction * 100f);
-            _staminaFill.anchorMax = new Vector2(Mathf.Lerp(.09f, 1f, percent / 100f), .5f);
             bool visible = !_isPaused &&
                 (_localPlayerHealth == null || (!_localPlayerHealth.IsDowned.Value && !_localPlayerHealth.IsDead.Value));
             if (_staminaText.gameObject.activeSelf != visible)
@@ -121,6 +121,7 @@ namespace Hellfire.UI
             }
             if (!visible || percent == _lastStaminaPercent) return;
             _lastStaminaPercent = percent;
+            _staminaFill.anchorMax = new Vector2(Mathf.Lerp(.09f, 1f, percent / 100f), .5f);
             _staminaText.SetText("Thể lực {0:0}%", percent);
         }
 
@@ -1207,12 +1208,10 @@ namespace Hellfire.UI
 
         private void UpdatePlayerInfo()
         {
-            if (_playerInfoText != null && NetworkManager.Singleton != null)
-            {
-                ulong localId = NetworkManager.Singleton.LocalClientId;
-                bool isHost = NetworkManager.Singleton.IsServer;
-                _playerInfoText.text = $"ID: #{localId} {(isHost ? "[Host]" : "[Client]")}";
-            }
+            if (_playerInfoInitialized || _playerInfoText == null || NetworkManager.Singleton?.LocalClient?.PlayerObject == null) return;
+            var network = NetworkManager.Singleton;
+            _playerInfoText.text = $"ID: #{network.LocalClientId} {(network.IsServer ? "[Host]" : "[Client]")}";
+            _playerInfoInitialized = true;
         }
 
         private GameObject FindInHierarchy(Transform parent, string targetName)

@@ -41,6 +41,7 @@ namespace Hellfire.UI
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         private string _primaryHostIp = "127.0.0.1";
+        private bool _playerSlotsDirty;
 
         private void Awake()
         {
@@ -215,15 +216,18 @@ namespace Hellfire.UI
                 GameManager.Instance.RoomDisplayName.OnValueChanged -= HandleRoomNameChanged;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
+            if (!_playerSlotsDirty) return;
+            _playerSlotsDirty = false;
             UpdatePlayerSlots();
             UpdateHostStartButtonState();
             UpdateClientReadyButtonState();
         }
+
         private void HandleClientListChanged(ulong clientId)
         {
-            UpdateUI();
+            _playerSlotsDirty = true;
         }
 
         private void HandleRoomNameChanged(Unity.Collections.FixedString128Bytes previous, Unity.Collections.FixedString128Bytes current)
@@ -233,7 +237,7 @@ namespace Hellfire.UI
 
         private void HandleIdentityChanged()
         {
-            UpdateUI();
+            _playerSlotsDirty = true;
         }
 
         private void UpdateUI()

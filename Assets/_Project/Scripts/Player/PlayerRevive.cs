@@ -48,8 +48,7 @@ namespace Hellfire.Player
                 {
                     CancelRevive();
                 }
-                OnRevivePromptChanged?.Invoke(null);
-                OnReviveProgressChanged?.Invoke(0f, _reviveHoldDuration);
+                SetReviveTarget(null);
                 return;
             }
 
@@ -62,34 +61,25 @@ namespace Hellfire.Player
             if (_isHoldingRevive) return;
 
             Health nearestDowned = null;
-            float nearestDist = _reviveDistance;
-
-            var allHealths = FindObjectsByType<Health>(FindObjectsInactive.Exclude);
-            foreach (var h in allHealths)
+            float nearestDistanceSquared = _reviveDistance * _reviveDistance;
+            Vector3 origin = transform.position;
+            foreach (var teammate in PlayerIdentity.All)
             {
-                if (h == null || h == _myHealth || !h.IsPlayer) continue;
-
-                if (h.IsDowned.Value && !h.IsDead.Value)
-                {
-                    float dist = Vector3.Distance(transform.position, h.transform.position);
-                    if (dist <= nearestDist)
-                    {
-                        nearestDist = dist;
-                        nearestDowned = h;
-                    }
-                }
+                if (teammate == null || !teammate.IsSpawned || teammate.IsOwner ||
+                    !teammate.TryGetComponent<Health>(out var health) || !health.IsDowned.Value || health.IsDead.Value) continue;
+                float distanceSquared = (origin - teammate.transform.position).sqrMagnitude;
+                if (distanceSquared > nearestDistanceSquared) continue;
+                nearestDistanceSquared = distanceSquared;
+                nearestDowned = health;
             }
+            SetReviveTarget(nearestDowned);
+        }
 
-            _currentReviveTarget = nearestDowned;
-
-            if (_currentReviveTarget != null)
-            {
-                OnRevivePromptChanged?.Invoke("Giữ [E] để cứu đồng đội");
-            }
-            else
-            {
-                OnRevivePromptChanged?.Invoke(null);
-            }
+        private void SetReviveTarget(Health target)
+        {
+            if (ReferenceEquals(_currentReviveTarget, target)) return;
+            _currentReviveTarget = target;
+            OnRevivePromptChanged?.Invoke(target != null ? "Giữ [E] để cứu đồng đội" : null);
         }
 
         private void HandleReviveInput()
