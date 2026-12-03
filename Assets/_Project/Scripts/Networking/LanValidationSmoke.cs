@@ -497,7 +497,7 @@ namespace Hellfire.Networking
                         material.shader.name is "Standard" or "Hidden/InternalErrorShader")
                         Debug.LogWarning($"{Tag} MATERIAL_ERROR {renderer.transform.root.name}/{renderer.name} material={material?.name} shader={material?.shader?.name}");
             foreach (var enemy in FindObjectsByType<EnemyStateMachine>().Where(item => room.Contains(item.transform.position)))
-                foreach (var renderer in enemy.GetComponentsInChildren<MeshRenderer>())
+                foreach (var renderer in enemy.GetComponentsInChildren<Renderer>().Where(renderer => renderer.enabled))
                     Debug.Log($"{Tag} MATERIAL_ENEMY {enemy.name}/{renderer.name} {renderer.sharedMaterial?.name} {renderer.sharedMaterial?.shader?.name}");
         }
 

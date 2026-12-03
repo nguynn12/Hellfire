@@ -184,6 +184,22 @@ namespace Hellfire.Networking
                 if (!_finished) Application.Quit(0);
                 yield break;
             }
+            if (_vfxSolo && _performance != null && Environment.GetEnvironmentVariable("HELLFIRE_QA_IMP_STRESS") == "1")
+            {
+                yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "Imp profile after loading overlay");
+                if (_finished) yield break;
+                yield return MeasureImpAnimation(grid.SpawnRoom);
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
+            if (!_vfxSolo && Environment.GetEnvironmentVariable("HELLFIRE_QA_IMP_ANIMATION") == "1")
+            {
+                yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "Imp QA after loading overlay");
+                if (_finished) yield break;
+                yield return CheckImpAnimation(grid.SpawnRoom);
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (_host && _vfxSolo && Environment.GetEnvironmentVariable("HELLFIRE_QA_CHARACTER_RIG") == "1")
             {
                 yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "rig capture after loading overlay");
