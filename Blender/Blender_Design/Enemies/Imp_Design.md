@@ -54,7 +54,7 @@ Weight được phân bố lại dọc chuỗi cánh tay, cẳng tay, cổ tay, 
 | AN_Imp_Hit | 1–12 | 0,367 s | Không |
 | AN_Imp_Death | 1–38 | 1,233 s | Không |
 
-Lấy mẫu Blender mỗi nửa frame. Sai lệch bề mặt ở seam Idle và Move dưới 0,001 mm. Điểm thấp nhất của Move xuống 12,6 mm dưới mặt sàn quy ước trong Blender. Ở 5 m/s và tốc độ Animator tối đa, đoạn chân trụ giữa pha cho phần trượt mắt cá ước tính giảm từ 22,0 cm xuống 5,7 cm sau khi kéo dài bước. Death xuống tối đa 2,6 mm và kết thúc tại +8,0 mm. Các ngưỡng này được đo trên clip riêng ở mặt sàn phẳng.
+Lấy mẫu Blender mỗi nửa frame. Sai lệch bề mặt ở seam Idle và Move dưới 0,001 mm. Điểm thấp nhất của Move xuống 12,6 mm dưới mặt sàn quy ước trong Blender. Ở 5 m/s và tốc độ Animator tối đa, đoạn chân trụ giữa pha cho phần trượt mắt cá ước tính giảm từ 22,0 cm xuống 5,7 cm sau khi kéo dài bước. Sau vòng duyệt trực quan, Death dồn trọng lượng xuống hông và thân thay cho pose chống trên tay. Ở pose cuối, điểm thấp nhất của hông và thân lần lượt nằm ở +4 mm và +12 mm so với sàn Blender. Toàn clip có điểm thấp nhất +1 mm khi lấy mẫu mỗi nửa frame. Các ngưỡng này được đo trên clip riêng ở mặt sàn phẳng.
 
 `AnimatedVisual` nằm dưới root gameplay. `CharacterAnimationPresentation` đọc vận tốc quan sát, Health và tín hiệu tấn công hiện có. Root motion tắt. Attack bắt đầu cùng tín hiệu phản hồi server, còn pha vung tay diễn ra sau tín hiệu đó trong clip. Không có Animation Event gây damage. Capsule cũ vẫn có trong prefab với renderer tắt. NavMeshAgent, collider, NetworkObject, thông số Health và logic AI giữ nguyên.
 
