@@ -8,6 +8,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Hellfire.Networking;
 using Hellfire.Player;
+using Hellfire.Presentation;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -75,6 +76,7 @@ namespace Hellfire.Combat
 
         private static Material _cachedFxMaterial;
         private PlayerBuffManager _buffManager;
+        private CharacterAnimationPresentation _bodyAnimation;
 
         // Events for UI HUD
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
@@ -104,6 +106,7 @@ namespace Hellfire.Combat
         private void Awake()
         {
             AutoResolveReferences();
+            _bodyAnimation = GetComponent<CharacterAnimationPresentation>();
         }
 
         private void AutoResolveReferences()
@@ -407,6 +410,12 @@ namespace Hellfire.Combat
             ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
         }
 
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void PlayBodyFireClientRpc()
+        {
+            if (!IsOwner) _bodyAnimation?.PlayAttack();
+        }
+
         public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
         {
             RuntimeWeapon rw = GetRuntimeWeaponByIndex(weaponIndex);
@@ -430,6 +439,9 @@ namespace Hellfire.Combat
                 Debug.LogWarning($"[WeaponController] Phát hiện phát bắn không hợp lệ từ Client {OwnerClientId}: origin cách vị trí server {Vector3.Distance(clientOrigin, transform.position):F2}m > {_maxAllowedShootOriginDistance}m. Bỏ qua phát bắn.");
                 return;
             }
+
+            if (IsServer && IsSpawned && _bodyAnimation != null && _bodyAnimation.HasBoundRig)
+                PlayBodyFireClientRpc();
 
             // Tính sát thương kết hợp Nâng Cấp Toàn Cục và Bùa Cuồng Nộ nếu có
             float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;

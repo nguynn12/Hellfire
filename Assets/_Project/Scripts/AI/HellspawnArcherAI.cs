@@ -144,7 +144,7 @@ namespace Hellfire.AI
 
             if (GameModeHelper.IsOffline)
             {
-                StartCoroutine(ArcherTracerRoutine(shootOrigin, hitPoint));
+                ShowRangedFeedback(shootOrigin, hitPoint);
             }
             else
             {
@@ -154,7 +154,11 @@ namespace Hellfire.AI
 
         [ClientRpc]
         private void SpawnRangedTracerClientRpc(Vector3 from, Vector3 to)
+            => ShowRangedFeedback(from, to);
+
+        private void ShowRangedFeedback(Vector3 from, Vector3 to)
         {
+            AnimationPresentation?.PlayAttack();
             StartCoroutine(ArcherTracerRoutine(from, to));
         }
 

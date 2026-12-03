@@ -33,13 +33,17 @@ namespace Hellfire.Networking
             "NetworkEarlyUpdate", "ParticleSystem.Update", "Camera.Render", "GC.Collect", "Hellfire.Enemy.Spawn",
             "Shader.CreateGPUProgram", "Shader.Parse", "RenderPipelineManager.DoRenderLoop_Internal",
             "Gfx.WaitForPresentOnGfxThread", "Gfx.PresentFrame", "LoadSceneOperation", "Loading.UpdatePreloading",
-            "Hellfire.Enemy.Instantiate", "Hellfire.Enemy.NetworkSpawn" };
+            "Hellfire.Enemy.Instantiate", "Hellfire.Enemy.NetworkSpawn", "Animators Count", "Animation.Update",
+            "AnimatorController.Update", "UpdateAllSkinnedMeshes", "SkinnedMeshRenderer.UpdateSkinning",
+            "PreLateUpdate.DirectorUpdateAnimationBegin", "PreLateUpdate.DirectorUpdateAnimationEnd" };
         private readonly ProfilerCategory[] _categories = { ProfilerCategory.Memory, ProfilerCategory.Memory,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
             ProfilerCategory.Physics, ProfilerCategory.Render, ProfilerCategory.Animation, ProfilerCategory.Scripts,
             ProfilerCategory.Scripts, ProfilerCategory.Particles, ProfilerCategory.Render, ProfilerCategory.Memory, ProfilerCategory.Scripts,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render,
-            ProfilerCategory.Loading, ProfilerCategory.Loading, ProfilerCategory.Scripts, ProfilerCategory.Scripts };
+            ProfilerCategory.Loading, ProfilerCategory.Loading, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
+            ProfilerCategory.Animation, ProfilerCategory.Animation, ProfilerCategory.Animation, ProfilerCategory.Render,
+            ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts };
         private readonly Sample[] _samples = new Sample[Capacity];
         private readonly FrameTiming[] _timing = new FrameTiming[1];
         private string _output;
@@ -289,7 +293,7 @@ namespace Hellfire.Networking
             return a.DistanceFromSpawn <= b.DistanceFromSpawn ? a : b;
         }
 
-        private IEnumerator Measure(string view)
+        internal IEnumerator Measure(string view)
         {
             _phase = "ViewWarmup";
             yield return new WaitForSecondsRealtime(2f);

@@ -25,6 +25,7 @@ namespace Hellfire.AI
         [SerializeField] protected float _attackRange = 2f;
         [SerializeField] protected float _attackCooldown = 1.0f;
         [SerializeField] protected float _detectionRange = 15f;
+        [SerializeField, Min(0f)] private float _meleeWindupSeconds;
 
         [Header("Line of Sight & Targeting")]
         [SerializeField] protected LayerMask _sightObstacleMask = ~0; // Layer kiểm tra vật cản tầm nhìn
@@ -39,12 +40,15 @@ namespace Hellfire.AI
 
         protected NavMeshAgent _navAgent;
         protected Health _health;
+        protected Hellfire.Presentation.CharacterAnimationPresentation AnimationPresentation { get; private set; }
         protected Transform _currentTarget;
         protected Health _currentTargetHealth;
 
         private EnemyState _currentState = EnemyState.Idle;
         private float _lastTargetSearchTime;
         protected float _lastAttackTime;
+        private Health _meleeWindupTarget;
+        private float _meleeImpactTime;
         private Vector3 _spawnPosition;
 
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
@@ -65,6 +69,7 @@ namespace Hellfire.AI
         {
             _navAgent = GetComponent<NavMeshAgent>();
             _health = GetComponent<Health>();
+            AnimationPresentation = GetComponent<Hellfire.Presentation.CharacterAnimationPresentation>();
             _propBlock = new MaterialPropertyBlock();
 
             if (_renderers == null || _renderers.Length == 0)
@@ -108,6 +113,7 @@ namespace Hellfire.AI
 
         public override void OnNetworkDespawn()
         {
+            _meleeWindupTarget = null;
             if (IsServer)
             {
                 _health.OnDied -= HandleDeath;
@@ -149,6 +155,7 @@ namespace Hellfire.AI
             if (_currentState == newState) return;
 
             _currentState = newState;
+            if (newState != EnemyState.Attack) _meleeWindupTarget = null;
 
             switch (_currentState)
             {
@@ -242,12 +249,34 @@ namespace Hellfire.AI
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), Time.deltaTime * 8f);
             }
 
-            // Thực hiện đòn đánh theo nhịp cooldown
-            if (Time.time - _lastAttackTime >= _attackCooldown)
+            // The server owns both the cadence and impact. Leaving Attack clears a pending swing.
+            if (_meleeWindupTarget != null)
             {
-                _lastAttackTime = Time.time;
-                ExecuteAttack();
+                if (Time.time < _meleeImpactTime) return;
+
+                var target = _meleeWindupTarget;
+                _meleeWindupTarget = null;
+                if (target != _currentTargetHealth || !IsTargetAliveAndValid(target)) return;
+
+                ApplyMeleeDamage(target);
+                if (GameModeHelper.IsOffline) ShowMeleeImpact();
+                else PlayMeleeImpactClientRpc();
+                return;
             }
+
+            if (Time.time - _lastAttackTime < _attackCooldown) return;
+
+            _lastAttackTime = Time.time;
+            if (_meleeWindupSeconds <= 0f)
+            {
+                ExecuteAttack();
+                return;
+            }
+
+            _meleeWindupTarget = _currentTargetHealth;
+            _meleeImpactTime = Time.time + _meleeWindupSeconds;
+            if (GameModeHelper.IsOffline) AnimationPresentation?.PlayAttack();
+            else BeginMeleeWindupClientRpc();
         }
 
         protected virtual void ExecuteAttack()
@@ -255,19 +284,35 @@ namespace Hellfire.AI
             if (_currentTargetHealth != null && IsTargetAliveAndValid(_currentTargetHealth))
             {
                 // Gây sát thương cận chiến Server-Authoritative lên người chơi qua DamagePayload
-                var payload = new DamagePayload(_attackDamage, 0f, HitboxType.Torso, NetworkObjectId);
-                _currentTargetHealth.TakeDamage(payload);
+                ApplyMeleeDamage(_currentTargetHealth);
 
                 // Phát hiệu ứng đòn đánh cho client
-                PlayAttackFeedbackClientRpc();
+                if (GameModeHelper.IsOffline) ShowAttackFeedback();
+                else PlayAttackFeedbackClientRpc();
             }
         }
 
-        [ClientRpc]
-        protected void PlayAttackFeedbackClientRpc()
+        private void ApplyMeleeDamage(Health target)
         {
-            // Hiệu ứng đòn đánh ngắn hạn
-            StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
+            var payload = new DamagePayload(_attackDamage, 0f, HitboxType.Torso, NetworkObjectId);
+            target.TakeDamage(payload);
+        }
+
+        [ClientRpc]
+        private void BeginMeleeWindupClientRpc() => AnimationPresentation?.PlayAttack();
+
+        [ClientRpc]
+        private void PlayMeleeImpactClientRpc() => ShowMeleeImpact();
+
+        private void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
+
+        [ClientRpc]
+        protected void PlayAttackFeedbackClientRpc() => ShowAttackFeedback();
+
+        private void ShowAttackFeedback()
+        {
+            AnimationPresentation?.PlayAttack();
+            ShowMeleeImpact();
         }
 
         protected virtual void HandleDamageTaken(float dmg, HitboxType hitbox, ulong attackerId)
@@ -380,6 +425,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayDeathFeedbackClientRpc()
         {
+            if (AnimationPresentation != null && AnimationPresentation.PresentsDeath) return;
             if (_meshRoot != null)
             {
                 _meshRoot.localRotation = Quaternion.Euler(75f, 0f, 0f);
