@@ -17,6 +17,8 @@ namespace Hellfire.Dungeon
         [Header("NavMesh Configuration")]
         [SerializeField] private NavMeshSurface _navMeshSurface;
 
+        private static readonly Unity.Profiling.ProfilerMarker SubmitMarker = new("Hellfire.NavMesh.Submit");
+
         public bool IsBaking { get; private set; }
         public bool IsBakeComplete { get; private set; }
 
@@ -61,7 +63,8 @@ namespace Hellfire.Dungeon
                 generatedSurface.agentTypeID = _navMeshSurface.agentTypeID;
                 generatedSurface.collectObjects = CollectObjects.Children;
                 generatedSurface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
-                generatedSurface.BuildNavMesh();
+                using (SubmitMarker.Auto())
+                    generatedSurface.BuildNavMesh();
             }
 
             IsBaking = false;

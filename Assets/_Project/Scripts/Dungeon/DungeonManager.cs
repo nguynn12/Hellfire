@@ -87,12 +87,14 @@ namespace Hellfire.Dungeon
         );
 
         public bool IsDungeonReady { get; private set; }
+        internal int ShaderWarmupPercent { get; private set; } = -1;
 
         public event Action<int> OnDungeonReady;
         public event Action<int> OnAllClientsReady;
 
         private readonly HashSet<ulong> _readyClients = new HashSet<ulong>();
         private Coroutine _loadingGateTimeoutCoroutine;
+        private Coroutine _dungeonBuildRoutine;
         private bool _gateCompleted = false;
 
         private void Awake()
@@ -152,7 +154,7 @@ namespace Hellfire.Dungeon
                 // Nếu là Client và Seed đã có giá trị sẵn
                 if (DungeonSeed.Value != 0)
                 {
-                    StartCoroutine(BuildDungeonSequence(DungeonSeed.Value));
+                    StartDungeonBuild(DungeonSeed.Value);
                 }
             }
         }
@@ -160,6 +162,12 @@ namespace Hellfire.Dungeon
         public override void OnNetworkDespawn()
         {
             DungeonSeed.OnValueChanged -= HandleSeedChanged;
+            if (_dungeonBuildRoutine != null)
+            {
+                StopCoroutine(_dungeonBuildRoutine);
+                _dungeonBuildRoutine = null;
+            }
+            ShaderWarmupPercent = -1;
 
             if (IsServer)
             {
@@ -185,19 +193,26 @@ namespace Hellfire.Dungeon
         private void HandleSeedChanged(int previousValue, int newValue)
         {
             if (newValue != 0)
-            {
-                StartCoroutine(BuildDungeonSequence(newValue));
-            }
+                StartDungeonBuild(newValue);
+        }
+
+        private void StartDungeonBuild(int seed)
+        {
+            if (_dungeonBuildRoutine != null)
+                StopCoroutine(_dungeonBuildRoutine);
+            _dungeonBuildRoutine = StartCoroutine(BuildDungeonSequence(seed));
         }
 
         private IEnumerator BuildDungeonSequence(int seed)
         {
             IsDungeonReady = false;
+            ShaderWarmupPercent = -1;
+            yield return GameplayShaderWarmup.Prepare(percent => ShaderWarmupPercent = percent);
 
             // 1. Dựng hình học bản đồ từ Seed
             if (_generator != null)
             {
-                _generator.GenerateDungeon(seed);
+                yield return _generator.GenerateDungeonOverFrames(seed);
             }
 
             // Chờ 1 frame cho Engine cập nhật GameObject hierarchy và Colliders
@@ -219,6 +234,7 @@ namespace Hellfire.Dungeon
                 yield return null;
             }
 
+            _dungeonBuildRoutine = null;
             IsDungeonReady = true;
             OnDungeonReady?.Invoke(seed);
 
@@ -659,7 +675,8 @@ namespace Hellfire.Dungeon
                 if (!IsServer || _generator == null || _generator.ActiveGrid == null) continue;
 
                 var state = GameManager.Instance != null ? GameManager.Instance.CurrentState.Value : GameState.Generating;
-                if (state != GameState.Playing && state != GameState.BossFight) continue;
+                if (GameManager.Instance?.IsBossRewardOpen == true ||
+                    (state != GameState.Playing && state != GameState.BossFight)) continue;
 
                 // Duyệt qua các phòng Combat và Boss
                 foreach (var kvp in _generator.ActiveGrid.Rooms)
@@ -722,18 +739,18 @@ namespace Hellfire.Dungeon
             StartCoroutine(GatherPartyAndLock(room));
         }
 
-        private bool NeedsGathering(DungeonRoomNode room, Vector3 position)
+        private bool IsEncounterEntryClear(DungeonRoomNode room, Vector3 position)
         {
-            if (!room.Contains(position)) return true;
-            // A player in a doorway must be moved clear of the closing gate too.
+            if (!room.Contains(position)) return false;
+            // Keep the doorway clear of players before enabling the gate collider.
             foreach (var dir in DungeonGrid.CardinalDirections)
             {
                 if (!room.HasConnection(room.GridPosition + dir)) continue;
                 Vector3 local = position - room.WorldCenter;
-                if (dir.x != 0 && Mathf.Abs(local.x - dir.x * room.Size.x * .5f) <= 1.5f && Mathf.Abs(local.z) <= _generator.CorridorWidth * .5f) return true;
-                if (dir.y != 0 && Mathf.Abs(local.z - dir.y * room.Size.y * .5f) <= 1.5f && Mathf.Abs(local.x) <= _generator.CorridorWidth * .5f) return true;
+                if (dir.x != 0 && Mathf.Abs(local.x - dir.x * room.Size.x * .5f) <= 1.5f && Mathf.Abs(local.z) <= _generator.CorridorWidth * .5f) return false;
+                if (dir.y != 0 && Mathf.Abs(local.z - dir.y * room.Size.y * .5f) <= 1.5f && Mathf.Abs(local.x) <= _generator.CorridorWidth * .5f) return false;
             }
-            return false;
+            return true;
         }
 
         private bool TryGatherPosition(DungeonRoomNode room, Vector3 entrant, List<Vector3> occupied, out Vector3 target)
@@ -787,7 +804,7 @@ namespace Hellfire.Dungeon
                         continue;
                     }
                     var health = player.GetComponent<Health>();
-                    if (health == null || health.IsDead.Value || !NeedsGathering(room, player.transform.position)) continue;
+                    if (health == null || health.IsDead.Value || IsEncounterEntryClear(room, player.transform.position)) continue;
                     ready = false;
                     if (!health.IsDowned.Value) mobileOutside = true;
                 }
@@ -827,7 +844,7 @@ namespace Hellfire.Dungeon
                 var player = client.PlayerObject;
                 var health = player != null ? player.GetComponent<Health>() : null;
                 if (health == null || health.IsDead.Value) continue; // Downed remains in the party.
-                if (health.IsDowned.Value && NeedsGathering(room, player.transform.position)) pending.Add(player);
+                if (health.IsDowned.Value && !IsEncounterEntryClear(room, player.transform.position)) pending.Add(player);
                 else occupied.Add(player.transform.position);
             }
             // Reserve the whole party before sending any RPC; retain valid spacing.

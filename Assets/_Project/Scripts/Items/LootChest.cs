@@ -7,20 +7,21 @@ using System.Collections.Generic;
 using Hellfire.Combat;
 using Hellfire.Networking;
 using Hellfire.Player;
+using Hellfire.UI;
 using TMPro;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Hellfire.Items
 {
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject))]
-    public class LootChest : NetworkBehaviour
+    public class LootChest : NetworkBehaviour, IWorldInteraction
     {
         [Header("Chest Configuration")]
         [SerializeField] private bool _isBossChest = false;
         [SerializeField] private float _interactionDistance = 3.0f;
+        [SerializeField, Min(0f)] private float _interactionHoldSeconds = .7f;
         [SerializeField] private Transform _dropSpawnPoint;
         [SerializeField] private GameObject _itemPickupPrefab;
 
@@ -56,7 +57,8 @@ namespace Hellfire.Items
 
         private Quaternion _initialLidRotation;
         private Quaternion _targetLidRotation;
-        private bool _isLocalPlayerInRange = false;
+        private bool _openedOffline;
+        internal bool Opened => IsOpened.Value || _openedOffline;
 
         public bool IsBossChest
         {
@@ -88,7 +90,7 @@ namespace Hellfire.Items
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
             if (_promptText == null) _promptText = GetComponentInChildren<TextMeshPro>();
             if (_promptText != null)
-                Hellfire.UI.InfernalTheme.Type(_promptText, _promptText.fontSize, Hellfire.UI.InfernalTheme.Gold, true);
+                _promptText.gameObject.SetActive(false);
             if (_chestLight == null) _chestLight = GetComponentInChildren<Light>();
         }
 
@@ -100,7 +102,7 @@ namespace Hellfire.Items
         public override void OnNetworkSpawn()
         {
             IsOpened.OnValueChanged += HandleChestOpenedChanged;
-            _isBossChestNet.OnValueChanged += (prev, curr) => UpdateChestVisuals();
+            _isBossChestNet.OnValueChanged += HandleBossChestChanged;
 
             if (IsServer)
             {
@@ -122,16 +124,15 @@ namespace Hellfire.Items
             {
                 _chestLight.color = isBoss ? _bossChestColor : _normalChestColor;
             }
-            if (_promptText != null)
-            {
-                _promptText.text = isBoss ? "[E] Mở Rương Boss" : "[E] Mở Rương";
-            }
         }
 
         public override void OnNetworkDespawn()
         {
             IsOpened.OnValueChanged -= HandleChestOpenedChanged;
+            _isBossChestNet.OnValueChanged -= HandleBossChestChanged;
         }
+
+        private void HandleBossChestChanged(bool previous, bool current) => UpdateChestVisuals();
 
         private void HandleChestOpenedChanged(bool previousValue, bool newValue)
         {
@@ -150,68 +151,36 @@ namespace Hellfire.Items
             }
         }
 
-        private void Update()
+        private void OnEnable() => InteractionPrompt.Register(this);
+        private void OnDisable() => InteractionPrompt.Unregister(this);
+
+        string IWorldInteraction.Prompt => "Mở rương";
+        float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
+        Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up * .5f;
+        bool IWorldInteraction.Confirmed => Opened;
+
+        bool IWorldInteraction.IsAvailable(Vector3 position) =>
+            (IsSpawned || GameModeHelper.IsOffline) && !Opened &&
+            (transform.position - position).sqrMagnitude <= _interactionDistance * _interactionDistance;
+
+        void IWorldInteraction.Interact(PlayerMovement player)
         {
-            if (IsOpened.Value) return;
-
-            // Client kiểm tra khoảng cách người chơi cục bộ để hiển thị gợi ý nhấn phím E
-            CheckLocalPlayerDistance();
-        }
-
-        private void CheckLocalPlayerDistance()
-        {
-            Transform playerTransform = null;
-            if (PlayerMovement.LocalInstance != null)
-            {
-                playerTransform = PlayerMovement.LocalInstance.transform;
-            }
-            else if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null && NetworkManager.Singleton.LocalClient.PlayerObject != null)
-            {
-                playerTransform = NetworkManager.Singleton.LocalClient.PlayerObject.transform;
-            }
-
-            if (playerTransform == null) return;
-
-            float distance = Vector3.Distance(transform.position, playerTransform.position);
-            _isLocalPlayerInRange = (distance <= _interactionDistance);
-
-            if (_promptText != null)
-            {
-                _promptText.gameObject.SetActive(_isLocalPlayerInRange);
-                if (_isLocalPlayerInRange)
-                {
-                    Camera cam = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.PlayerCamera : Camera.main;
-                    if (cam != null)
-                    {
-                        _promptText.transform.rotation = Quaternion.LookRotation(_promptText.transform.position - cam.transform.position);
-                    }
-                }
-            }
-
-            // Nhấn E để mở rương
-            if (_isLocalPlayerInRange && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                if (GameModeHelper.IsOffline)
-                {
-                    PerformOpenChestServer(playerTransform.gameObject);
-                }
-                else
-                {
-                    RequestOpenChestServerRpc();
-                }
-            }
+            if (!((IWorldInteraction)this).IsAvailable(player.transform.position)) return;
+            if (GameModeHelper.IsOffline) PerformOpenChestServer(player.gameObject);
+            else RequestOpenChestServerRpc();
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestOpenChestServerRpc(RpcParams rpcParams = default)
         {
-            if (IsOpened.Value) return;
+            if (!IsSpawned || IsOpened.Value || GameManager.Instance?.CanPlayerMove() != true) return;
 
             ulong callerClientId = rpcParams.Receive.SenderClientId;
             if (NetworkManager.Singleton.ConnectedClients.TryGetValue(callerClientId, out var client))
             {
                 var playerObj = client.PlayerObject;
-                if (playerObj != null)
+                if (playerObj != null && playerObj.TryGetComponent<Health>(out var health) &&
+                    !health.IsDowned.Value && !health.IsDead.Value)
                 {
                     float distance = Vector3.Distance(transform.position, playerObj.transform.position);
                     if (distance > _interactionDistance + 1.5f)
@@ -230,6 +199,8 @@ namespace Hellfire.Items
         {
             if (GameModeHelper.IsOffline)
             {
+                if (_openedOffline) return;
+                _openedOffline = true;
                 HandleChestOpenedChanged(false, true);
             }
             else

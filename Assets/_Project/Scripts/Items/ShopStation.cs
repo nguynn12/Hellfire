@@ -17,7 +17,6 @@ using TMPro;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Hellfire.Items
 {
@@ -37,11 +36,12 @@ namespace Hellfire.Items
 
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject))]
-    public class ShopStation : NetworkBehaviour
+    public class ShopStation : NetworkBehaviour, IWorldInteraction
     {
         [Header("Shop Interaction")]
         [Tooltip("Khoảng cách tối đa để có thể tương tác mở Shop (Mục 17.8: 3 mét)")]
         [SerializeField] private float _interactionDistance = 3.0f;
+        [SerializeField, Min(0f)] private float _interactionHoldSeconds;
 
         [Header("3D Visuals & Prompts")]
         [SerializeField] private TextMeshPro _promptText;
@@ -81,6 +81,7 @@ namespace Hellfire.Items
             );
 
             if (_promptText == null) _promptText = GetComponentInChildren<TextMeshPro>();
+            if (_promptText != null) _promptText.gameObject.SetActive(false);
             if (_stationLight == null) _stationLight = GetComponentInChildren<Light>();
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
 
@@ -181,63 +182,39 @@ namespace Hellfire.Items
                 _spinningCoin.Rotate(Vector3.up * (_spinSpeed * Time.deltaTime), Space.World);
             }
 
-            // Client kiểm tra khoảng cách người chơi cục bộ để hiển thị gợi ý phím [E]
-            CheckLocalPlayerInteraction();
+            var modal = ShopModalUI.Instance;
+            var player = NetworkManager.Singleton?.LocalClient?.PlayerObject;
+            if (modal != null && modal.IsOpen && modal.CurrentStation == this &&
+                (player == null || Vector3.Distance(transform.position, player.transform.position) > _interactionDistance + 1.5f))
+                modal.CloseModal();
         }
 
-        private void CheckLocalPlayerInteraction()
+        private void OnEnable() => InteractionPrompt.Register(this);
+        private void OnDisable() => InteractionPrompt.Unregister(this);
+
+        string IWorldInteraction.Prompt => "Mở cửa hàng";
+        float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
+        Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up;
+        bool IWorldInteraction.Confirmed => ShopModalUI.Instance?.CurrentStation == this && ShopModalUI.Instance.IsOpen;
+
+        bool IWorldInteraction.IsAvailable(Vector3 position) =>
+            IsSpawned && (transform.position - position).sqrMagnitude <= _interactionDistance * _interactionDistance;
+
+        void IWorldInteraction.Interact(PlayerMovement player)
         {
-            if (NetworkManager.Singleton == null || NetworkManager.Singleton.LocalClient == null) return;
-            var localPlayerObj = NetworkManager.Singleton.LocalClient.PlayerObject;
-            if (localPlayerObj == null) return;
-
-            float dist = Vector3.Distance(transform.position, localPlayerObj.transform.position);
-            bool inRange = (dist <= _interactionDistance);
-
-            if (_promptText != null)
-            {
-                _promptText.gameObject.SetActive(inRange);
-                if (inRange && Camera.main != null)
-                {
-                    _promptText.text = "[E] Mở Cửa Hàng (Shop)";
-                    _promptText.transform.rotation = Quaternion.LookRotation(_promptText.transform.position - Camera.main.transform.position);
-                }
-            }
-
-            // Bấm E mở ShopModalUI
-            if (inRange && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                OpenShopModalLocally();
-            }
-
-            // Tự động đóng nếu đi quá xa
-            if (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen && ShopModalUI.Instance.CurrentStation == this)
-            {
-                if (dist > _interactionDistance + 1.5f)
-                {
-                    ShopModalUI.Instance.CloseModal();
-                }
-            }
+            if (((IWorldInteraction)this).IsAvailable(player.transform.position)) OpenShopModalLocally();
         }
 
         private void OpenShopModalLocally()
         {
-            if (ShopModalUI.Instance != null)
+            var modal = ShopModalUI.Instance;
+            if (modal == null && GameplayHUD.InteractionCanvas is { } canvas)
             {
-                ShopModalUI.Instance.Open(this);
+                var root = new GameObject("ShopModalUI");
+                root.transform.SetParent(canvas.transform, false);
+                modal = root.AddComponent<ShopModalUI>();
             }
-            else
-            {
-                var modal = FindObjectOfType<ShopModalUI>();
-                if (modal != null)
-                {
-                    modal.Open(this);
-                }
-                else
-                {
-                    Debug.LogWarning("[ShopStation] Chưa tìm thấy ShopModalUI trong Scene!");
-                }
-            }
+            if (modal != null) modal.Open(this);
         }
 
         // ================= GIAO DỊCH MUA SẮM (SERVER-AUTHORITATIVE) =================

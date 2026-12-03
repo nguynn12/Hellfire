@@ -3,9 +3,11 @@
 // Môi trường thực thi: Cả hai (Server-authoritative cập nhật state, Client quan sát).
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Hellfire.Combat;
+using Hellfire.Items;
 using Unity.Netcode;
 using Unity.Collections;
 using UnityEngine;
@@ -64,6 +66,8 @@ namespace Hellfire.Networking
         public event Action<GameState, GameState> OnGameStateChanged;
 
         private float _checkGameOverTimer = 0f;
+        private Coroutine _bossRewardWindow;
+        internal bool IsBossRewardOpen => _bossRewardWindow != null;
         private NetworkSceneManager _returnSceneManager;
 
         private void Awake()
@@ -97,6 +101,11 @@ namespace Hellfire.Networking
 
         public override void OnNetworkDespawn()
         {
+            if (_bossRewardWindow != null)
+            {
+                StopCoroutine(_bossRewardWindow);
+                _bossRewardWindow = null;
+            }
             CurrentState.OnValueChanged -= HandleStateChanged;
             StopWaitingForLobby();
         }
@@ -109,7 +118,7 @@ namespace Hellfire.Networking
 
         private void Update()
         {
-            if (!IsServer) return;
+            if (!IsServer || _bossRewardWindow != null) return;
 
             // Kiểm tra điều kiện thất bại (GameOver) định kỳ mỗi 0.5s (Mục 3.3 & 10.2)
             if (CurrentState.Value == GameState.Playing || CurrentState.Value == GameState.BossFight)
@@ -195,11 +204,30 @@ namespace Hellfire.Networking
         /// <summary>
         /// Kích hoạt khi Boss bị tiêu diệt (Mục 5.2 & 10.2).
         /// </summary>
-        public void TriggerVictory()
+        public void TriggerVictory(LootChest bossReward = null)
         {
             if (!GameModeHelper.IsServerOrOffline) return;
+            if (_bossRewardWindow != null || CurrentState.Value == GameState.Victory) return;
+            if (bossReward != null && !bossReward.Opened && CurrentState.Value == GameState.BossFight)
+            {
+                _bossRewardWindow = StartCoroutine(WaitForBossReward(bossReward));
+                return;
+            }
             Debug.Log("[GameManager] Chúa quỷ đã bị hạ gục! Kích hoạt Chiến Thắng (Victory).");
             SetState(GameState.Victory);
+        }
+
+        private IEnumerator WaitForBossReward(LootChest reward)
+        {
+            const float openWindowSeconds = 10f;
+            double deadline = Time.realtimeSinceStartupAsDouble + openWindowSeconds;
+            while (CurrentState.Value == GameState.BossFight && reward != null && !reward.Opened &&
+                Time.realtimeSinceStartupAsDouble < deadline)
+                yield return null;
+            if (CurrentState.Value == GameState.BossFight && reward != null && reward.Opened)
+                yield return new WaitForSecondsRealtime(2.5f);
+            _bossRewardWindow = null;
+            if (CurrentState.Value == GameState.BossFight) TriggerVictory();
         }
 
         /// <summary>

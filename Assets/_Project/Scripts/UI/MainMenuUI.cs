@@ -57,6 +57,7 @@ namespace Hellfire.UI
         [SerializeField] private TextMeshProUGUI _masterVolumeValueText;
         [SerializeField] private Toggle _reduceScreenShakeToggle;
         private TMP_Text _environmentVfxText;
+        private TMP_Text _graphicsProfileText;
         private TMP_Text _shakeStateText;
         [SerializeField] private Button _settingsBackButton;
 
@@ -537,11 +538,14 @@ namespace Hellfire.UI
             {
                 var row = new GameObject("EnvironmentVfxButton", typeof(RectTransform), typeof(Image), typeof(Button));
                 row.transform.SetParent(panel, false);
-                InfernalTheme.Place(row.transform, new Vector2(.5f, .5f), 0, -160, 555, 48);
+                bool hasGraphicsProfile = GameSettings.CanSwitchGraphicsProfile;
+                InfernalTheme.Place(row.transform, new Vector2(.5f, .5f), hasGraphicsProfile ? -151 : 0, -160,
+                    hasGraphicsProfile ? 322 : 555, 48);
                 var button = row.GetComponent<Button>();
                 button.targetGraphic = row.GetComponent<Image>();
                 InfernalTheme.Button(button);
-                _environmentVfxText = InfernalTheme.Label(row.transform, "EnvironmentVfxValue", "", 0, 0, 490, 42, 23);
+                _environmentVfxText = InfernalTheme.Label(row.transform, "EnvironmentVfxValue", "", 0, 0,
+                    hasGraphicsProfile ? 240 : 490, 42, 22);
                 _environmentVfxText.raycastTarget = false;
                 button.onClick.AddListener(() =>
                 {
@@ -549,12 +553,39 @@ namespace Hellfire.UI
                     UpdateEnvironmentVfxLabel();
                 });
             }
+
+            if (_graphicsProfileText == null && GameSettings.CanSwitchGraphicsProfile)
+            {
+                var row = new GameObject("GraphicsProfileButton", typeof(RectTransform), typeof(Image), typeof(Button));
+                row.transform.SetParent(panel, false);
+                InfernalTheme.Place(row.transform, new Vector2(.5f, .5f), 177, -160, 308, 48);
+                var button = row.GetComponent<Button>();
+                button.targetGraphic = row.GetComponent<Image>();
+                InfernalTheme.Button(button);
+                _graphicsProfileText = InfernalTheme.Label(row.transform, "GraphicsProfileValue", "", 0, 0, 276, 42, 20);
+                _graphicsProfileText.enableAutoSizing = true;
+                _graphicsProfileText.fontSizeMin = 16f;
+                _graphicsProfileText.fontSizeMax = 20f;
+                _graphicsProfileText.raycastTarget = false;
+                button.onClick.AddListener(() =>
+                {
+                    GameSettings.SetPerformanceProfile(!GameSettings.UsesPerformanceProfile);
+                    UpdateGraphicsProfileLabel();
+                });
+            }
+        }
+
+        private void UpdateGraphicsProfileLabel()
+        {
+            if (_graphicsProfileText != null)
+                _graphicsProfileText.text = GameSettings.UsesPerformanceProfile ? "Đồ họa: HIỆU NĂNG" : "Đồ họa: CHUẨN";
         }
 
         private void UpdateEnvironmentVfxLabel()
         {
             if (_environmentVfxText == null) return;
-            _environmentVfxText.text = "Hiệu ứng môi trường: " + (GameSettings.EnvironmentVfx switch
+            string prefix = _graphicsProfileText == null ? "Hiệu ứng môi trường: " : "Hiệu ứng: ";
+            _environmentVfxText.text = prefix + (GameSettings.EnvironmentVfx switch
             {
                 EnvironmentVfxQuality.High => "CAO",
                 EnvironmentVfxQuality.Low => "THẤP",
@@ -583,6 +614,7 @@ namespace Hellfire.UI
         {
             GameSettings.EnsureInitialized();
             UpdateEnvironmentVfxLabel();
+            UpdateGraphicsProfileLabel();
 
             float sensitivity = GameSettings.MouseSensitivity;
             if (_mouseSensitivitySlider != null)

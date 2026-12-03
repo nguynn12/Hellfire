@@ -89,6 +89,7 @@ namespace Hellfire.UI
             InfernalTheme.Place(_spinnerRect, centre, 0, -148, 41, 41);
             InfernalTheme.Place(_titleText.transform, centre, 0, -88, 680, 65);
             InfernalTheme.Type(_titleText, 55, InfernalTheme.Gold, true);
+            InfernalTheme.Display(_titleText);
             InfernalTheme.Place(_readyStatusText.transform, centre, 0, -227, 750, 44);
             InfernalTheme.Type(_readyStatusText, 28, InfernalTheme.Bone, true);
             InfernalTheme.Place(_tipText.transform, centre, 0, -311, 765, 72);
@@ -160,6 +161,8 @@ namespace Hellfire.UI
             }
         }
 
+        private (int ready, int total, int shaderPercent) _lastReadyStatus = (-1, -1, -2);
+
         private void UpdateReadyStatus()
         {
             if (_readyStatusText == null) return;
@@ -177,7 +180,13 @@ namespace Hellfire.UI
                 total = Mathf.Max(1, GameManager.Instance.LockedPlayerCount.Value, ready);
             }
 
-            _readyStatusText.text = $"Đang tạo hầm ngục... {ready}/{total} sẵn sàng";
+            int shaderPercent = DungeonManager.Instance?.ShaderWarmupPercent ?? -1;
+            var status = (ready, total, shaderPercent);
+            if (status == _lastReadyStatus) return;
+            _lastReadyStatus = status;
+            _readyStatusText.text = shaderPercent >= 0
+                ? $"Đang chuẩn bị đồ họa... {shaderPercent}%"
+                : $"Đang tạo hầm ngục... {ready}/{total} sẵn sàng";
         }
 
         private void HandleGameStateChanged(GameState prev, GameState next)

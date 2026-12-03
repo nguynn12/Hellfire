@@ -347,6 +347,7 @@ namespace Hellfire.UI
                 iRect.offsetMax = Vector2.zero;
                 var iconText = iconObj.GetComponent<TextMeshProUGUI>();
                 iconText.alignment = TextAlignmentOptions.Center;
+                InfernalTheme.UseBodyFont(iconText);
                 iconText.fontSize = 22;
                 iconText.fontStyle = FontStyles.Bold;
 
@@ -519,6 +520,7 @@ namespace Hellfire.UI
                         // Bản thân: Mũi tên chỉ hướng nhìn (Mục 16.8)
                         img.color = new Color(1f, 1f, 1f, 0.2f);
                         txt.text = "^";
+                        InfernalTheme.UseBodyFont(txt);
                         txt.fontSize = 20;
                         txt.color = playerColor;
 
@@ -535,6 +537,7 @@ namespace Hellfire.UI
                         img.color = playerColor;
                         rect.localRotation = Quaternion.identity;
                         txt.text = $"{colorIdx + 1}";
+                        InfernalTheme.UseBodyFont(txt);
                         txt.fontSize = 13;
                         txt.color = Color.white;
                     }

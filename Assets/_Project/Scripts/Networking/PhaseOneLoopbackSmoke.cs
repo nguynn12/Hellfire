@@ -36,6 +36,10 @@ namespace Hellfire.Networking
         private bool _vfxProfile;
         private bool _vfxSolo;
         private bool _walkDungeon;
+        private bool _profileViews;
+        private bool _profileSettings;
+        private GameplayPerformanceSmoke _performance;
+        private string _motionDirectory;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void SetUp()
@@ -52,6 +56,12 @@ namespace Hellfire.Networking
             smoke._vfxSolo = args.Contains("-hfVfxSolo");
             smoke._walkDungeon = args.Contains("-hfLanWalk");
             smoke._captureDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_CAPTURE_DIR");
+            smoke._profileViews = args.Contains("-hfPerfViews");
+            smoke._profileSettings = args.Contains("-hfPerfSettings");
+            smoke._motionDirectory = Environment.GetEnvironmentVariable("HELLFIRE_QA_MOTION_DIR");
+            string perfOutput = Environment.GetEnvironmentVariable("HELLFIRE_QA_PERF_DIR");
+            if (!string.IsNullOrEmpty(perfOutput))
+                smoke._performance = GameplayPerformanceSmoke.Start(root, Path.Combine(perfOutput, smoke._host ? "Host-frames.csv" : "Client-frames.csv"));
             smoke.StartCoroutine(args.Contains("-hfLanEdges") ? smoke.CheckLanEdges() : smoke.Run());
         }
 
@@ -60,6 +70,17 @@ namespace Hellfire.Networking
             yield return WaitFor(() => NetworkConnectManager.Instance != null, "MainMenu network bootstrap");
             if (_finished) yield break;
             Debug.Log(Tag + " MAIN_MENU " + SceneManager.GetActiveScene().name);
+            if (_performance != null)
+            {
+                yield return new WaitForSecondsRealtime(5f);
+                yield return _performance.WarmPipelineStates();
+            }
+            if (_profileSettings)
+            {
+                yield return CheckGraphicsProfileSettings();
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (_host && !string.IsNullOrEmpty(_captureDirectory))
             {
                 yield return new WaitForSecondsRealtime(.4f);
@@ -138,6 +159,7 @@ namespace Hellfire.Networking
                     NetworkManager.Singleton.ConnectedClientsList.Where(client => client.ClientId != NetworkManager.ServerClientId)
                         .All(client => client.PlayerObject.GetComponent<PlayerIdentity>()?.IsReady.Value == true), "both players ready");
                 if (_finished) yield break;
+                if (_performance != null) yield return new WaitForSecondsRealtime(5f);
                 yield return WaitFor(() => Click("StartGameButton"), "Lobby Start Game button");
             }
             else
@@ -156,8 +178,33 @@ namespace Hellfire.Networking
                 .OrderBy(room => room.GridPosition.x).ThenBy(room => room.GridPosition.y)
                 .Select(room => $"{room.GridPosition}:{room.RoomType}:{room.Theme?.name}:{room.Size}:{room.ObstacleBounds.Count}"));
             Debug.Log($"{Tag} PLAYING seed={dungeon.DungeonSeed.Value} rooms={grid.Rooms.Count} signature={signature}");
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_HOLD_EDGES") == "1")
+            {
+                yield return CheckHoldInteractionEdges(grid);
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (captureDungeonVfx || _vfxProfile)
                 if (!DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
+            if (_profileViews && _performance != null)
+            {
+                yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "profiling after loading overlay");
+                if (_finished) yield break;
+                var camera = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>().PlayerCamera;
+                yield return _performance.SampleViews(dungeon.Generator, camera);
+                if (!_vfxSolo)
+                {
+                    string own = SyncFile + (_host ? ".perf-host" : ".perf-client");
+                    string peer = SyncFile + (_host ? ".perf-client" : ".perf-host");
+                    File.WriteAllText(own, "Complete");
+                    yield return WaitFor(() => File.Exists(peer), "peer completed performance views", 60f);
+                    if (_finished) yield break;
+                    if (_host) yield return new WaitForSecondsRealtime(.75f);
+                }
+                _finished = true;
+                Application.Quit(0);
+                yield break;
+            }
             if (_vfxProfile)
             {
                 string done = Path.Combine(_captureDirectory, "profile.complete");
@@ -252,6 +299,13 @@ namespace Hellfire.Networking
 
                 if (_testGameOver)
                 {
+                    if (Environment.GetEnvironmentVariable("HELLFIRE_QA_HOLD_E") == "1")
+                    {
+                        var stationMouse = InputSystem.AddDevice<Mouse>();
+                        yield return CheckInteractionStations(local.GetComponent<PlayerMovement>(), keyboard, stationMouse);
+                        InputSystem.RemoveDevice(stationMouse);
+                        if (_finished) yield break;
+                    }
                     yield return CheckReviveAndGameOver(local, grid.SpawnRoom, keyboard);
                     if (_finished) yield break;
                 }
@@ -290,6 +344,12 @@ namespace Hellfire.Networking
                     "downed hides local weapon viewmodel", 140f);
                 if (_finished) yield break;
                 Debug.Log(Tag + " WEAPON_PRESENTATION_DOWNED_HIDDEN");
+            }
+
+            if (!_host && _testGameOver && Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1")
+            {
+                yield return CheckClientRevivesHost();
+                if (_finished) yield break;
             }
 
             GameState expected = _testGameOver ? GameState.GameOver : GameState.Victory;
@@ -485,6 +545,27 @@ namespace Hellfire.Networking
             if (!_finished) yield return Capture("Loading");
         }
 
+        private IEnumerator CaptureMotion(string moment, float duration)
+        {
+            if (string.IsNullOrEmpty(_motionDirectory)) yield break;
+            string role = _host ? "Host" : "Client";
+            string folder = Path.Combine(_motionDirectory, moment + "-" + role);
+            Directory.CreateDirectory(folder);
+            double start = Time.realtimeSinceStartupAsDouble;
+            var endOfFrame = new WaitForEndOfFrame();
+            var pause = new WaitForSecondsRealtime(.12f);
+            while (Time.realtimeSinceStartupAsDouble - start < duration)
+            {
+                yield return endOfFrame;
+                int milliseconds = Mathf.RoundToInt((float)(Time.realtimeSinceStartupAsDouble - start) * 1000f);
+                var snapshot = ScreenCapture.CaptureScreenshotAsTexture();
+                if (snapshot == null) yield break;
+                File.WriteAllBytes(Path.Combine(folder, $"{milliseconds:00000}.jpg"), snapshot.EncodeToJPG(76));
+                Destroy(snapshot);
+                yield return pause;
+            }
+        }
+
         private IEnumerator Capture(string screen)
         {
             if (string.IsNullOrEmpty(_captureDirectory)) yield break;
@@ -515,6 +596,51 @@ namespace Hellfire.Networking
             var hits = new System.Collections.Generic.List<RaycastResult>();
             EventSystem.current.RaycastAll(pointer, hits);
             return hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(target) ? pointer : null;
+        }
+
+        private IEnumerator CheckGraphicsProfileSettings()
+        {
+            if (!Click("SettingsButton")) { Fail("Settings button"); yield break; }
+            yield return new WaitForSecondsRealtime(.5f);
+            yield return Capture("Graphics-BeforeSwitch");
+            var button = GameObject.Find("GraphicsProfileButton")?.GetComponent<Button>();
+            var label = GameObject.Find("GraphicsProfileValue")?.GetComponent<TMP_Text>();
+            if (button == null || label == null)
+            { Fail("graphics profile control; profiles=" + string.Join(",", QualitySettings.names)); yield break; }
+            var pointer = PointerAt(button.transform as RectTransform, Vector2.zero);
+            if (pointer == null)
+            { Fail("graphics profile hitbox"); yield break; }
+            var vfx = GameObject.Find("EnvironmentVfxValue")?.GetComponent<TMP_Text>();
+            if (vfx == null) { Fail("environment effects label missing"); yield break; }
+            vfx.ForceMeshUpdate();
+            if (vfx.isTextTruncated) { Fail("environment effects label truncated"); yield break; }
+
+            string saved = PlayerPrefs.GetString("GraphicsProfile", "");
+            bool original = GameSettings.UsesPerformanceProfile;
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+                    bool expected = i == 0 ? !original : original;
+                    string profile = expected ? "Mobile" : "PC";
+                    if (GameSettings.UsesPerformanceProfile != expected || PlayerPrefs.GetString("GraphicsProfile") != profile ||
+                        label.text.Contains("HIỆU NĂNG") != expected)
+                    { Fail("graphics profile switch and persistence"); yield break; }
+                    yield return new WaitForSecondsRealtime(.25f);
+                    label.ForceMeshUpdate();
+                    if (label.isTextTruncated) { Fail("graphics profile label truncated"); yield break; }
+                    yield return Capture("Graphics-" + profile);
+                    Debug.Log($"{Tag} GRAPHICS_SETTINGS {profile} {Screen.width}x{Screen.height}");
+                }
+            }
+            finally
+            {
+                GameSettings.SetPerformanceProfile(original);
+                if (string.IsNullOrEmpty(saved)) PlayerPrefs.DeleteKey("GraphicsProfile");
+                else PlayerPrefs.SetString("GraphicsProfile", saved);
+                PlayerPrefs.Save();
+            }
         }
 
         private static bool CheckSettings()
@@ -563,10 +689,42 @@ namespace Hellfire.Networking
             client.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(origin + Vector3.right, Quaternion.identity);
             yield return WaitFor(() => Vector3.Distance(hostPlayer.transform.position, client.transform.position) < 1.7f, "revive distance");
             if (_finished) yield break;
-            var health = client.GetComponent<Health>();
+            bool clientRescues = Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1";
+            var health = (clientRescues ? hostPlayer : client).GetComponent<Health>();
             health.TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
-            yield return WaitFor(() => health.IsDowned.Value, "client downed");
+            yield return WaitFor(() => health.IsDowned.Value, "teammate downed");
             if (_finished) yield break;
+            if (clientRescues)
+            {
+                yield return WaitFor(() => !health.IsDowned.Value && health.CurrentHealth.Value > 0f, "host revived by Client");
+                if (_finished) yield break;
+                yield return WaitMark("clientRevivedHost");
+                if (_finished) yield break;
+            }
+            else
+            {
+                yield return ReviveTeammateThroughInput(hostPlayer.GetComponent<PlayerMovement>(), keyboard, health);
+                if (_finished) yield break;
+            }
+            foreach (var player in players)
+                player.PlayerObject.GetComponent<Health>().TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
+        }
+
+        private IEnumerator CheckClientRevivesHost()
+        {
+            var movement = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>();
+            Health host = null;
+            yield return WaitFor(() => (host = PlayerIdentity.All.FirstOrDefault(p => p != null && !p.IsOwner)?.GetComponent<Health>()) != null &&
+                host.IsDowned.Value, "client sees downed Host");
+            if (_finished) yield break;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            yield return ReviveTeammateThroughInput(movement, keyboard, host);
+            InputSystem.RemoveDevice(keyboard);
+            if (!_finished) Mark("clientRevivedHost");
+        }
+
+        private IEnumerator ReviveTeammateThroughInput(PlayerMovement movement, Keyboard keyboard, Health health)
+        {
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
                 yield return WaitFor(() => GameObject.Find("DownedOverlay")?.GetComponentInChildren<TMP_Text>()?.text.StartsWith("GỤC") == true,
@@ -574,11 +732,16 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
                 yield return Capture("TeammateDowned");
             }
+            var mouse = InputSystem.AddDevice<Mouse>();
+            yield return AimInteraction(movement, mouse, health.transform.position + Vector3.up * .8f, health);
+            if (_finished) yield break;
+            if (!string.IsNullOrEmpty(_motionDirectory)) StartCoroutine(CaptureMotion("Revive-HoldE", 4.2f));
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
             yield return WaitFor(() => !health.IsDowned.Value && health.CurrentHealth.Value > 0f, "revive completed by player input");
             if (_finished) yield break;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            Debug.Log(Tag + " REVIVE_CLIENT");
+            InputSystem.RemoveDevice(mouse);
+            Debug.Log(Tag + (_host ? " REVIVE_CLIENT" : " REVIVE_HOST"));
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
                 var teammate = GameObject.Find("TeammateSlot")?.transform;
@@ -588,8 +751,6 @@ namespace Hellfire.Networking
                 { Fail("teammate HUD health fill after revive"); yield break; }
                 Debug.Log(Tag + " TEAMMATE_HUD_HEALTH");
             }
-            foreach (var player in players)
-                player.PlayerObject.GetComponent<Health>().TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
         }
 
         private IEnumerator CheckVictoryRoute(DungeonManager dungeon, DungeonGrid grid, NetworkObject local,
@@ -640,8 +801,7 @@ namespace Hellfire.Networking
             var awayFromDrop = chest.transform.position - chest.transform.forward * 2.35f;
             movement.TeleportOwnerClientRpc(awayFromDrop, Quaternion.identity);
             yield return new WaitForSecondsRealtime(.25f);
-            yield return Press(keyboard, Key.E);
-            yield return WaitFor(() => chest.IsOpened.Value, "interact with network loot chest");
+            yield return OpenChestThroughInput(movement, keyboard, mouse, chest);
             if (_finished) yield break;
 
             ItemPickup loot = FindObjectsByType<ItemPickup>().FirstOrDefault(item => item.IsSpawned);
@@ -729,7 +889,7 @@ namespace Hellfire.Networking
             {
                 Debug.Log($"{Tag} BOSS_INPUT role={(_host ? "Host" : "Client")} weapon={weapon.CurrentWeaponData.name} startingBossHealth={startingHealth}");
                 yield return FightThroughInput(movement, keyboard, mouse, room,
-                    () => GameManager.Instance.CurrentState.Value == GameState.Victory, 150f);
+                    () => boss == null || boss.IsDead.Value || GameManager.Instance.CurrentState.Value == GameState.Victory, 150f);
                 if (_finished) yield break;
                 if (_host && (hits == 0 || startingHealth <= 0f || (boss != null && boss.CurrentHealth.Value > 0f)))
                 { Fail("Boss defeat did not follow confirmed input hits"); yield break; }
@@ -741,6 +901,19 @@ namespace Hellfire.Networking
             finally
             {
                 weapon.OnHitTargetConfirmed -= CountHit;
+            }
+            if (_walkDungeon)
+            {
+                // The player who can still move claims the reward. The other player waits for Victory.
+                var health = movement.GetComponent<Health>();
+                if (health.IsDowned.Value || health.IsDead.Value) yield break;
+                if (!_host)
+                {
+                    var host = PlayerIdentity.All.FirstOrDefault(p => p != null &&
+                        p.OwnerClientId == NetworkManager.ServerClientId)?.GetComponent<Health>();
+                    if (host == null || (!host.IsDowned.Value && !host.IsDead.Value)) yield break;
+                }
+                yield return OpenBossRewardThroughInput(movement, keyboard, mouse, room);
             }
         }
 
