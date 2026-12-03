@@ -8,6 +8,7 @@ using Hellfire.Items;
 using Hellfire.Player;
 using Hellfire.UI;
 using TMPro;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -17,6 +18,97 @@ namespace Hellfire.Networking
     internal sealed partial class PhaseOneLoopbackSmoke
     {
         private bool _checkedInteractionCancel;
+
+        private IEnumerator CheckHoldInteractionEdges(DungeonGrid grid)
+        {
+            yield return WaitFor(() => GameObject.Find("LoadingPanel") == null &&
+                FindObjectsByType<LootChest>().Count(chest => chest.IsSpawned && !chest.IsBossChest) >= 2,
+                "two replicated treasure chests and gameplay HUD");
+            if (_finished) yield break;
+            var chests = FindObjectsByType<LootChest>().Where(chest => chest.IsSpawned && !chest.IsBossChest)
+                .OrderBy(chest => chest.NetworkObjectId).Take(2).ToArray();
+            var room = grid.Rooms.Values.Single(node => node.RoomType == DungeonRoomType.Treasure);
+            Vector3 midpoint = (chests[0].transform.position + chests[1].transform.position) * .5f;
+            Vector3 perpendicular = Vector3.Cross(Vector3.up, chests[1].transform.position - chests[0].transform.position).normalized;
+            midpoint += perpendicular * .65f;
+            var first = (IWorldInteraction)chests[0];
+            var second = (IWorldInteraction)chests[1];
+            var local = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>();
+            if (_host)
+            {
+                var client = NetworkManager.Singleton.ConnectedClientsList.Single(entry => entry.ClientId != NetworkManager.ServerClientId);
+                client.PlayerObject.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(midpoint, Quaternion.identity);
+                yield return WaitMark("holdEdgesMoveAway");
+                if (_finished) yield break;
+                Vector3 away = DungeonEnemySpawner.GetValidSpawnPosition(midpoint + perpendicular * 3.6f, room, "QA hold range");
+                if (first.IsAvailable(away) || second.IsAvailable(away))
+                { Fail("hold range QA setup stayed in range"); yield break; }
+                client.PlayerObject.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(away, Quaternion.identity);
+                yield return WaitMark("holdEdgesReturn");
+                if (_finished) yield break;
+                client.PlayerObject.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(midpoint, Quaternion.identity);
+                yield return WaitMark("holdEdgesDisconnect");
+                if (_finished) yield break;
+                if (chests.Any(chest => chest.IsOpened.Value))
+                { Fail("canceled interaction reached the server"); yield break; }
+                NetworkConnectManager.Instance.Disconnect();
+                yield return WaitMark("holdEdgesDisconnected");
+                if (!_finished) Debug.Log(Tag + " HOLD_EDGES_SERVER_NO_OPEN");
+                yield break;
+            }
+
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                yield return WaitFor(() => (local.transform.position - midpoint).sqrMagnitude < .35f, "hold target switch setup");
+                if (_finished) yield break;
+                var prompt = FindAnyObjectByType<InteractionPrompt>();
+                yield return AimInteraction(local, mouse, first.InteractionPoint, chests[0]);
+                if (_finished) yield break;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                yield return WaitFor(() => prompt.Progress > .12f, "hold before target switch", 2f);
+                if (_finished) yield break;
+                yield return AimInteraction(local, mouse, second.InteractionPoint, chests[1]);
+                if (_finished) yield break;
+                yield return new WaitForSecondsRealtime(first.HoldSeconds + .15f);
+                if (prompt.Progress != 0f || chests.Any(chest => chest.IsOpened.Value))
+                { Fail("switching targets carried the hold or opened a chest"); yield break; }
+                Debug.Log(Tag + " HOLD_E_CANCEL_TARGET_SWITCH");
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                yield return WaitFor(() => prompt.Progress > .12f, "hold before leaving range", 2f);
+                if (_finished) yield break;
+                Mark("holdEdgesMoveAway");
+                yield return WaitFor(() => !second.IsAvailable(local.transform.position) && prompt.Target == null &&
+                    prompt.Progress == 0f, "leaving range cancels active hold", 2f);
+                if (_finished) yield break;
+                Debug.Log(Tag + " HOLD_E_CANCEL_RANGE");
+                Mark("holdEdgesReturn");
+                yield return AimInteraction(local, mouse, first.InteractionPoint, chests[0]);
+                if (_finished) yield break;
+                yield return new WaitForSecondsRealtime(first.HoldSeconds + .15f);
+                if (prompt.Progress != 0f || chests.Any(chest => chest.IsOpened.Value))
+                { Fail("returning to range resumed a canceled hold"); yield break; }
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                yield return WaitFor(() => prompt.Progress > .1f, "hold before disconnect", 2f);
+                if (_finished) yield break;
+                Mark("holdEdgesDisconnect");
+                yield return WaitFor(() => CleanMenu() && prompt == null && FindAnyObjectByType<InteractionPrompt>() == null,
+                    "disconnect unloads the active interaction prompt", 15f);
+                if (_finished) yield break;
+                Debug.Log(Tag + " HOLD_E_CANCEL_DISCONNECT");
+                Mark("holdEdgesDisconnected");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.RemoveDevice(mouse);
+            }
+        }
 
         private IEnumerator AimInteraction(PlayerMovement player, Mouse mouse, Vector3 point, Component target)
         {

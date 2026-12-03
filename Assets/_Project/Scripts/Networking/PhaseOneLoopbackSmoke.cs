@@ -178,6 +178,12 @@ namespace Hellfire.Networking
                 .OrderBy(room => room.GridPosition.x).ThenBy(room => room.GridPosition.y)
                 .Select(room => $"{room.GridPosition}:{room.RoomType}:{room.Theme?.name}:{room.Size}:{room.ObstacleBounds.Count}"));
             Debug.Log($"{Tag} PLAYING seed={dungeon.DungeonSeed.Value} rooms={grid.Rooms.Count} signature={signature}");
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_HOLD_EDGES") == "1")
+            {
+                yield return CheckHoldInteractionEdges(grid);
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (captureDungeonVfx || _vfxProfile)
                 if (!DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
             if (_profileViews && _performance != null)
