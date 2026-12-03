@@ -184,6 +184,14 @@ namespace Hellfire.Networking
                 if (!_finished) Application.Quit(0);
                 yield break;
             }
+            if (_host && _vfxSolo && Environment.GetEnvironmentVariable("HELLFIRE_QA_CHARACTER_RIG") == "1")
+            {
+                yield return WaitFor(() => GameObject.Find("LoadingPanel") == null, "rig capture after loading overlay");
+                if (_finished) yield break;
+                yield return CheckCharacterAnimationRig();
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (captureDungeonVfx || _vfxProfile)
                 if (!DungeonVfxSmoke.CheckPlacement(dungeon.Generator)) { Fail("Dungeon VFX placement"); yield break; }
             if (_profileViews && _performance != null)

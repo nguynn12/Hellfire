@@ -39,6 +39,7 @@ namespace Hellfire.AI
 
         protected NavMeshAgent _navAgent;
         protected Health _health;
+        protected Hellfire.Presentation.CharacterAnimationPresentation AnimationPresentation { get; private set; }
         protected Transform _currentTarget;
         protected Health _currentTargetHealth;
 
@@ -65,6 +66,7 @@ namespace Hellfire.AI
         {
             _navAgent = GetComponent<NavMeshAgent>();
             _health = GetComponent<Health>();
+            AnimationPresentation = GetComponent<Hellfire.Presentation.CharacterAnimationPresentation>();
             _propBlock = new MaterialPropertyBlock();
 
             if (_renderers == null || _renderers.Length == 0)
@@ -259,13 +261,17 @@ namespace Hellfire.AI
                 _currentTargetHealth.TakeDamage(payload);
 
                 // Phát hiệu ứng đòn đánh cho client
-                PlayAttackFeedbackClientRpc();
+                if (GameModeHelper.IsOffline) ShowAttackFeedback();
+                else PlayAttackFeedbackClientRpc();
             }
         }
 
         [ClientRpc]
-        protected void PlayAttackFeedbackClientRpc()
+        protected void PlayAttackFeedbackClientRpc() => ShowAttackFeedback();
+
+        private void ShowAttackFeedback()
         {
+            AnimationPresentation?.PlayAttack();
             // Hiệu ứng đòn đánh ngắn hạn
             StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
         }
@@ -380,6 +386,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayDeathFeedbackClientRpc()
         {
+            if (AnimationPresentation != null && AnimationPresentation.PresentsDeath) return;
             if (_meshRoot != null)
             {
                 _meshRoot.localRotation = Quaternion.Euler(75f, 0f, 0f);

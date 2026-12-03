@@ -206,6 +206,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void NotifyPhaseTransitionClientRpc()
         {
+            AnimationPresentation?.PlayPhaseChange();
             StartCoroutine(FlashMaterialRoutine(Color.yellow, 2.0f));
 
             // Rung màn hình ~0.5s tuân theo công tắc Giảm rung màn hình (Mục 16.6 & 16.9)
@@ -243,7 +244,11 @@ namespace Hellfire.AI
         }
 
         [ClientRpc]
-        private void WarnMeleeClientRpc() => StartCoroutine(FlashMaterialRoutine(new Color(1f, .76f, .1f), MeleeWindup));
+        private void WarnMeleeClientRpc()
+        {
+            AnimationPresentation?.PlayTelegraph(MeleeWindup);
+            StartCoroutine(FlashMaterialRoutine(new Color(1f, .76f, .1f), MeleeWindup));
+        }
 
         private IEnumerator ResolveMelee(Vector3 center)
         {
@@ -304,6 +309,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayFireballFeedbackClientRpc(Vector3 targetPos)
         {
+            AnimationPresentation?.PlayAttack();
             // Hiệu ứng quả cầu lửa cho Client
             StartCoroutine(FireballVisualRoutine(transform.position + Vector3.up * 2f, targetPos));
         }

@@ -40,7 +40,7 @@ namespace Hellfire.AI
                 Vector3 impactPoint = transform.position + transform.forward * 1.5f;
                 if (Hellfire.GameModeHelper.IsOffline)
                 {
-                    StartCoroutine(FlashMaterialRoutine(Color.black, 0.2f));
+                    ShowHeavySmashFeedback();
                 }
                 else
                 {
@@ -51,7 +51,11 @@ namespace Hellfire.AI
 
         [ClientRpc]
         private void PlayHeavySmashFeedbackClientRpc(Vector3 impactPoint)
+            => ShowHeavySmashFeedback();
+
+        private void ShowHeavySmashFeedback()
         {
+            AnimationPresentation?.PlayAttack();
             StartCoroutine(FlashMaterialRoutine(Color.black, 0.2f));
         }
     }
