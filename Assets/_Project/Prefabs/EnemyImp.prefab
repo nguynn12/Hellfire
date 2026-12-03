@@ -502,6 +502,7 @@ MonoBehaviour:
   _attackRange: 1.8
   _attackCooldown: 1
   _detectionRange: 15
+  _meleeWindupSeconds: 0.25
   _sightObstacleMask:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -522,7 +523,9 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Presentation.CharacterAnimationPresentation
   _rig: {fileID: 1371178931982642324}
-  _referenceSpeed: 2.08
+  _referenceSpeed: 2.5
+  _locomotionDamping: 0.055
+  _impFootPlantSkin: {fileID: 6926058426573413243}
 --- !u!1001 &4786748407455912197
 PrefabInstance:
   m_ObjectHideFlags: 0

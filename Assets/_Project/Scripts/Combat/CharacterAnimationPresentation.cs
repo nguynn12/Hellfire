@@ -22,8 +22,11 @@ namespace Hellfire.Presentation
 
         [SerializeField] private Animator _rig;
         [SerializeField, Min(.1f)] private float _referenceSpeed = 4.5f;
+        [SerializeField, Min(0f)] private float _locomotionDamping = .11f;
+        [SerializeField] private SkinnedMeshRenderer _impFootPlantSkin;
 
         private Health _health;
+        private ImpFootPlant _footPlant;
         private bool _ready;
         private bool _hasSample;
         private bool _downed;
@@ -63,6 +66,18 @@ namespace Hellfire.Presentation
 
             _rig.applyRootMotion = false;
             _rig.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            if (_impFootPlantSkin != null)
+            {
+                Transform left = null, right = null;
+                foreach (Transform bone in _impFootPlantSkin.bones)
+                {
+                    if (bone == null) continue;
+                    if (bone.name == "toe.L") left = bone;
+                    else if (bone.name == "toe.R") right = bone;
+                }
+                if (left != null && right != null)
+                    _footPlant = new ImpFootPlant(_impFootPlantSkin, left, right);
+            }
             _ready = true;
             return true;
         }
@@ -73,6 +88,7 @@ namespace Hellfire.Presentation
         {
             if (!_ready || _rig == null || !_rig.isActiveAndEnabled || (!_health.IsSpawned && !GameModeHelper.IsOffline))
             {
+                _footPlant?.Update(_rig, false);
                 _hasSample = false;
                 return;
             }
@@ -107,12 +123,14 @@ namespace Hellfire.Presentation
                 local = transform.InverseTransformDirection(displacement) / (delta * _referenceSpeed);
             if (delta > 0f || dead || downed)
             {
-                float dampTime = dead || downed ? 0f : .11f;
+                float dampTime = dead || downed ? 0f : _locomotionDamping;
                 _rig.SetFloat(MoveX, Mathf.Clamp(local.x, -1f, 1f), dampTime, delta);
                 _rig.SetFloat(MoveY, Mathf.Clamp(local.z, -1f, 1f), dampTime, delta);
                 _rig.SetFloat(MoveSpeed, Mathf.Clamp(local.magnitude, 0f, 2f), dampTime, delta);
             }
 
+            _footPlant?.Update(_rig, !dead && !downed && _hasSample && delta > 0f &&
+                displacement.sqrMagnitude < 4f && _rig.GetFloat(MoveSpeed) > .15f);
             _lastPosition = position;
             _lastHealth = health;
             _downed = downed;
