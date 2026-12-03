@@ -896,8 +896,19 @@ namespace Hellfire.Networking
             {
                 weapon.OnHitTargetConfirmed -= CountHit;
             }
-            if (_host && _walkDungeon)
+            if (_walkDungeon)
+            {
+                // The player who can still move claims the reward. The other player waits for Victory.
+                var health = movement.GetComponent<Health>();
+                if (health.IsDowned.Value || health.IsDead.Value) yield break;
+                if (!_host)
+                {
+                    var host = PlayerIdentity.All.FirstOrDefault(p => p != null &&
+                        p.OwnerClientId == NetworkManager.ServerClientId)?.GetComponent<Health>();
+                    if (host == null || (!host.IsDowned.Value && !host.IsDead.Value)) yield break;
+                }
                 yield return OpenBossRewardThroughInput(movement, keyboard, mouse, room);
+            }
         }
 
         private IEnumerator CheckClientLoot(bool captureDungeonVfx)
