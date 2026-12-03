@@ -340,6 +340,12 @@ namespace Hellfire.Networking
                 Debug.Log(Tag + " WEAPON_PRESENTATION_DOWNED_HIDDEN");
             }
 
+            if (!_host && _testGameOver && Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1")
+            {
+                yield return CheckClientRevivesHost();
+                if (_finished) yield break;
+            }
+
             GameState expected = _testGameOver ? GameState.GameOver : GameState.Victory;
             yield return WaitFor(() => GameManager.Instance?.CurrentState.Value == expected, $"replicated {expected}",
                 (captureDungeonVfx || checkWeaponMotion) && !_host && _testGameOver ? 140f : 45f);
@@ -677,10 +683,42 @@ namespace Hellfire.Networking
             client.GetComponent<PlayerMovement>().TeleportOwnerClientRpc(origin + Vector3.right, Quaternion.identity);
             yield return WaitFor(() => Vector3.Distance(hostPlayer.transform.position, client.transform.position) < 1.7f, "revive distance");
             if (_finished) yield break;
-            var health = client.GetComponent<Health>();
+            bool clientRescues = Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1";
+            var health = (clientRescues ? hostPlayer : client).GetComponent<Health>();
             health.TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
-            yield return WaitFor(() => health.IsDowned.Value, "client downed");
+            yield return WaitFor(() => health.IsDowned.Value, "teammate downed");
             if (_finished) yield break;
+            if (clientRescues)
+            {
+                yield return WaitFor(() => !health.IsDowned.Value && health.CurrentHealth.Value > 0f, "host revived by Client");
+                if (_finished) yield break;
+                yield return WaitMark("clientRevivedHost");
+                if (_finished) yield break;
+            }
+            else
+            {
+                yield return ReviveTeammateThroughInput(hostPlayer.GetComponent<PlayerMovement>(), keyboard, health);
+                if (_finished) yield break;
+            }
+            foreach (var player in players)
+                player.PlayerObject.GetComponent<Health>().TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
+        }
+
+        private IEnumerator CheckClientRevivesHost()
+        {
+            var movement = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerMovement>();
+            Health host = null;
+            yield return WaitFor(() => (host = PlayerIdentity.All.FirstOrDefault(p => p != null && !p.IsOwner)?.GetComponent<Health>()) != null &&
+                host.IsDowned.Value, "client sees downed Host");
+            if (_finished) yield break;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            yield return ReviveTeammateThroughInput(movement, keyboard, host);
+            InputSystem.RemoveDevice(keyboard);
+            if (!_finished) Mark("clientRevivedHost");
+        }
+
+        private IEnumerator ReviveTeammateThroughInput(PlayerMovement movement, Keyboard keyboard, Health health)
+        {
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
                 yield return WaitFor(() => GameObject.Find("DownedOverlay")?.GetComponentInChildren<TMP_Text>()?.text.StartsWith("GỤC") == true,
@@ -688,9 +726,8 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
                 yield return Capture("TeammateDowned");
             }
-            var movement = hostPlayer.GetComponent<PlayerMovement>();
             var mouse = InputSystem.AddDevice<Mouse>();
-            yield return AimInteraction(movement, mouse, client.transform.position + Vector3.up * .8f, health);
+            yield return AimInteraction(movement, mouse, health.transform.position + Vector3.up * .8f, health);
             if (_finished) yield break;
             if (!string.IsNullOrEmpty(_motionDirectory)) StartCoroutine(CaptureMotion("Revive-HoldE", 4.2f));
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
@@ -698,7 +735,7 @@ namespace Hellfire.Networking
             if (_finished) yield break;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             InputSystem.RemoveDevice(mouse);
-            Debug.Log(Tag + " REVIVE_CLIENT");
+            Debug.Log(Tag + (_host ? " REVIVE_CLIENT" : " REVIVE_HOST"));
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
                 var teammate = GameObject.Find("TeammateSlot")?.transform;
@@ -708,8 +745,6 @@ namespace Hellfire.Networking
                 { Fail("teammate HUD health fill after revive"); yield break; }
                 Debug.Log(Tag + " TEAMMATE_HUD_HEALTH");
             }
-            foreach (var player in players)
-                player.PlayerObject.GetComponent<Health>().TakeDamage(10000f, HitboxType.Torso, ulong.MaxValue);
         }
 
         private IEnumerator CheckVictoryRoute(DungeonManager dungeon, DungeonGrid grid, NetworkObject local,

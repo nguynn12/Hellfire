@@ -125,13 +125,24 @@ namespace Hellfire.Networking
                     () => (movement.transform.position - chest.transform.position).sqrMagnitude < 6f);
                 if (_finished) yield break;
             }
-            yield return OpenChestThroughInput(movement, keyboard, mouse, chest);
-            if (_finished) yield break;
-            if (!FindObjectsByType<ItemPickup>().Any(item => item.IsSpawned && item.PowerUp != null &&
-                    (item.transform.position - chest.transform.position).sqrMagnitude < 10f))
+            var party = FindObjectsByType<PlayerBuffManager>();
+            int collectedPowerUps = 0;
+            void RecordPowerUp(PowerUpType _, float amount) => collectedPowerUps++;
+            foreach (var player in party) player.OnPowerUpApplied += RecordPowerUp;
+            try
             {
-                Fail("Boss chest did not drop its guaranteed power-up");
-                yield break;
+                yield return OpenChestThroughInput(movement, keyboard, mouse, chest);
+                if (_finished) yield break;
+                bool visiblePowerUp = FindObjectsByType<ItemPickup>().Any(item => item.IsSpawned &&
+                    item.PowerUp != null && (item.transform.position - chest.transform.position).sqrMagnitude < 10f);
+                if (!visiblePowerUp)
+                    yield return WaitFor(() => collectedPowerUps > 0, "boss chest guaranteed power-up collected", 2f);
+                if (_finished) yield break;
+            }
+            finally
+            {
+                foreach (var player in party)
+                    if (player != null) player.OnPowerUpApplied -= RecordPowerUp;
             }
             Debug.Log(Tag + " HOLD_E_BOSS_REWARD_CONFIRMED");
         }
