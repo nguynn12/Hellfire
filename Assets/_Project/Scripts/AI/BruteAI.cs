@@ -3,7 +3,6 @@
 // Môi trường thực thi: CHỈ TRÊN SERVER.
 
 using Hellfire.Combat;
-using Unity.Netcode;
 using UnityEngine;
 
 namespace Hellfire.AI
@@ -28,35 +27,12 @@ namespace Hellfire.AI
             _soulsReward = 15;
         }
 
-        protected override void ExecuteAttack()
+        protected override void ApplyMeleeDamage(Health target)
         {
-            if (_currentTargetHealth != null && IsTargetAliveAndValid(_currentTargetHealth))
-            {
-                // Sát thương 25 DMG, xuyên giáp 15
-                var payload = new DamagePayload(_attackDamage, 15f, HitboxType.Torso, NetworkObjectId);
-                _currentTargetHealth.TakeDamage(payload);
-
-                // Phát hiệu ứng đòn đánh nặng (rung chấn / stagger) cho client
-                Vector3 impactPoint = transform.position + transform.forward * 1.5f;
-                if (Hellfire.GameModeHelper.IsOffline)
-                {
-                    ShowHeavySmashFeedback();
-                }
-                else
-                {
-                    PlayHeavySmashFeedbackClientRpc(impactPoint);
-                }
-            }
+            var payload = new DamagePayload(_attackDamage, 15f, HitboxType.Torso, NetworkObjectId);
+            target.TakeDamage(payload);
         }
 
-        [ClientRpc]
-        private void PlayHeavySmashFeedbackClientRpc(Vector3 impactPoint)
-            => ShowHeavySmashFeedback();
-
-        private void ShowHeavySmashFeedback()
-        {
-            AnimationPresentation?.PlayAttack();
-            StartCoroutine(FlashMaterialRoutine(Color.black, 0.2f));
-        }
+        protected override void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.black, 0.2f));
     }
 }

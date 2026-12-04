@@ -292,7 +292,7 @@ namespace Hellfire.AI
             }
         }
 
-        private void ApplyMeleeDamage(Health target)
+        protected virtual void ApplyMeleeDamage(Health target)
         {
             var payload = new DamagePayload(_attackDamage, 0f, HitboxType.Torso, NetworkObjectId);
             target.TakeDamage(payload);
@@ -304,7 +304,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayMeleeImpactClientRpc() => ShowMeleeImpact();
 
-        private void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
+        protected virtual void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
 
         [ClientRpc]
         protected void PlayAttackFeedbackClientRpc() => ShowAttackFeedback();
