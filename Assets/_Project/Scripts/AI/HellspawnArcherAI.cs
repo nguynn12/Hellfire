@@ -3,7 +3,6 @@
 // Môi trường thực thi: CHỈ TRÊN SERVER.
 
 using Hellfire.Combat;
-using Hellfire.Networking;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -15,7 +14,12 @@ namespace Hellfire.AI
         [Header("Archer Specific Settings (Mục 6.2: 25 HP, 12 DMG, 3.5 m/s, 10–20m range)")]
         [SerializeField] private float _minComfortDistance = 10f; // Nếu người chơi gần hơn 10m thì lùi lại
         [SerializeField] private float _maxCombatDistance = 20f;  // Tầm xa tối đa để bắn
+        [SerializeField, Min(0f)] private float _aimSeconds;
+        [SerializeField] private Transform _shotOrigin;
         [SerializeField] private LineRenderer _tracerRenderer;
+
+        private Health _aimTarget;
+        private float _releaseTime;
 
         protected override void Awake()
         {
@@ -69,6 +73,19 @@ namespace Hellfire.AI
             }
         }
 
+        protected override void SetState(EnemyState newState)
+        {
+            if (newState != EnemyState.Attack) _aimTarget = null;
+            base.SetState(newState);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            _aimTarget = null;
+            if (_tracerRenderer != null) _tracerRenderer.enabled = false;
+            base.OnNetworkDespawn();
+        }
+
         protected override void UpdateAttackState()
         {
             if (_currentTarget == null || !IsTargetAliveAndValid(_currentTargetHealth))
@@ -95,13 +112,33 @@ namespace Hellfire.AI
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), Time.deltaTime * 10f);
             }
 
-            // Bắn hitscan theo cooldown
-            if (Time.time - _lastAttackTime >= _attackCooldown)
+            // The server schedules the shot and rechecks sight, range and target
+            // before firing. The client Animator only presents Aim and release.
+            if (_aimTarget != null)
             {
-                _lastAttackTime = Time.time;
-                ExecuteRangedHitscanAttack();
+                if (Time.time < _releaseTime) return;
+                Health intendedTarget = _aimTarget;
+                _aimTarget = null;
+                if (intendedTarget == _currentTargetHealth)
+                    ExecuteRangedHitscanAttack();
+                return;
             }
+
+            if (Time.time - _lastAttackTime < _attackCooldown) return;
+            _lastAttackTime = Time.time;
+            if (GameModeHelper.IsOffline) AnimationPresentation?.PlayAttack();
+            else BeginRangedAimClientRpc();
+            if (_aimSeconds <= 0f)
+            {
+                ExecuteRangedHitscanAttack();
+                return;
+            }
+            _aimTarget = _currentTargetHealth;
+            _releaseTime = Time.time + _aimSeconds;
         }
+
+        [ClientRpc]
+        private void BeginRangedAimClientRpc() => AnimationPresentation?.PlayAttack();
 
         private void ExecuteRangedHitscanAttack()
         {
@@ -158,7 +195,8 @@ namespace Hellfire.AI
 
         private void ShowRangedFeedback(Vector3 from, Vector3 to)
         {
-            AnimationPresentation?.PlayAttack();
+            if (_shotOrigin != null && AnimationPresentation != null && AnimationPresentation.HasBoundRig)
+                from = _shotOrigin.position;
             StartCoroutine(ArcherTracerRoutine(from, to));
         }
 
@@ -166,25 +204,39 @@ namespace Hellfire.AI
 
         private System.Collections.IEnumerator ArcherTracerRoutine(Vector3 from, Vector3 to)
         {
-            var tracerObj = new GameObject("ArcherTracer");
-            var lr = tracerObj.AddComponent<LineRenderer>();
+            LineRenderer lr = _tracerRenderer;
+            bool temporary = lr == null;
+            if (temporary)
+            {
+                lr = new GameObject("ArcherTracer").AddComponent<LineRenderer>();
+                if (_cachedArcherMaterial == null)
+                {
+                    var shader = Shader.Find("Sprites/Default");
+                    if (shader != null) _cachedArcherMaterial = new Material(shader);
+                }
+                lr.sharedMaterial = _cachedArcherMaterial;
+            }
+
             lr.startWidth = 0.06f;
             lr.endWidth = 0.03f;
             lr.positionCount = 2;
-            lr.SetPosition(0, from);
-            lr.SetPosition(1, to);
-
-            if (_cachedArcherMaterial == null)
-            {
-                var s = Shader.Find("Sprites/Default");
-                if (s != null) _cachedArcherMaterial = new Material(s);
-            }
-            lr.sharedMaterial = _cachedArcherMaterial;
+            lr.useWorldSpace = true;
             lr.startColor = Color.magenta;
             lr.endColor = Color.red;
+            lr.enabled = true;
 
-            yield return new WaitForSeconds(0.08f);
-            Destroy(tracerObj);
+            const float duration = .08f;
+            float start = Time.time;
+            do
+            {
+                float travel = Mathf.Clamp01((Time.time - start) / duration);
+                lr.SetPosition(0, Vector3.Lerp(from, to, Mathf.Clamp01((travel - .30f) * 1.43f)));
+                lr.SetPosition(1, Vector3.Lerp(from, to, Mathf.Min(1f, travel + .36f)));
+                yield return null;
+            } while (Time.time - start < duration);
+
+            if (temporary) Destroy(lr.gameObject);
+            else lr.enabled = false;
         }
     }
 }
