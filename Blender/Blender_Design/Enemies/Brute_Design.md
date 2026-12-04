@@ -37,3 +37,9 @@ Root giữ cố định. Unity dùng Generic Avatar và tắt Root Motion. Move 
 Attack ngửa thân và nhấc hai tay trước khi đập xuống. Server khởi động clip qua RPC ở đầu wind-up, chờ 0,60 s và xác nhận mục tiêu còn hợp lệ tại impact. Cooldown 2 s, tầm vào đòn 2,8 m, damage gốc 25 và xuyên giáp 15 giữ nguyên. `Health` tiếp tục tính HP mất thực tế. Trong mẫu loopback giáp 0, mỗi đòn trừ 29 HP. Khoảng cách giữa hai root có thể vượt tầm với tay và cần được đánh giá trực quan. Các clip không có Animation Event gây damage.
 
 Kiểm tra từng frame trong Blender không phát hiện giao giữa giáp vai và mặt ở Attack đã author. Trượt chân còn rõ khi NavMeshAgent xoay gắt. Tư thế Death giữ ít nhất một điểm của thân chạm gần sàn (khoảng 6 mm trên mặt phẳng cuối clip). Các giới hạn này nằm trong gói QA để người dùng quyết định duyệt chuyển động.
+
+## Alpha · Attack contact và Death
+
+Chỉnh wind-up/impact để dịch hông và vai về phía trước, bổ sung bước chống trước trong pose đập. Tầm tay phải đo trong Unity Player tăng từ 1,28 m lên 1,76 m từ root. Trung vị đỉnh vung vẫn đi trước HP khoảng 35 ms trên Host. Tầm gameplay 2,8 m và điểm dừng NavMeshAgent giữ nguyên, nên vẫn có khoảng hở ở cuối tầm đánh.
+
+Death đổi hướng ngã để hông, ngực và hai chân cùng gần sàn hơn. Trong pose cuối ở Blender, khoảng cách thấp nhất của hông và ngực so với sàn lần lượt 34,6 và 65,2 mm. Hai chân ở 20,8 và 3,0 mm, tay thả lỏng. Kiểm tra trước/sau xác nhận mesh, weights, 28 xương và ba clip Idle, Move, Hit giống nhau. Thử dùng giữ chân khi rẽ không giảm trượt trong fixture, nên bản Alpha giữ Move hiện hành.
