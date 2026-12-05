@@ -324,8 +324,8 @@ namespace Hellfire.Dungeon
                 CreateLight(roomObj.transform, centre + new Vector3(room.Size.x * .25f, _wallHeight - .55f, room.Size.y * .28f),
                     "VaultKey", art, 17f, 8.5f, centre + Vector3.down * .8f);
                 var bounce = CreateLight(roomObj.transform, centre + new Vector3(-room.Size.x * .19f, 2.7f, -room.Size.y * .21f),
-                    "MasonryBounce", art, 11f, art == _lavaArt ? 3.7f : 2.5f);
-                bounce.color = Color.Lerp(art.CorridorLight, new Color(.78f, .8f, .87f), .35f);
+                    "MasonryBounce", art, 11f, art == _lavaArt ? 4.1f : 2.85f);
+                bounce.color = Color.Lerp(art.CorridorLight, new Color(.78f, .8f, .87f), .53f);
             }
             Vector2 halfRoom = room.Size * 0.5f;
             float wallThickness = 1f;
@@ -780,8 +780,12 @@ namespace Hellfire.Dungeon
                 light.shadows = LightShadows.Soft;
                 light.shadowStrength = .7f;
                 if (Application.isPlaying)
-                    light.GetUniversalAdditionalLightData().additionalLightsShadowResolutionTier =
+                {
+                    var shadow = light.GetUniversalAdditionalLightData();
+                    shadow.additionalLightsShadowResolutionTier =
                         UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierLow;
+                    shadow.softShadowQuality = SoftShadowQuality.Low;
+                }
             }
 
             if (name.StartsWith("CorridorLight", StringComparison.Ordinal) && (art == null || art == _lavaArt))
