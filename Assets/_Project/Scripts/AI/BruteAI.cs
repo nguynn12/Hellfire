@@ -32,7 +32,5 @@ namespace Hellfire.AI
             var payload = new DamagePayload(_attackDamage, 15f, HitboxType.Torso, NetworkObjectId);
             target.TakeDamage(payload);
         }
-
-        protected override void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.black, 0.2f));
     }
 }

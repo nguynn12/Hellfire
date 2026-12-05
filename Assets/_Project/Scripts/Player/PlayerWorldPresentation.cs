@@ -25,6 +25,7 @@ namespace Hellfire.Player
         private const ushort SprintFlag = 1 << 5;
         private const ushort AirborneFlag = 1 << 6;
         private const float SendInterval = 1f / 12f;
+        private const float MuzzleFlashSeconds = .065f;
         private static readonly int X = Animator.StringToHash("MoveX");
         private static readonly int Y = Animator.StringToHash("MoveY");
         private static readonly int Speed = Animator.StringToHash("Speed");
@@ -72,6 +73,7 @@ namespace Hellfire.Player
         private float _kickAt = float.NegativeInfinity;
         private float _flashUntil;
         private float _fireSlotUntil;
+        private Color _muzzleTint;
         private byte _fireSlot;
         private bool _hasSample;
         private bool _downed;
@@ -96,6 +98,7 @@ namespace Hellfire.Player
             _identity = GetComponent<PlayerIdentity>();
             _movement = GetComponent<PlayerMovement>();
             _weapon = GetComponent<WeaponController>();
+            if (_muzzleFlash != null) _muzzleTint = _muzzleFlash.color;
             if (_rig != null) _rig.gameObject.SetActive(false);
         }
 
@@ -209,6 +212,9 @@ namespace Hellfire.Player
             {
                 _muzzleFlash.enabled = true;
                 _muzzleFlash.transform.position = weapon.Muzzle.position;
+                var tint = _muzzleTint;
+                tint.a *= Mathf.Clamp01((_flashUntil - Time.time) / MuzzleFlashSeconds);
+                _muzzleFlash.color = tint;
                 var camera = PlayerMovement.LocalInstance?.PlayerCamera;
                 if (camera != null) _muzzleFlash.transform.rotation = camera.transform.rotation;
             }
@@ -266,7 +272,7 @@ namespace Hellfire.Player
             _fireSlot = slot;
             _fireSlotUntil = Time.time + .18f;
             _kickAt = Time.time;
-            _flashUntil = Time.time + .052f;
+            _flashUntil = Time.time + MuzzleFlashSeconds;
             SelectWeapon(slot);
             _rig.SetBool(Reload, false);
             _rig.SetTrigger(Fire);

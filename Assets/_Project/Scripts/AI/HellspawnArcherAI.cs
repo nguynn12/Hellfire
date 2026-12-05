@@ -3,8 +3,11 @@
 // Môi trường thực thi: CHỈ TRÊN SERVER.
 
 using Hellfire.Combat;
+using System;
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Hellfire.AI
 {
@@ -20,6 +23,10 @@ namespace Hellfire.AI
 
         private Health _aimTarget;
         private float _releaseTime;
+        private readonly RaycastHit[] _shotHits = new RaycastHit[16];
+        private static readonly IComparer<RaycastHit> ClosestFirst =
+            Comparer<RaycastHit>.Create((a, b) => a.distance.CompareTo(b.distance));
+        private Coroutine _tracerRoutine;
 
         protected override void Awake()
         {
@@ -82,6 +89,8 @@ namespace Hellfire.AI
         public override void OnNetworkDespawn()
         {
             _aimTarget = null;
+            if (_tracerRoutine != null) StopCoroutine(_tracerRoutine);
+            _tracerRoutine = null;
             if (_tracerRenderer != null) _tracerRenderer.enabled = false;
             base.OnNetworkDespawn();
         }
@@ -155,13 +164,22 @@ namespace Hellfire.AI
             if (enemyLayer >= 0) mask &= ~(1 << enemyLayer);
             if (monsterLayer >= 0) mask &= ~(1 << monsterLayer);
 
-            RaycastHit[] hits = Physics.RaycastAll(shootOrigin, shootDir, _maxCombatDistance, mask, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var hits = _shotHits;
+            int count = Physics.RaycastNonAlloc(shootOrigin, shootDir, hits, _maxCombatDistance, mask,
+                QueryTriggerInteraction.Ignore);
+            if (count == hits.Length)
+            {
+                // A full buffer can omit the closest hit. Keep the original ordered query in that case.
+                hits = Physics.RaycastAll(shootOrigin, shootDir, _maxCombatDistance, mask, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
+            Array.Sort(hits, 0, count, ClosestFirst);
 
             Vector3 hitPoint = shootOrigin + shootDir * _maxCombatDistance;
 
-            foreach (var hit in hits)
+            for (int i = 0; i < count; i++)
             {
+                var hit = hits[i];
                 if (hit.collider.transform.root == transform.root) continue;
 
                 hitPoint = hit.point;
@@ -197,32 +215,35 @@ namespace Hellfire.AI
         {
             if (_shotOrigin != null && AnimationPresentation != null && AnimationPresentation.HasBoundRig)
                 from = _shotOrigin.position;
-            StartCoroutine(ArcherTracerRoutine(from, to));
+            if (_tracerRoutine != null) StopCoroutine(_tracerRoutine);
+            _tracerRoutine = StartCoroutine(ArcherTracerRoutine(from, to));
         }
 
         private static Material _cachedArcherMaterial;
 
         private System.Collections.IEnumerator ArcherTracerRoutine(Vector3 from, Vector3 to)
         {
-            LineRenderer lr = _tracerRenderer;
-            bool temporary = lr == null;
-            if (temporary)
+            if (_tracerRenderer == null)
             {
-                lr = new GameObject("ArcherTracer").AddComponent<LineRenderer>();
+                _tracerRenderer = new GameObject("Archer Tracer").AddComponent<LineRenderer>();
+                _tracerRenderer.transform.SetParent(transform, false);
                 if (_cachedArcherMaterial == null)
                 {
                     var shader = Shader.Find("Sprites/Default");
                     if (shader != null) _cachedArcherMaterial = new Material(shader);
                 }
-                lr.sharedMaterial = _cachedArcherMaterial;
+                _tracerRenderer.sharedMaterial = _cachedArcherMaterial;
+                _tracerRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                _tracerRenderer.receiveShadows = false;
             }
 
-            lr.startWidth = 0.06f;
-            lr.endWidth = 0.03f;
+            var lr = _tracerRenderer;
+            lr.startWidth = .048f;
+            lr.endWidth = .018f;
             lr.positionCount = 2;
             lr.useWorldSpace = true;
-            lr.startColor = Color.magenta;
-            lr.endColor = Color.red;
+            lr.startColor = new Color(1f, .66f, .24f, 1f);
+            lr.endColor = new Color(1f, .31f, .09f, .52f);
             lr.enabled = true;
 
             const float duration = .08f;
@@ -235,8 +256,8 @@ namespace Hellfire.AI
                 yield return null;
             } while (Time.time - start < duration);
 
-            if (temporary) Destroy(lr.gameObject);
-            else lr.enabled = false;
+            lr.enabled = false;
+            _tracerRoutine = null;
         }
     }
 }

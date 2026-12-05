@@ -56,6 +56,7 @@ namespace Hellfire.AI
         private MaterialPropertyBlock _sealProperties;
         private Coroutine _pendingMelee;
         private Material _fireballMaterial;
+        private GameObject _fireballVisual;
 
         public static BossStateMachine ActiveBoss { get; private set; }
         public static event System.Action<BossStateMachine> OnBossSpawned;
@@ -95,6 +96,7 @@ namespace Hellfire.AI
             if (_sealPulse != null) StopCoroutine(_sealPulse);
             SetSealGlow(Color.clear);
             StopMeleeCue();
+            if (_fireballVisual != null) _fireballVisual.SetActive(false);
             if (_fireballMaterial != null) Destroy(_fireballMaterial);
             base.OnNetworkDespawn();
 
@@ -225,7 +227,6 @@ namespace Hellfire.AI
             AnimationPresentation?.PlayPhaseChange();
             StopMeleeCue();
             PulseSeal(new Color(3f, .38f, .035f), 1.65f);
-            StartCoroutine(FlashMaterialRoutine(Color.yellow, 2.0f));
 
             // Rung màn hình ~0.5s tuân theo công tắc Giảm rung màn hình (Mục 16.6 & 16.9)
             Player.PlayerMovement.TriggerLocalPlayerScreenShake(0.5f, 0.35f);
@@ -237,7 +238,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void NotifyPhase2StartedClientRpc()
         {
-            StartCoroutine(FlashMaterialRoutine(Color.red, 0.5f));
+            PulseSeal(new Color(2.3f, .24f, .032f), .5f);
         }
 
         protected override void ExecuteAttack()
@@ -271,7 +272,6 @@ namespace Hellfire.AI
                 StopMeleeCue();
                 _meleeCue = StartCoroutine(MeleeAreaCueRoutine(center));
             }
-            StartCoroutine(FlashMaterialRoutine(new Color(1f, .76f, .1f), MeleeWindup));
         }
 
         private IEnumerator ResolveMelee(Vector3 center)
@@ -341,27 +341,30 @@ namespace Hellfire.AI
 
         private IEnumerator FireballVisualRoutine(Vector3 target)
         {
-            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            sphere.transform.SetParent(transform, true);
-            var collider = sphere.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-
-            var renderer = sphere.GetComponent<Renderer>();
-            if (_emberMaterial != null)
+            if (_fireballVisual == null)
             {
-                renderer.sharedMaterial = _emberMaterial;
-            }
-            else
-            {
-                if (_fireballMaterial == null && _renderers.Length > 0 && _renderers[0] != null &&
-                    _renderers[0].sharedMaterial != null)
+                _fireballVisual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _fireballVisual.name = "Fireball visual";
+                _fireballVisual.transform.SetParent(transform, true);
+                var collider = _fireballVisual.GetComponent<Collider>();
+                collider.enabled = false;
+                Destroy(collider);
+                var renderer = _fireballVisual.GetComponent<Renderer>();
+                if (_emberMaterial != null)
+                {
+                    renderer.sharedMaterial = _emberMaterial;
+                }
+                else if (_renderers.Length > 0 && _renderers[0] != null && _renderers[0].sharedMaterial != null)
+                {
                     _fireballMaterial = new Material(_renderers[0].sharedMaterial) { color = Color.red };
-                if (_fireballMaterial != null) renderer.sharedMaterial = _fireballMaterial;
+                    renderer.sharedMaterial = _fireballMaterial;
+                }
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
             }
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
 
+            var sphere = _fireballVisual;
+            sphere.SetActive(true);
             bool hasSocket = _castOrigin != null;
             float release = hasSocket ? FireballReleaseSeconds : 0f;
             Vector3 source = hasSocket ? _castOrigin.position : transform.position + Vector3.up * 2f;
@@ -383,7 +386,9 @@ namespace Hellfire.AI
                 sphere.transform.position = Vector3.Lerp(source, target, progress);
                 yield return null;
             }
-            Destroy(sphere);
+            sphere.SetActive(false);
+            CombatEffects.Emit(target + Vector3.up * .12f, Vector3.up,
+                new Color(1f, .52f, .16f, .92f), true);
         }
 
         private IEnumerator MeleeAreaCueRoutine(Vector3 center)
@@ -396,10 +401,13 @@ namespace Hellfire.AI
                 _meleeAreaCue.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * MeleeRadius);
             }
 
-            _meleeAreaCue.widthMultiplier = .053f;
+            _meleeAreaCue.widthMultiplier = .066f;
             _meleeAreaCue.enabled = true;
             yield return new WaitForSeconds(MeleeWindup);
-            _meleeAreaCue.widthMultiplier = .088f;
+            _meleeAreaCue.widthMultiplier = .12f;
+            for (int i = 0; i < 4; i++)
+                CombatEffects.Emit(_meleeAreaCue.GetPosition(i * CueSegments / 4), Vector3.up,
+                    new Color(1f, .6f, .2f, .86f));
             yield return new WaitForSeconds(.105f);
             _meleeAreaCue.enabled = false;
             _meleeCue = null;

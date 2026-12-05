@@ -26,6 +26,8 @@ namespace Hellfire.UI
         [Header("Combat Feedback: Damage Vignette & Direction (Mục 16.7)")]
         [SerializeField] private Image _damageVignetteImage;
         [SerializeField] private RectTransform _damageIndicatorArrow;
+        private Sprite _damageVignetteSprite;
+        private Texture2D _damageVignetteMask;
 
         [Header("Combat Feedback Audio (Mục 16.7)")]
         [SerializeField] private AudioSource _combatAudioSource;
@@ -185,7 +187,7 @@ namespace Hellfire.UI
             if (_pauseMenuPanel != null) _pauseMenuPanel.SetActive(false);
             if (_hitmarkerImage != null) _hitmarkerImage.gameObject.SetActive(false);
             if (_killConfirmText != null) _killConfirmText.gameObject.SetActive(false);
-            if (_damageVignetteImage != null) _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
+            PrepareDamageVignette();
             if (_damageIndicatorArrow != null) _damageIndicatorArrow.gameObject.SetActive(false);
             if (_downedOverlayPanel != null) _downedOverlayPanel.SetActive(false);
             if (_revivePromptPanel != null) _revivePromptPanel.SetActive(false);
@@ -800,6 +802,8 @@ namespace Hellfire.UI
 
         private void OnDestroy()
         {
+            if (_damageVignetteSprite != null) Destroy(_damageVignetteSprite);
+            if (_damageVignetteMask != null) Destroy(_damageVignetteMask);
             if (_activeHud == this) _activeHud = null;
             if (_floorGameManager != null) _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
             if (_localPlayerHealth != null)
@@ -1028,6 +1032,39 @@ namespace Hellfire.UI
 
         private Coroutine _damageVignetteCoroutine;
 
+        private void PrepareDamageVignette()
+        {
+            if (_damageVignetteImage == null) return;
+            const int size = 64;
+            _damageVignetteMask = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                { name = "Damage edge mask", wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = Mathf.Abs(2f * x / (size - 1) - 1f);
+                float v = Mathf.Abs(2f * y / (size - 1) - 1f);
+                float edge = Mathf.InverseLerp(.60f, 1f, Mathf.Max(u, v));
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * edge * edge));
+            }
+            _damageVignetteMask.SetPixels32(pixels);
+            _damageVignetteMask.Apply(false, true);
+            _damageVignetteSprite = Sprite.Create(_damageVignetteMask, new Rect(0, 0, size, size), Vector2.one * .5f);
+            _damageVignetteImage.sprite = _damageVignetteSprite;
+            _damageVignetteImage.type = Image.Type.Simple;
+            _damageVignetteImage.preserveAspect = false;
+            _damageVignetteImage.raycastTarget = false;
+            SetDamageVignette(0f);
+        }
+
+        private void SetDamageVignette(float alpha)
+        {
+            if (_damageVignetteImage == null) return;
+            _damageVignetteImage.enabled = alpha > 0f;
+            if (alpha > 0f)
+                _damageVignetteImage.color = new Color(.8f, .085f, .035f, alpha);
+        }
+
         private void HandlePlayerAttacked(float damage, Vector3 attackerPos)
         {
             if (_damageVignetteCoroutine != null)
@@ -1039,7 +1076,7 @@ namespace Hellfire.UI
 
         private IEnumerator DamageVignetteRoutine(float damage, Vector3 attackerPos)
         {
-            float maxAlpha = Mathf.Clamp(damage / 35f, 0.25f, 0.8f);
+            float maxAlpha = Mathf.Clamp(damage / 65f, .13f, .48f);
 
             // Mũi tên chỉ hướng kẻ tấn công (Mục 16.7)
             if (_damageIndicatorArrow != null && attackerPos != Vector3.zero)
@@ -1064,17 +1101,11 @@ namespace Hellfire.UI
             {
                 elapsed += Time.deltaTime;
                 float alpha = Mathf.Lerp(maxAlpha, 0f, elapsed / duration);
-                if (_damageVignetteImage != null)
-                {
-                    _damageVignetteImage.color = new Color(0.85f, 0.05f, 0.05f, alpha);
-                }
+                SetDamageVignette(alpha);
                 yield return null;
             }
 
-            if (_damageVignetteImage != null)
-            {
-                _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-            }
+            SetDamageVignette(0f);
 
             if (_damageIndicatorArrow != null)
             {
@@ -1091,10 +1122,7 @@ namespace Hellfire.UI
             // Nhịp máu thấp < 30% (~1.2 lần/giây) theo mục 16.7; tắt khi gục hoặc chết
             if (_localPlayerHealth.IsDowned.Value || _localPlayerHealth.IsDead.Value)
             {
-                if (_damageVignetteImage != null && _damageVignetteCoroutine == null)
-                {
-                    _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-                }
+                SetDamageVignette(0f);
                 return;
             }
 
@@ -1103,11 +1131,8 @@ namespace Hellfire.UI
 
             if (ratio < 0.3f && ratio > 0f)
             {
-                float pulse = Mathf.PingPong(Time.time * 2.4f, 0.35f) + 0.15f; // Tần số 1.2Hz
-                if (_damageVignetteImage != null)
-                {
-                    _damageVignetteImage.color = new Color(0.8f, 0f, 0f, pulse);
-                }
+                float pulse = Mathf.PingPong(Time.time * .34f, .14f) + .06f;
+                SetDamageVignette(pulse);
 
                 // Phát âm thanh tim đập ~1.2 lần/giây (Mục 16.7)
                 if (Time.time - _lastHeartbeatTime >= 0.833f)
@@ -1116,10 +1141,7 @@ namespace Hellfire.UI
                     PlayCombatSound(_heartbeatSound, 0.45f);
                 }
             }
-            else if (_damageVignetteImage != null && _damageVignetteCoroutine == null)
-            {
-                _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-            }
+            else SetDamageVignette(0f);
         }
 
         private void AttachButtonFeedbacks()

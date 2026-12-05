@@ -51,11 +51,6 @@ namespace Hellfire.AI
         private float _meleeImpactTime;
         private Vector3 _spawnPosition;
 
-        private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
-        private static readonly int LegacyColorPropId = Shader.PropertyToID("_Color");
-        private MaterialPropertyBlock _propBlock;
-        private Coroutine _flashCoroutine;
-
         public EnemyState CurrentState => _currentState;
         public EnemyType Type => _enemyType;
         public int SoulsReward => _soulsReward;
@@ -70,7 +65,6 @@ namespace Hellfire.AI
             _navAgent = GetComponent<NavMeshAgent>();
             _health = GetComponent<Health>();
             AnimationPresentation = GetComponent<Hellfire.Presentation.CharacterAnimationPresentation>();
-            _propBlock = new MaterialPropertyBlock();
 
             if (_renderers == null || _renderers.Length == 0)
             {
@@ -259,8 +253,9 @@ namespace Hellfire.AI
                 if (target != _currentTargetHealth || !IsTargetAliveAndValid(target)) return;
 
                 ApplyMeleeDamage(target);
-                if (GameModeHelper.IsOffline) ShowMeleeImpact();
-                else PlayMeleeImpactClientRpc();
+                Vector3 contact = target.transform.position + Vector3.up;
+                if (GameModeHelper.IsOffline) ShowMeleeImpact(contact);
+                else PlayMeleeImpactClientRpc(contact);
                 return;
             }
 
@@ -287,8 +282,9 @@ namespace Hellfire.AI
                 ApplyMeleeDamage(_currentTargetHealth);
 
                 // Phát hiệu ứng đòn đánh cho client
-                if (GameModeHelper.IsOffline) ShowAttackFeedback();
-                else PlayAttackFeedbackClientRpc();
+                Vector3 contact = _currentTargetHealth.transform.position + Vector3.up;
+                if (GameModeHelper.IsOffline) ShowAttackFeedback(contact);
+                else PlayAttackFeedbackClientRpc(contact);
             }
         }
 
@@ -302,17 +298,19 @@ namespace Hellfire.AI
         private void BeginMeleeWindupClientRpc() => AnimationPresentation?.PlayAttack();
 
         [ClientRpc]
-        private void PlayMeleeImpactClientRpc() => ShowMeleeImpact();
+        private void PlayMeleeImpactClientRpc(Vector3 contact) => ShowMeleeImpact(contact);
 
-        protected virtual void ShowMeleeImpact() => StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
+        private void ShowMeleeImpact(Vector3 contact)
+            => CombatEffects.Emit(contact, contact - transform.position,
+                new Color(1f, .54f, .19f, .84f), _enemyType == EnemyType.Brute);
 
         [ClientRpc]
-        protected void PlayAttackFeedbackClientRpc() => ShowAttackFeedback();
+        private void PlayAttackFeedbackClientRpc(Vector3 contact) => ShowAttackFeedback(contact);
 
-        private void ShowAttackFeedback()
+        private void ShowAttackFeedback(Vector3 contact)
         {
             AnimationPresentation?.PlayAttack();
-            ShowMeleeImpact();
+            ShowMeleeImpact(contact);
         }
 
         protected virtual void HandleDamageTaken(float dmg, HitboxType hitbox, ulong attackerId)
@@ -340,52 +338,6 @@ namespace Hellfire.AI
                 }
             }
 
-            if (GameModeHelper.IsOffline)
-            {
-                if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
-                _flashCoroutine = StartCoroutine(FlashMaterialRoutine(Color.red, 0.12f));
-            }
-            else
-            {
-                PlayDamageFeedbackClientRpc();
-            }
-        }
-
-        [ClientRpc]
-        private void PlayDamageFeedbackClientRpc()
-        {
-            if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
-            _flashCoroutine = StartCoroutine(FlashMaterialRoutine(Color.red, 0.12f));
-        }
-
-        protected IEnumerator FlashMaterialRoutine(Color flashColor, float duration)
-        {
-            if (_renderers == null) yield break;
-            if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
-
-            for (int i = 0; i < _renderers.Length; i++)
-            {
-                if (_renderers[i] != null)
-                {
-                    _renderers[i].GetPropertyBlock(_propBlock);
-                    _propBlock.SetColor(BaseColorPropId, flashColor);
-                    _propBlock.SetColor(LegacyColorPropId, flashColor);
-                    _renderers[i].SetPropertyBlock(_propBlock);
-                }
-            }
-
-            yield return new WaitForSeconds(duration);
-
-            for (int i = 0; i < _renderers.Length; i++)
-            {
-                if (_renderers[i] != null)
-                {
-                    _renderers[i].GetPropertyBlock(_propBlock);
-                    _propBlock.Clear();
-                    _renderers[i].SetPropertyBlock(_propBlock);
-                }
-            }
-            _flashCoroutine = null;
         }
 
         protected virtual void HandleDeath(ulong killerId)
@@ -425,6 +377,8 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayDeathFeedbackClientRpc()
         {
+            CombatEffects.Emit(transform.position + Vector3.up * .48f, Vector3.up,
+                new Color(.92f, .43f, .18f, .66f));
             if (AnimationPresentation != null && AnimationPresentation.PresentsDeath) return;
             if (_meshRoot != null)
             {
