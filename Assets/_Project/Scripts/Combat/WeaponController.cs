@@ -77,6 +77,7 @@ namespace Hellfire.Combat
         private static Material _cachedFxMaterial;
         private PlayerBuffManager _buffManager;
         private CharacterAnimationPresentation _bodyAnimation;
+        private PlayerWorldPresentation _worldPresentation;
 
         // Events for UI HUD
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
@@ -107,6 +108,7 @@ namespace Hellfire.Combat
         {
             AutoResolveReferences();
             _bodyAnimation = GetComponent<CharacterAnimationPresentation>();
+            _worldPresentation = GetComponent<PlayerWorldPresentation>();
         }
 
         private void AutoResolveReferences()
@@ -411,9 +413,13 @@ namespace Hellfire.Combat
         }
 
         [ClientRpc(Delivery = RpcDelivery.Unreliable)]
-        private void PlayBodyFireClientRpc()
+        private void PlayBodyFireClientRpc(byte slot)
         {
-            if (!IsOwner) _bodyAnimation?.PlayAttack();
+            if (IsOwner) return;
+            if (_worldPresentation != null && _worldPresentation.HasRig)
+                _worldPresentation.PlayAcceptedShot(slot);
+            else
+                _bodyAnimation?.PlayAttack();
         }
 
         public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
@@ -440,8 +446,9 @@ namespace Hellfire.Combat
                 return;
             }
 
-            if (IsServer && IsSpawned && _bodyAnimation != null && _bodyAnimation.HasBoundRig)
-                PlayBodyFireClientRpc();
+            if (IsServer && IsSpawned && ((_worldPresentation != null && _worldPresentation.HasRig) ||
+                (_bodyAnimation != null && _bodyAnimation.HasBoundRig)))
+                PlayBodyFireClientRpc(PlayerWorldPresentation.WeaponSlot(weaponToUse.WeaponId));
 
             // Tính sát thương kết hợp Nâng Cấp Toàn Cục và Bùa Cuồng Nộ nếu có
             float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;
