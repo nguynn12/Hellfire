@@ -490,20 +490,21 @@ namespace Hellfire.UI
                 }
             }
 
-            if (GameManager.Instance != null)
-            {
-                GameManager.Instance.StartGameFromLobby();
-            }
-
-            if (nm.SceneManager != null)
-            {
-                Debug.Log($"[LobbyUI] Host bắt đầu chuyển scene sang {_gameplaySceneName} qua NetworkSceneManager...");
-                nm.SceneManager.LoadScene(_gameplaySceneName, LoadSceneMode.Single);
-            }
-            else
+            if (nm.SceneManager == null)
             {
                 Debug.LogError("[LobbyUI] NetworkSceneManager không khả dụng!");
+                return;
             }
+
+            var status = nm.SceneManager.LoadScene(_gameplaySceneName, LoadSceneMode.Single);
+            if (status != SceneEventProgressStatus.Started)
+            {
+                Debug.LogWarning($"[LobbyUI] Chưa thể tải {_gameplaySceneName} ({status}). Host có thể thử lại.");
+                return;
+            }
+
+            GameManager.Instance?.StartGameFromLobby();
+            Debug.Log($"[LobbyUI] Host bắt đầu chuyển scene sang {_gameplaySceneName} qua NetworkSceneManager.");
         }
 
         public void OnClickLeaveRoom()
