@@ -4,10 +4,10 @@
 // Môi trường thực thi: Cả hai (Client dự đoán & phát hiệu ứng, Server xác thực & trừ máu).
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using Hellfire.Networking;
 using Hellfire.Player;
+using Hellfire.Presentation;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -73,8 +73,9 @@ namespace Hellfire.Combat
         private float _activeReloadDuration;
         private int _currentWeaponIndex = 0;
 
-        private static Material _cachedFxMaterial;
         private PlayerBuffManager _buffManager;
+        private CharacterAnimationPresentation _bodyAnimation;
+        private PlayerWorldPresentation _worldPresentation;
 
         // Events for UI HUD
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
@@ -104,6 +105,8 @@ namespace Hellfire.Combat
         private void Awake()
         {
             AutoResolveReferences();
+            _bodyAnimation = GetComponent<CharacterAnimationPresentation>();
+            _worldPresentation = GetComponent<PlayerWorldPresentation>();
         }
 
         private void AutoResolveReferences()
@@ -155,6 +158,7 @@ namespace Hellfire.Combat
 
             if (IsOwner)
             {
+                CombatEffects.WarmPool();
                 NotifyWeaponUI();
             }
         }
@@ -407,6 +411,16 @@ namespace Hellfire.Combat
             ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
         }
 
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void PlayBodyFireClientRpc(byte slot)
+        {
+            if (IsOwner) return;
+            if (_worldPresentation != null && _worldPresentation.HasRig)
+                _worldPresentation.PlayAcceptedShot(slot);
+            else
+                _bodyAnimation?.PlayAttack();
+        }
+
         public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
         {
             RuntimeWeapon rw = GetRuntimeWeaponByIndex(weaponIndex);
@@ -430,6 +444,10 @@ namespace Hellfire.Combat
                 Debug.LogWarning($"[WeaponController] Phát hiện phát bắn không hợp lệ từ Client {OwnerClientId}: origin cách vị trí server {Vector3.Distance(clientOrigin, transform.position):F2}m > {_maxAllowedShootOriginDistance}m. Bỏ qua phát bắn.");
                 return;
             }
+
+            if (IsServer && IsSpawned && ((_worldPresentation != null && _worldPresentation.HasRig) ||
+                (_bodyAnimation != null && _bodyAnimation.HasBoundRig)))
+                PlayBodyFireClientRpc(PlayerWorldPresentation.WeaponSlot(weaponToUse.WeaponId));
 
             // Tính sát thương kết hợp Nâng Cấp Toàn Cục và Bùa Cuồng Nộ nếu có
             float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;
@@ -617,27 +635,7 @@ namespace Hellfire.Combat
         }
 
         private void DrawCosmeticTracer(Vector3 start, Vector3 end)
-        {
-            StartCoroutine(TracerRoutine(start, end));
-        }
-
-        private IEnumerator TracerRoutine(Vector3 start, Vector3 end)
-        {
-            var tracerObj = new GameObject("Tracer");
-            var line = tracerObj.AddComponent<LineRenderer>();
-            line.startWidth = 0.04f;
-            line.endWidth = 0.01f;
-            line.positionCount = 2;
-            line.SetPosition(0, start);
-            line.SetPosition(1, end);
-
-            line.material = GetOrCreateFxMaterial();
-            line.startColor = new Color(1f, 0.9f, 0.4f, 0.9f);
-            line.endColor = new Color(1f, 0.4f, 0.1f, 0.1f);
-
-            yield return new WaitForSeconds(_tracerDuration);
-            Destroy(tracerObj);
-        }
+            => CombatEffects.DrawTracer(start, end, _tracerDuration);
 
         [ClientRpc]
         private void NotifyHitConfirmClientRpc(bool isHeadshot)
@@ -650,7 +648,8 @@ namespace Hellfire.Combat
 
         private void SpawnImpactEffectInternal(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
         {
-            StartCoroutine(ImpactEffectRoutine(hitPoint, hitNormal, isFlesh));
+            CombatEffects.Emit(hitPoint, hitNormal,
+                isFlesh ? new Color(1f, .46f, .26f, .9f) : new Color(1f, .78f, .36f, .9f));
         }
 
         [ClientRpc]
@@ -666,35 +665,6 @@ namespace Hellfire.Combat
         private void SpawnImpactEffectClientRpc(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
         {
             SpawnImpactEffectInternal(hitPoint, hitNormal, isFlesh);
-        }
-
-        private IEnumerator ImpactEffectRoutine(Vector3 pos, Vector3 normal, bool isFlesh)
-        {
-            var spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            spark.transform.position = pos;
-            spark.transform.localScale = Vector3.one * 0.08f;
-            var col = spark.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-
-            var rend = spark.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                rend.sharedMaterial = GetOrCreateFxMaterial();
-                rend.material.color = isFlesh ? new Color(0.9f, 0.1f, 0.1f, 1f) : new Color(1f, 0.8f, 0.2f, 1f);
-            }
-
-            yield return new WaitForSeconds(0.15f);
-            Destroy(spark);
-        }
-
-        private static Material GetOrCreateFxMaterial()
-        {
-            if (_cachedFxMaterial == null)
-            {
-                var s = Shader.Find("Sprites/Default");
-                if (s != null) _cachedFxMaterial = new Material(s);
-            }
-            return _cachedFxMaterial;
         }
 
         private void NotifyWeaponUI()

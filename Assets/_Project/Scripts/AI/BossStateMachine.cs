@@ -28,6 +28,11 @@ namespace Hellfire.AI
         [SerializeField] private float _phase2FireballDamage = 20f;
         [SerializeField] private float _fireballExplosionRadius = 3f;
 
+        [Header("Boss Visuals")]
+        [SerializeField] private Transform _castOrigin;
+        [SerializeField] private Material _emberMaterial;
+        [SerializeField] private LineRenderer _meleeAreaCue;
+
         [Header("Boss Reward & Victory (Mục 6.3 & 10.2)")]
         [SerializeField] private GameObject _bossChestPrefab;
 
@@ -40,9 +45,18 @@ namespace Hellfire.AI
         private float _phase2RangedTimer;
         private bool _isPhase2RangedMode = false;
         private readonly HashSet<Health> _playersHit = new HashSet<Health>();
+        private static readonly int Emission = Shader.PropertyToID("_EmissionColor");
         private const float MeleeWindup = .55f;
+        private const float FireballFlightSeconds = .4f;
+        private const float FireballReleaseSeconds = .085f;
+        private const float MeleeRadius = 2.5f;
+        private const int CueSegments = 48;
+        private Coroutine _meleeCue;
+        private Coroutine _sealPulse;
+        private MaterialPropertyBlock _sealProperties;
         private Coroutine _pendingMelee;
         private Material _fireballMaterial;
+        private GameObject _fireballVisual;
 
         public static BossStateMachine ActiveBoss { get; private set; }
         public static event System.Action<BossStateMachine> OnBossSpawned;
@@ -79,6 +93,10 @@ namespace Hellfire.AI
         public override void OnNetworkDespawn()
         {
             CancelMelee();
+            if (_sealPulse != null) StopCoroutine(_sealPulse);
+            SetSealGlow(Color.clear);
+            StopMeleeCue();
+            if (_fireballVisual != null) _fireballVisual.SetActive(false);
             if (_fireballMaterial != null) Destroy(_fireballMaterial);
             base.OnNetworkDespawn();
 
@@ -206,7 +224,9 @@ namespace Hellfire.AI
         [ClientRpc]
         private void NotifyPhaseTransitionClientRpc()
         {
-            StartCoroutine(FlashMaterialRoutine(Color.yellow, 2.0f));
+            AnimationPresentation?.PlayPhaseChange();
+            StopMeleeCue();
+            PulseSeal(new Color(3f, .38f, .035f), 1.65f);
 
             // Rung màn hình ~0.5s tuân theo công tắc Giảm rung màn hình (Mục 16.6 & 16.9)
             Player.PlayerMovement.TriggerLocalPlayerScreenShake(0.5f, 0.35f);
@@ -218,7 +238,7 @@ namespace Hellfire.AI
         [ClientRpc]
         private void NotifyPhase2StartedClientRpc()
         {
-            StartCoroutine(FlashMaterialRoutine(Color.red, 0.5f));
+            PulseSeal(new Color(2.3f, .24f, .032f), .5f);
         }
 
         protected override void ExecuteAttack()
@@ -238,12 +258,21 @@ namespace Hellfire.AI
         private void ExecuteMeleeSwipeAOE()
         {
             Vector3 center = transform.position + transform.forward * 2f;
-            WarnMeleeClientRpc();
+            WarnMeleeClientRpc(center);
             _pendingMelee = StartCoroutine(ResolveMelee(center));
         }
 
         [ClientRpc]
-        private void WarnMeleeClientRpc() => StartCoroutine(FlashMaterialRoutine(new Color(1f, .76f, .1f), MeleeWindup));
+        private void WarnMeleeClientRpc(Vector3 center)
+        {
+            AnimationPresentation?.PlayTelegraph(MeleeWindup);
+            PulseSeal(new Color(3.2f, .88f, .10f), MeleeWindup);
+            if (_meleeAreaCue != null)
+            {
+                StopMeleeCue();
+                _meleeCue = StartCoroutine(MeleeAreaCueRoutine(center));
+            }
+        }
 
         private IEnumerator ResolveMelee(Vector3 center)
         {
@@ -254,7 +283,7 @@ namespace Hellfire.AI
             _pendingMelee = null;
             if (!IsSpawned || _health.IsDead.Value ||
                 Networking.GameManager.Instance?.CurrentState.Value != Networking.GameState.BossFight) yield break;
-            DamagePlayersInArea(center, 2.5f, _phase1MeleeDamage, 15f);
+            DamagePlayersInArea(center, MeleeRadius, _phase1MeleeDamage, 15f);
 #if HELLFIRE_PHASE1_SMOKE
             Debug.Log($"[BOSS_QA] MELEE windup={Time.time - warned:F2} hits={_playersHit.Count} time={Time.time:F2}");
 #endif
@@ -275,7 +304,7 @@ namespace Hellfire.AI
             PlayFireballFeedbackClientRpc(targetPos);
 
             // Nổ AOE tại vị trí người chơi sau 0.4s
-            StartCoroutine(FireballExplosionRoutine(targetPos, 0.4f));
+            StartCoroutine(FireballExplosionRoutine(targetPos, FireballFlightSeconds));
         }
 
         private IEnumerator FireballExplosionRoutine(Vector3 center, float delay)
@@ -304,36 +333,120 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayFireballFeedbackClientRpc(Vector3 targetPos)
         {
+            AnimationPresentation?.PlayAttack();
             // Hiệu ứng quả cầu lửa cho Client
-            StartCoroutine(FireballVisualRoutine(transform.position + Vector3.up * 2f, targetPos));
+            PulseSeal(new Color(2.1f, .38f, .06f), FireballFlightSeconds);
+            StartCoroutine(FireballVisualRoutine(targetPos));
         }
 
-        private IEnumerator FireballVisualRoutine(Vector3 from, Vector3 to)
+        private IEnumerator FireballVisualRoutine(Vector3 target)
         {
-            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            sphere.transform.position = from;
-            sphere.transform.localScale = Vector3.one * 0.8f;
-            var collider = sphere.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-            var renderer = sphere.GetComponent<Renderer>();
-            if (_fireballMaterial == null && _renderers.Length > 0 && _renderers[0] != null && _renderers[0].sharedMaterial != null)
+            if (_fireballVisual == null)
             {
-                _fireballMaterial = new Material(_renderers[0].sharedMaterial) { color = Color.red };
+                _fireballVisual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _fireballVisual.name = "Fireball visual";
+                _fireballVisual.transform.SetParent(transform, true);
+                var collider = _fireballVisual.GetComponent<Collider>();
+                collider.enabled = false;
+                Destroy(collider);
+                var renderer = _fireballVisual.GetComponent<Renderer>();
+                if (_emberMaterial != null)
+                {
+                    renderer.sharedMaterial = _emberMaterial;
+                }
+                else if (_renderers.Length > 0 && _renderers[0] != null && _renderers[0].sharedMaterial != null)
+                {
+                    _fireballMaterial = new Material(_renderers[0].sharedMaterial) { color = Color.red };
+                    renderer.sharedMaterial = _fireballMaterial;
+                }
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
             }
-            if (_fireballMaterial != null) renderer.sharedMaterial = _fireballMaterial;
 
-            float elapsed = 0f;
-            float duration = 0.4f;
-
-            while (elapsed < duration)
+            var sphere = _fireballVisual;
+            sphere.SetActive(true);
+            bool hasSocket = _castOrigin != null;
+            float release = hasSocket ? FireballReleaseSeconds : 0f;
+            Vector3 source = hasSocket ? _castOrigin.position : transform.position + Vector3.up * 2f;
+            float started = Time.time;
+            while (Time.time - started < release)
             {
-                elapsed += Time.deltaTime;
-                sphere.transform.position = Vector3.Lerp(from, to, elapsed / duration);
+                source = _castOrigin.position;
+                float charge = (Time.time - started) / release;
+                sphere.transform.SetPositionAndRotation(source, Quaternion.identity);
+                sphere.transform.localScale = Vector3.one * Mathf.Lerp(.14f, .58f, charge);
                 yield return null;
             }
 
-            Destroy(sphere);
+            if (hasSocket) source = _castOrigin.position;
+            sphere.transform.localScale = Vector3.one * .8f;
+            while (Time.time - started < FireballFlightSeconds)
+            {
+                float progress = (Time.time - started - release) / (FireballFlightSeconds - release);
+                sphere.transform.position = Vector3.Lerp(source, target, progress);
+                yield return null;
+            }
+            sphere.SetActive(false);
+            CombatEffects.Emit(target + Vector3.up * .12f, Vector3.up,
+                new Color(1f, .52f, .16f, .92f), true);
+        }
+
+        private IEnumerator MeleeAreaCueRoutine(Vector3 center)
+        {
+            center.y += .082f;
+            _meleeAreaCue.positionCount = CueSegments;
+            for (int i = 0; i < CueSegments; i++)
+            {
+                float angle = (2f * Mathf.PI * i) / CueSegments;
+                _meleeAreaCue.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * MeleeRadius);
+            }
+
+            _meleeAreaCue.widthMultiplier = .066f;
+            _meleeAreaCue.enabled = true;
+            yield return new WaitForSeconds(MeleeWindup);
+            _meleeAreaCue.widthMultiplier = .12f;
+            for (int i = 0; i < 4; i++)
+                CombatEffects.Emit(_meleeAreaCue.GetPosition(i * CueSegments / 4), Vector3.up,
+                    new Color(1f, .6f, .2f, .86f));
+            yield return new WaitForSeconds(.105f);
+            _meleeAreaCue.enabled = false;
+            _meleeCue = null;
+        }
+
+        private void StopMeleeCue()
+        {
+            if (_meleeCue != null) StopCoroutine(_meleeCue);
+            _meleeCue = null;
+            if (_meleeAreaCue != null) _meleeAreaCue.enabled = false;
+        }
+
+        private void PulseSeal(Color color, float duration)
+        {
+            if (_emberMaterial == null) return;
+            if (_sealPulse != null) StopCoroutine(_sealPulse);
+            _sealPulse = StartCoroutine(SealPulseRoutine(color, duration));
+        }
+
+        private IEnumerator SealPulseRoutine(Color color, float duration)
+        {
+            SetSealGlow(color);
+            yield return new WaitForSeconds(duration);
+            SetSealGlow(Color.clear);
+            _sealPulse = null;
+        }
+
+        private void SetSealGlow(Color color)
+        {
+            if (_emberMaterial == null || _renderers.Length == 0 || _renderers[0] == null) return;
+            _sealProperties ??= new MaterialPropertyBlock();
+            if (color == Color.clear)
+            {
+                _renderers[0].SetPropertyBlock(null, 1);
+                return;
+            }
+
+            _sealProperties.SetColor(Emission, color);
+            _renderers[0].SetPropertyBlock(_sealProperties, 1);
         }
 
         private void SummonImpMinions(int count)
@@ -374,17 +487,26 @@ namespace Hellfire.AI
             }
         }
 
+        [ClientRpc]
+        private void PulseDeathClientRpc()
+        {
+            StopMeleeCue();
+            PulseSeal(new Color(1.1f, .13f, .022f), .32f);
+        }
+
         protected override void HandleDeath(ulong killerId)
         {
             CancelMelee();
             base.HandleDeath(killerId);
+            if (IsServer) PulseDeathClientRpc();
 
             if (!Hellfire.GameModeHelper.IsServerOrOffline) return;
 
             // Thông báo DungeonManager mở cổng phòng boss và dọn sạch quái triệu hồi (Mục 17.4)
             if (Hellfire.Dungeon.DungeonManager.Instance != null)
             {
-                Hellfire.Dungeon.DungeonManager.Instance.NotifyBossDied();
+                Hellfire.Dungeon.DungeonManager.Instance.NotifyBossDied(
+                    AnimationPresentation != null && AnimationPresentation.PresentsDeath ? gameObject : null);
             }
 
             // 1. Sinh Rương Boss (Mục 6.3: 100% rơi bùa lợi, 50% rơi thêm vũ khí)

@@ -78,15 +78,18 @@ namespace Hellfire.EditorTools
                 };
                 bool originalFrameTiming = PlayerSettings.enableFrameTimingStats;
                 BuildSummary result;
+                string generatedRigPath = null;
                 try
                 {
                     if (Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_TIMINGS") == "1")
                         PlayerSettings.enableFrameTimingStats = true;
+                    CharacterAnimationSmokeAssets.Build(out generatedRigPath);
                     result = BuildPipeline.BuildPlayer(build).summary;
                 }
                 finally
                 {
                     PlayerSettings.enableFrameTimingStats = originalFrameTiming;
+                    if (generatedRigPath != null) AssetDatabase.DeleteAsset(generatedRigPath);
                 }
                 Debug.Log($"[PHASE1] BUILD {result.result}, errors={result.totalErrors}, warnings={result.totalWarnings}");
                 EditorApplication.Exit(result.result == BuildResult.Succeeded ? 0 : 1);
