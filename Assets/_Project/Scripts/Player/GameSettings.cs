@@ -4,6 +4,7 @@
 
 using System;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Hellfire.Player
 {
@@ -19,6 +20,7 @@ namespace Hellfire.Player
         private const string KeyGraphicsProfile = "GraphicsProfile";
         private const string PerformanceProfile = "Mobile";
         private const string StandardProfile = "PC";
+        private const float MacPerformanceRenderScale = .70f;
 
         public static bool CanSwitchGraphicsProfile =>
             Array.IndexOf(QualitySettings.names, PerformanceProfile) >= 0 &&
@@ -109,6 +111,7 @@ namespace Hellfire.Player
             int quality = Array.IndexOf(QualitySettings.names, graphicsProfile);
             if (quality >= 0 && quality != QualitySettings.GetQualityLevel())
                 QualitySettings.SetQualityLevel(quality);
+            ApplyPlatformRenderScale();
         }
 
         public static void SetPerformanceProfile(bool performance)
@@ -117,8 +120,18 @@ namespace Hellfire.Player
             int quality = Array.IndexOf(QualitySettings.names, profile);
             if (quality < 0) return;
             QualitySettings.SetQualityLevel(quality);
+            ApplyPlatformRenderScale();
             PlayerPrefs.SetString(KeyGraphicsProfile, profile);
             PlayerPrefs.Save();
+        }
+
+        internal static void ApplyPlatformRenderScale()
+        {
+            // The two profiles use separate assets. Adjust the runtime instance on macOS Player.
+            if (Application.platform != RuntimePlatform.OSXPlayer || !UsesPerformanceProfile) return;
+            if (QualitySettings.renderPipeline is UniversalRenderPipelineAsset pipeline &&
+                pipeline.renderScale > MacPerformanceRenderScale)
+                pipeline.renderScale = MacPerformanceRenderScale;
         }
 
         public static void SetFOV(float value)

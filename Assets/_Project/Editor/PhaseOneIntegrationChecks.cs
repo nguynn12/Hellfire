@@ -68,12 +68,13 @@ namespace Hellfire.EditorTools
                 if (UnityEngine.Resources.Load<Font>("Infernal/Fonts/Cinzel") == null)
                     throw new InvalidOperationException("Missing Gothic display font.");
 
+                bool useSmokeHarness = Environment.GetEnvironmentVariable("HELLFIRE_QA_PLAYABLE_BUILD") != "1";
                 var build = new BuildPlayerOptions
                 {
                     scenes = scenes,
                     target = BuildTarget.StandaloneOSX,
                     locationPathName = output,
-                    extraScriptingDefines = new[] { "HELLFIRE_PHASE1_SMOKE" },
+                    extraScriptingDefines = useSmokeHarness ? new[] { "HELLFIRE_PHASE1_SMOKE" } : Array.Empty<string>(),
                     options = BuildOptions.Development
                 };
                 bool originalFrameTiming = PlayerSettings.enableFrameTimingStats;
@@ -83,7 +84,7 @@ namespace Hellfire.EditorTools
                 {
                     if (Environment.GetEnvironmentVariable("HELLFIRE_QA_FRAME_TIMINGS") == "1")
                         PlayerSettings.enableFrameTimingStats = true;
-                    CharacterAnimationSmokeAssets.Build(out generatedRigPath);
+                    if (useSmokeHarness) CharacterAnimationSmokeAssets.Build(out generatedRigPath);
                     result = BuildPipeline.BuildPlayer(build).summary;
                 }
                 finally
