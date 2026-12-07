@@ -171,6 +171,21 @@ namespace Hellfire.Player
             Teleport(newPosition);
         }
 
+        [ClientRpc]
+        public void TeleportOwnerClientRpc(Vector3 newPosition, Quaternion newRotation, ClientRpcParams rpcParams = default)
+        {
+            Teleport(newPosition);
+            transform.rotation = newRotation;
+        }
+
+        public static void TriggerLocalPlayerScreenShake(float duration, float magnitude)
+        {
+            if (LocalInstance != null)
+            {
+                LocalInstance.AddCameraRecoil(magnitude * 2f, UnityEngine.Random.Range(-magnitude, magnitude));
+            }
+        }
+
         private void ApplyModeSettings()
         {
             // Cho phép điều khiển nếu: GameModeHelper cho phép hoặc IsOwner

@@ -3392,5 +3392,22 @@ namespace Hellfire.Combat
             }
         }
 
+#pragma warning disable CS0067
+        public event Action OnWeaponFired;
+        public event Action OnKillConfirmed;
+#pragma warning restore CS0067
+
+        public float ActiveReloadDuration => EffectiveReloadTime;
+        public bool IsAimingDownSights { get => _isAiming; set => _isAiming = value; }
+        internal AudioSource PresentationAudioSource => _audioSource;
+
+        [ClientRpc]
+        public void NotifyKillConfirmedClientRpc()
+        {
+            if (IsOwner)
+            {
+                OnKillConfirmed?.Invoke();
+            }
+        }
     }
 }

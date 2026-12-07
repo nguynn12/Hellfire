@@ -80,6 +80,13 @@ namespace Hellfire.Items
         public int CurrentAmmoInMag => (NetworkObject != null && NetworkObject.IsSpawned) ? _netAmmoInMag.Value : _rawAmmoInMag;
         public int CurrentReserveAmmo => (NetworkObject != null && NetworkObject.IsSpawned) ? _netReserveAmmo.Value : _rawReserveAmmo;
 
+        private float _pickupEnableTime;
+
+        public void SetPickupCooldown(float seconds)
+        {
+            _pickupEnableTime = Time.time + Mathf.Max(0f, seconds);
+        }
+
         private void Awake()
         {
             _initialPosition = transform.position;

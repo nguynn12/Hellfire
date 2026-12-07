@@ -32,6 +32,10 @@ namespace Hellfire.UI
 
     {
 
+        public static bool BlocksGameplayInput => UIHudRoot.IsAnyModalOpen;
+        public static bool HandlesPause => Instance != null;
+        public static Canvas InteractionCanvas => Instance != null ? Instance.GetComponentInParent<Canvas>() : null;
+
         [Header("Teammate Roster")]
         [SerializeField] private PlayerHUD _playerHud;
 
