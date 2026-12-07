@@ -1,657 +1,3405 @@
-﻿// Script: WeaponController.cs
+using Hellfire.AI;
+// Script: WeaponController.cs
+
 // Mục đích: Quản lý toàn bộ vũ khí súng tầm xa (Ranged Guns), bắn Hitscan, nạp đạn vô hạn không giới hạn số lần.
+
 //           Hỗ trợ Nâng Cấp Vũ Khí Toàn Cục (Global Weapon Stats & Modifiers) — giữ nguyên và áp dụng cho TẤT CẢ vũ khí khi đổi súng.
+
 // Môi trường thực thi: Cả hai (Client dự đoán & phát hiệu ứng, Server xác thực & trừ máu).
 
+
+
 using System;
+
 using System.Collections;
+
 using System.Collections.Generic;
-using Hellfire.Networking;
+
 using Hellfire.Player;
+
+using Hellfire.Networking;
+using Hellfire.Core;
+
 using Unity.Netcode;
+
 using UnityEngine;
+
 using UnityEngine.InputSystem;
 
+
+
 namespace Hellfire.Combat
+
 {
+
     [DisallowMultipleComponent]
+
     public class WeaponController : NetworkBehaviour
+
     {
+
+        // ================= GIỚI HẠN VŨ KHÍ (SLOT LIMITS) =================
+
+        public const int MaxWeaponSlots = 2; // Chỉ có thể cầm tối đa 2 loại súng (Slot 1 & Slot 2)
+
+
+
         [Header("Weapon Configuration")]
+
+        [Tooltip("Danh mục cố định toàn bộ WeaponData để tra cứu theo WeaponId trên cả Server & Client (tuyệt đối không Clear runtime)")]
+        [SerializeField] private List<WeaponData> _weaponCatalog = new List<WeaponData>();
+
         [SerializeField] private WeaponData _currentWeapon;
+
         [SerializeField] private List<WeaponData> _availableWeapons = new List<WeaponData>();
 
+        [Tooltip("Súng lục mặc định khi bắt đầu game (luôn có sẵn ở Slot 1)")]
+
+        [SerializeField] private WeaponData _starterPistolData;
+
+        [Tooltip("Prefab vật phẩm rơi trên sàn đấu khi nhặt đổi súng")]
+
+        [SerializeField] private GameObject _itemPickupPrefab;
+
+        [Header("Debug Test Loadout")]
+
+        [Tooltip("Bật để tự động lắp sẵn 2 khẩu súng khi vào game nhằm test chuyển đổi Slot 1 <-> Slot 2 trên HUD")]
+        [SerializeField] private bool _startWithTwoWeaponsForTest = true;
+
+        [Tooltip("Khẩu súng thứ 2 dùng để test (nếu để trống sẽ tự lấy trong _weaponCatalog khác Slot 1, ưu tiên Rifle hoặc SMG)")]
+        [SerializeField] private WeaponData _secondaryTestWeapon;
+
+
+
         [Header("References")]
+
         [SerializeField] private Camera _playerCamera;
+
+        [SerializeField] private Transform _weaponHolder;
+
+        [SerializeField] private Transform _worldWeaponHolder;
+
         [SerializeField] private Transform _weaponMuzzlePoint;
+
         [SerializeField] private Health _playerHealth;
+
         [SerializeField] private AudioSource _audioSource;
 
-        [Header("Visual Effects (Cosmetic)")]
+        [Tooltip("AudioSource 3D riêng để phát tiếng súng và nạp đạn của đồng đội trên mạng LAN")]
+        [SerializeField] private AudioSource _remoteAudioSource;
+
+
+
+        [Header("Visual Effects & Recoil")]
+
         [SerializeField] private float _tracerDuration = 0.05f;
 
-        [Header("Anti-Cheat / Validation (Mục 2.1.1)")]
-        [Tooltip("Khoảng cách tối đa cho phép giữa vị trí bắn từ client và vị trí người chơi trên server (m)")]
-        [SerializeField] private float _maxAllowedShootOriginDistance = 3.0f;
+        [Tooltip("Bật/tắt lực đẩy lùi nhân vật về phía sau khi bắn súng (vẫn giữ giật viewmodel và camera)")]
+        [SerializeField] private bool _enableFirePushback = false;
 
-        // ================= GLOBAL WEAPON STATS (SERVER-AUTHORITATIVE) =================
-        // Áp dụng cho TOÀN BỘ vũ khí của người chơi. Khi đổi súng vẫn giữ nguyên toàn bộ nâng cấp!
+
+
+        private PlayerMovement _playerMovement;
+        private WeaponBase _activeWeapon;
+
+        public WeaponBase ActiveWeapon => _activeWeapon;
+        public LayerMask RaycastMask => _cachedRaycastMask != 0 ? _cachedRaycastMask : ~LayerMask.GetMask("Viewmodel", "PlayerBody");
+        public bool IsAdsActive => _currentAdsFactor > 0.5f;
+
+        private Vector3 _recoilOffset;
+
+        private Vector3 _recoilRotation;
+
+        // ADS, Input Buffering, Sway & Bobbing
+
+        private bool _isAiming = false;
+
+        private float _currentAdsFactor = 0f;
+
+        [SerializeField] private float _defaultCameraFov = 90f;
+
+        private bool _hasBufferedFireInput = false;
+
+        private Vector3 _currentSwayOffset = Vector3.zero;
+
+        private Vector3 _targetSwayOffset = Vector3.zero;
+
+        private Vector3 _bobOffset = Vector3.zero;
+
+        private float _bobTimer = 0f;
+
+
+
+        // ================= GIỚI HẠN TỐI ĐA (MAX CAPS) CHO CHỈ SỐ SÚNG =================
+
+        public const float MAX_DAMAGE_MULTIPLIER = 3.0f;       // Tối đa x3 sát thương (+200%)
+
+        public const float MAX_APS_MULTIPLIER = 2.5f;          // Tối đa x2.5 tốc độ bắn (+150%)
+
+        public const float MAX_ARMOR_PENETRATION = 50f;        // Tối đa 50 điểm xuyên giáp
+
+        public const float MAX_CRIT_CHANCE = 1.0f;             // Tối đa 100% tỉ lệ chí mạng
+
+        public const float MAX_CRIT_MULTIPLIER = 3.0f;         // Tối đa +300% sát thương chí mạng
+
+        public const float MAX_RELOAD_SPEED_MULTIPLIER = 2.5f; // Tối đa x2.5 tốc độ nạp (giảm thời gian nạp còn 40%)
+
+        public const float MAX_ACCURACY_BONUS = 0.65f;         // Giảm tối đa 65% độ tản đạn (tăng độ chính xác)
+
+        public const float MAX_BONUS_MAG_PERCENT = 1.0f;       // Tối đa +100% kích thước băng đạn (gấp đôi)
+
+        public const float MAX_RECOIL_REDUCTION = 0.70f;       // Triệt tiêu tối đa 70% độ giật
+
+
+
+        // ================= GLOBAL WEAPON STATS (FALLBACK OFFLINE + NETWORK VARIABLES) =================
+
+        private float _rawGlobalDamageMultiplier = 1.0f;
+
+        private float _rawGlobalAttackSpeedMultiplier = 1.0f;
+
+        private float _rawGlobalArmorPenetration = 0f;
+
+        private float _rawGlobalCritChanceBonus = 0f;
+
+        private float _rawGlobalCritMultiplierBonus = 0f;
+
+        private float _rawGlobalReloadSpeedMultiplier = 1.0f;
+
+        private float _rawGlobalAccuracyBonus = 0f;
+
+        private float _rawGlobalBonusMagPercent = 0f;
+
+        private float _rawGlobalRecoilReduction = 0f;
+
+        private int _rawGlobalUpgradeLevel = 0;
+
+
+
         public NetworkVariable<float> GlobalDamageMultiplierNet { get; } = new NetworkVariable<float>(
+
             1.0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
+
+
 
         public NetworkVariable<float> GlobalAttackSpeedMultiplierNet { get; } = new NetworkVariable<float>(
+
             1.0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
+
+
 
         public NetworkVariable<float> GlobalArmorPenetrationNet { get; } = new NetworkVariable<float>(
+
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
+
+
 
         public NetworkVariable<float> GlobalCritChanceBonusNet { get; } = new NetworkVariable<float>(
+
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
+
+
 
         public NetworkVariable<float> GlobalCritMultiplierBonusNet { get; } = new NetworkVariable<float>(
+
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
+
+
+
+        public NetworkVariable<float> GlobalReloadSpeedMultiplierNet { get; } = new NetworkVariable<float>(
+
+            1.0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
+        );
+
+
+
+        public NetworkVariable<float> GlobalAccuracyBonusNet { get; } = new NetworkVariable<float>(
+
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
+        );
+
+
+
+        public NetworkVariable<float> GlobalBonusMagPercentNet { get; } = new NetworkVariable<float>(
+
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
+        );
+
+
+
+        public NetworkVariable<float> GlobalRecoilReductionNet { get; } = new NetworkVariable<float>(
+
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
+        );
+
+
 
         public NetworkVariable<int> GlobalUpgradeLevelNet { get; } = new NetworkVariable<int>(
+
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server
+
         );
 
+
+
+        // Safe Accessors cho chỉ số hỏa lực toàn cục (hỗ trợ đọc an toàn cả Online lẫn Offline)
+
+        public float GlobalDamageMultiplier => IsSpawned ? GlobalDamageMultiplierNet.Value : _rawGlobalDamageMultiplier;
+
+        public float GlobalAttackSpeedMultiplier => IsSpawned ? GlobalAttackSpeedMultiplierNet.Value : _rawGlobalAttackSpeedMultiplier;
+
+        public float GlobalArmorPenetration => IsSpawned ? GlobalArmorPenetrationNet.Value : _rawGlobalArmorPenetration;
+
+        public float GlobalCritChanceBonus => IsSpawned ? GlobalCritChanceBonusNet.Value : _rawGlobalCritChanceBonus;
+
+        public float GlobalCritMultiplierBonus => IsSpawned ? GlobalCritMultiplierBonusNet.Value : _rawGlobalCritMultiplierBonus;
+
+        public float GlobalReloadSpeedMultiplier => IsSpawned ? GlobalReloadSpeedMultiplierNet.Value : _rawGlobalReloadSpeedMultiplier;
+
+        public float GlobalAccuracyBonus => IsSpawned ? GlobalAccuracyBonusNet.Value : _rawGlobalAccuracyBonus;
+
+        public float GlobalBonusMagPercent => IsSpawned ? GlobalBonusMagPercentNet.Value : _rawGlobalBonusMagPercent;
+
+        public float GlobalRecoilReduction => IsSpawned ? GlobalRecoilReductionNet.Value : _rawGlobalRecoilReduction;
+
+        public int GlobalUpgradeLevel => IsSpawned ? GlobalUpgradeLevelNet.Value : _rawGlobalUpgradeLevel;
+
+
+
+        public int CurrentMagSize => GetEffectiveMagSize(_currentWeapon);
+
+
+
+        public int GetEffectiveMagSize(WeaponData weapon = null)
+
+        {
+
+            var w = weapon != null ? weapon : _currentWeapon;
+
+            if (w == null) return 0;
+
+            int bonus = Mathf.RoundToInt(w.MagSize * GlobalBonusMagPercent);
+
+            return Mathf.Min(Mathf.RoundToInt(w.MagSize * (1.0f + MAX_BONUS_MAG_PERCENT)), w.MagSize + bonus);
+
+        }
+
+
+
+        public float EffectiveReloadTime => (_currentWeapon != null && _currentWeapon.ReloadTime > 0.01f)
+
+            ? (_currentWeapon.ReloadTime / Mathf.Clamp(GlobalReloadSpeedMultiplier, 0.5f, MAX_RELOAD_SPEED_MULTIPLIER))
+
+            : 0f;
+
+
+
+        public float CurrentDamage
+
+        {
+
+            get
+
+            {
+
+                if (_currentWeapon == null) return 0f;
+
+                int starLevel = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.UpgradeLevel : 0;
+
+                float levelMult = 1.0f + (starLevel * 0.20f);
+
+                float buffMult = _buffManager != null ? _buffManager.DamageMultiplier : 1.0f;
+
+                return _currentWeapon.BaseDamage * levelMult * GlobalDamageMultiplier * buffMult;
+
+            }
+
+        }
+
+
+
+        public float CurrentAPS
+
+        {
+
+            get
+
+            {
+
+                if (_currentWeapon == null) return 0f;
+
+                int starLevel = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.UpgradeLevel : 0;
+
+                return _currentWeapon.AttackRateAPS * (1.0f + starLevel * 0.05f) * GlobalAttackSpeedMultiplier;
+
+            }
+
+        }
+
+
+
+        public float CurrentArmorPen => _currentWeapon != null ? (_currentWeapon.ArmorPenetration + GlobalArmorPenetration) : 0f;
+
+        public float CurrentCritChance => _currentWeapon != null ? Mathf.Clamp01(_currentWeapon.CritChance + GlobalCritChanceBonus) : 0f;
+
+        public float CurrentCritDamageMultiplier => _currentWeapon != null ? (_currentWeapon.CritDamageMultiplier + GlobalCritMultiplierBonus) : 1.5f;
+
+
+
         // Danh sách Modifier toàn cục (gắn ngọc/phụ kiện có hiệu lực trên mọi khẩu súng)
+
         private readonly List<IWeaponModifier> _globalModifiers = new List<IWeaponModifier>();
 
+
+
         // Runtime states
+
         private readonly List<RuntimeWeapon> _runtimeWeapons = new List<RuntimeWeapon>();
-        private readonly Dictionary<WeaponData, int> _magazineByWeapon = new Dictionary<WeaponData, int>();
+
         private int _currentAmmo;
+
         private float _nextFireTime;
+
         private bool _isReloading;
+
         private float _reloadTimer;
-        private float _activeReloadDuration;
+
         private int _currentWeaponIndex = 0;
 
+
+
         private static Material _cachedFxMaterial;
+
         private PlayerBuffManager _buffManager;
 
+
+
         // Events for UI HUD
+
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
+
+        public event Action<int, int, int> OnAmmoDetailsChanged;   // currentAmmo, magSize, reserveAmmo
+
         public event Action<string> OnWeaponChanged;               // weaponName
+
+        public event Action<string> OnWeaponSwitched;              // weaponName (alias for uGUI GameplayHUD)
+
+        // Chỉ phát khi chọn/thay vũ khí, không phát theo từng viên đạn.
+        public event Action OnWeaponSelectionChanged;
+
         public event Action<bool> OnReloadStateChanged;           // isReloading
+
         public event Action<bool> OnHitTargetConfirmed;           // isHeadshot
+
         public event Action<int> OnWeaponUpgraded;                 // newLevel
-        public event Action OnKillConfirmed;                      // Kill confirmation (Mục 16.7)
-        public event Action OnWeaponFired;                        // Đợt 1: Kích hoạt hiệu ứng giật súng (Recoil)
+
+
 
         public WeaponData CurrentWeaponData => CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.BaseData : _currentWeapon;
+
         public RuntimeWeapon CurrentRuntimeWeapon => (_runtimeWeapons != null && _currentWeaponIndex >= 0 && _currentWeaponIndex < _runtimeWeapons.Count) ? _runtimeWeapons[_currentWeaponIndex] : null;
+
         public IReadOnlyList<RuntimeWeapon> RuntimeWeapons => _runtimeWeapons;
+
         public IReadOnlyList<WeaponData> AvailableWeapons => _availableWeapons;
+
+        public IReadOnlyList<WeaponData> WeaponCatalog => _weaponCatalog;
+
         public IReadOnlyList<IWeaponModifier> GlobalModifiers => _globalModifiers;
 
+
+
+        public int CurrentWeaponIndex => _currentWeaponIndex;
+
         public int CurrentAmmo => _currentAmmo;
+
+        public int CurrentReserveAmmo => CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.ReserveAmmo : (_currentWeapon != null ? _currentWeapon.MaxReserveAmmo : 0);
+
         public bool IsReloading => _isReloading;
-        // Gameplay owns the sole reload clock. Cosmetic presenters only sample this progress.
-        public float ActiveReloadDuration => _activeReloadDuration;
-        public float ReloadProgress => _isReloading && _activeReloadDuration > 0f
-            ? Mathf.Clamp01(1f - _reloadTimer / _activeReloadDuration) : 0f;
-        public int GlobalUpgradeLevel => GlobalUpgradeLevelNet.Value;
-        public bool IsAimingDownSights { get; set; }
-        internal AudioSource PresentationAudioSource => _audioSource;
+
+        public float ReloadProgress => (_isReloading && _currentWeapon != null && EffectiveReloadTime > 0.01f) ? Mathf.Clamp01(1.0f - (_reloadTimer / EffectiveReloadTime)) : 0f;
+
+        public float CurrentAdsFactor => _currentAdsFactor;
+
+        public bool IsAiming => _isAiming;
+
+
 
         private void Awake()
+
         {
+
             AutoResolveReferences();
+
         }
+
+
 
         private void AutoResolveReferences()
+
         {
+
             if (_playerCamera == null) _playerCamera = GetComponentInChildren<Camera>(true);
-            if (_playerHealth == null) _playerHealth = GetComponent<Health>();
-            if (_audioSource == null)
+
+            if (_playerCamera != null && _playerCamera.fieldOfView > 0)
+
             {
-                _audioSource = GetComponent<AudioSource>();
-                if (_audioSource == null) _audioSource = gameObject.AddComponent<AudioSource>();
-                _audioSource.spatialBlend = 0f;
+
+                _defaultCameraFov = _playerCamera.fieldOfView;
+
             }
+
+            if (_playerHealth == null) _playerHealth = GetComponent<Health>();
+
+            if (_audioSource == null)
+
+            {
+
+                _audioSource = GetComponent<AudioSource>();
+
+                if (_audioSource == null) _audioSource = gameObject.AddComponent<AudioSource>();
+
+                _audioSource.spatialBlend = 0f;
+
+            }
+
+            EnsureRemoteAudioSource();
+
+
+
+            if (_weaponHolder == null)
+
+            {
+
+                _weaponHolder = transform.Find("CameraPivot/PlayerCamera/WeaponViewmodel");
+
+            }
+
+
 
             if (_weaponMuzzlePoint == null)
+
             {
+
                 var viewmodel = transform.Find("CameraPivot/PlayerCamera/WeaponViewmodel/GunMesh");
+
                 if (viewmodel != null) _weaponMuzzlePoint = viewmodel;
+
+                else if (_weaponHolder != null) _weaponMuzzlePoint = _weaponHolder;
+
             }
 
+
+
             if (_buffManager == null) _buffManager = GetComponent<PlayerBuffManager>();
+
+            if (_playerMovement == null) _playerMovement = GetComponent<PlayerMovement>();
+
+
+
         }
 
-        public override void OnNetworkSpawn()
-        {
-            AutoResolveReferences();
 
-            // Khởi tạo danh sách RuntimeWeapon từ danh sách ScriptableObject tĩnh
-            _runtimeWeapons.Clear();
-            _magazineByWeapon.Clear();
-            for (int i = 0; i < _availableWeapons.Count; i++)
+
+        private void Start()
+
+        {
+
+            if (GameModeHelper.IsOffline && !IsSpawned)
+
             {
-                if (_availableWeapons[i] != null)
+
+                InitializeWeapons();
+
+                if (OfflineManager.Instance != null && OfflineManager.Instance.InitialWeaponIndex >= 0 && OfflineManager.Instance.InitialWeaponIndex < _availableWeapons.Count)
+
                 {
-                    _runtimeWeapons.Add(new RuntimeWeapon(_availableWeapons[i]));
+
+                    _currentWeaponIndex = OfflineManager.Instance.InitialWeaponIndex;
+
+                    _currentWeapon = _availableWeapons[_currentWeaponIndex];
+
+                    _currentAmmo = _currentWeapon.MagSize;
+
+                }
+
+                UpdateWeaponVisuals(_currentWeaponIndex);
+
+                NotifyWeaponUI();
+
+                OnWeaponSelectionChanged?.Invoke();
+
+            }
+
+        }
+
+
+
+        private void InitializeWeapons()
+        {
+            // Bảo vệ _weaponCatalog cố định: tuyệt đối không Clear; nếu prefab/scene cũ chưa gán thì nạp dự phòng trước khi Clear slot runtime
+            EnsureWeaponCatalogPopulated();
+
+            if (_runtimeWeapons.Count == 0)
+            {
+                // Tìm súng lục Pistol khởi đầu: ưu tiên _starterPistolData, sau đó tìm trong _weaponCatalog, _currentWeapon hoặc _availableWeapons
+                WeaponData starter = _starterPistolData;
+
+                if (starter == null && _weaponCatalog != null && _weaponCatalog.Count > 0)
+                {
+                    starter = _weaponCatalog.Find(w => w != null && w.WeaponId.IndexOf("pistol", StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                if (starter == null && _currentWeapon != null && _currentWeapon.WeaponId.IndexOf("pistol", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    starter = _currentWeapon;
+                }
+
+                if (starter == null && _availableWeapons != null && _availableWeapons.Count > 0)
+                {
+                    starter = _availableWeapons.Find(w => w != null && w.WeaponId.IndexOf("pistol", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (starter == null) starter = _availableWeapons[0];
+                }
+
+                if (starter == null && _weaponCatalog != null && _weaponCatalog.Count > 0)
+                {
+                    starter = _weaponCatalog.Find(w => w != null);
+                }
+
+                // Luôn bắt đầu ván đấu với duy nhất 1 khẩu súng lục (Pistol) ở Slot 1, slot 2 để trống chờ nhặt
+                _availableWeapons.Clear();
+                _runtimeWeapons.Clear();
+
+                if (starter != null)
+                {
+                    _availableWeapons.Add(starter);
+                    _runtimeWeapons.Add(new RuntimeWeapon(starter));
+                    _currentWeapon = starter;
+                    _currentWeaponIndex = 0;
+                    _currentAmmo = starter.MagSize;
+
+                    // [TEST LOADOUT] Lắp tạm khẩu thứ 2 vào Slot 2 (đầy đạn) để test chuyển đổi viền vàng WeaponSlot_1 <-> WeaponSlot_2
+                    if (_startWithTwoWeaponsForTest)
+                    {
+                        WeaponData secondary = ResolveSecondaryTestWeapon(starter);
+                        if (secondary != null)
+                        {
+                            _availableWeapons.Add(secondary);
+                            var secondaryRw = new RuntimeWeapon(secondary)
+                            {
+                                CurrentAmmo = secondary.MagSize,
+                                ReserveAmmo = secondary.MaxReserveAmmo
+                            };
+                            _runtimeWeapons.Add(secondaryRw);
+                        }
+                    }
                 }
             }
 
             if (_availableWeapons.Count > 0 && _currentWeapon == null)
             {
                 _currentWeapon = _availableWeapons[0];
+                _currentWeaponIndex = 0;
             }
 
-            if (_currentWeapon != null)
+            if (_currentWeapon != null && _currentAmmo <= 0)
+            {
+                _currentAmmo = _currentWeapon.MagSize;
+            }
+        }
+
+        // [TEST LOADOUT] Lấy khẩu súng thứ 2 khác khẩu Slot 1 (ưu tiên _secondaryTestWeapon, nếu trống tự chọn Rifle/SMG từ _weaponCatalog)
+        private WeaponData ResolveSecondaryTestWeapon(WeaponData primaryWeapon)
+        {
+            if (_secondaryTestWeapon != null && !IsSameWeapon(_secondaryTestWeapon, primaryWeapon))
+            {
+                return _secondaryTestWeapon;
+            }
+
+            if (_weaponCatalog == null || _weaponCatalog.Count == 0) return null;
+
+            WeaponData smgCandidate = null;
+            WeaponData fallbackCandidate = null;
+
+            for (int i = 0; i < _weaponCatalog.Count; i++)
+            {
+                WeaponData candidate = _weaponCatalog[i];
+                if (candidate == null || IsSameWeapon(candidate, primaryWeapon)) continue;
+
+                bool isRifle = candidate.WeaponId.IndexOf("rifle", StringComparison.OrdinalIgnoreCase) >= 0
+                               || candidate.name.IndexOf("rifle", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isRifle) return candidate;
+
+                if (smgCandidate == null)
+                {
+                    bool isSmg = candidate.WeaponId.IndexOf("smg", StringComparison.OrdinalIgnoreCase) >= 0
+                                 || candidate.name.IndexOf("smg", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (isSmg) smgCandidate = candidate;
+                }
+
+                if (fallbackCandidate == null)
+                {
+                    fallbackCandidate = candidate;
+                }
+            }
+
+            return smgCandidate != null ? smgCandidate : fallbackCandidate;
+        }
+
+        private static bool IsSameWeapon(WeaponData a, WeaponData b)
+        {
+            if (a == null || b == null) return false;
+            if (a == b) return true;
+            return !string.IsNullOrEmpty(a.WeaponId) && string.Equals(a.WeaponId, b.WeaponId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void EnsureWeaponCatalogPopulated()
+        {
+            if (_weaponCatalog == null)
+            {
+                _weaponCatalog = new List<WeaponData>();
+            }
+
+            if (_starterPistolData != null && !_weaponCatalog.Contains(_starterPistolData))
+            {
+                _weaponCatalog.Add(_starterPistolData);
+            }
+
+            if (_secondaryTestWeapon != null && !_weaponCatalog.Contains(_secondaryTestWeapon))
+            {
+                _weaponCatalog.Add(_secondaryTestWeapon);
+            }
+
+            if (_currentWeapon != null && !_weaponCatalog.Contains(_currentWeapon))
+            {
+                _weaponCatalog.Add(_currentWeapon);
+            }
+
+            if (_availableWeapons != null)
+            {
+                for (int i = 0; i < _availableWeapons.Count; i++)
+                {
+                    WeaponData w = _availableWeapons[i];
+                    if (w != null && !_weaponCatalog.Contains(w))
+                    {
+                        _weaponCatalog.Add(w);
+                    }
+                }
+            }
+        }
+
+
+
+        public override void OnNetworkSpawn()
+
+        {
+
+            AutoResolveReferences();
+
+            InitializeWeapons();
+
+
+
+            _rawGlobalDamageMultiplier = GlobalDamageMultiplierNet.Value;
+
+            _rawGlobalAttackSpeedMultiplier = GlobalAttackSpeedMultiplierNet.Value;
+
+            _rawGlobalArmorPenetration = GlobalArmorPenetrationNet.Value;
+
+            _rawGlobalCritChanceBonus = GlobalCritChanceBonusNet.Value;
+
+            _rawGlobalCritMultiplierBonus = GlobalCritMultiplierBonusNet.Value;
+
+            _rawGlobalReloadSpeedMultiplier = GlobalReloadSpeedMultiplierNet.Value;
+
+            _rawGlobalAccuracyBonus = GlobalAccuracyBonusNet.Value;
+
+            _rawGlobalBonusMagPercent = GlobalBonusMagPercentNet.Value;
+
+            _rawGlobalRecoilReduction = GlobalRecoilReductionNet.Value;
+
+            _rawGlobalUpgradeLevel = GlobalUpgradeLevelNet.Value;
+
+
+
+            GlobalUpgradeLevelNet.OnValueChanged += HandleGlobalUpgradeLevelChanged;
+
+
+
+            if (IsOwner)
+            {
+                UpdateWeaponVisuals(_currentWeaponIndex);
+                NotifyWeaponUI();
+                OnWeaponSelectionChanged?.Invoke();
+            }
+            else if (_currentWeapon != null)
+            {
+                // Observer Clients hiển thị model vũ khí khởi đầu trên tay nhân vật đồng đội
+                UpdateWorldModelVisuals(_currentWeapon);
+            }
+
+        }
+
+
+
+        public override void OnNetworkDespawn()
+
+        {
+
+            GlobalUpgradeLevelNet.OnValueChanged -= HandleGlobalUpgradeLevelChanged;
+
+        }
+
+
+
+        private void HandleGlobalUpgradeLevelChanged(int prevVal, int newVal)
+
+        {
+
+            _rawGlobalUpgradeLevel = newVal;
+
+            if (IsOwner)
+
+            {
+
+                NotifyWeaponUI();
+
+                OnWeaponUpgraded?.Invoke(newVal);
+
+            }
+
+        }
+
+
+
+        private void Update()
+
+        {
+
+            if (!GameModeHelper.CanLocalControl(this)) return;
+
+
+
+            // Nếu người chơi đang gục hoặc chết -> Không cho phép bắn / nạp đạn (kiểm tra an toàn cả Online lẫn Offline)
+
+            if (_playerHealth != null)
+
+            {
+
+                bool isDownedOrDead = _playerHealth.IsSpawned
+
+                    ? (_playerHealth.IsDowned.Value || _playerHealth.IsDead.Value)
+
+                    : (_playerHealth.IsDownedValue || _playerHealth.IsDeadValue);
+
+
+
+                if (isDownedOrDead)
+
+                {
+
+                    if (_isReloading) CancelReload();
+
+                    return;
+
+                }
+
+            }
+
+
+
+            HandleAdsInput();
+
+            HandleViewmodelSwayAndBobbing();
+
+            HandleWeaponSwitching();
+
+            HandleReloading();
+
+            HandleAttackInput();
+
+            HandleRecoilRecovery();
+
+        }
+
+
+
+        /// <summary>
+        /// Kiểm tra các trạng thái UI chặn input chiến đấu hoặc chuột đang mở khóa.
+        /// </summary>
+        private bool IsAttackInputBlocked()
+        {
+            // Chặn khi con trỏ chuột chưa khóa (Pause menu, màn hình kết quả, fallback modal, ESC)
+            if (Cursor.lockState != CursorLockMode.Locked) return true;
+
+            // Chặn khi bất kỳ modal UI nào (TabStatusHUD, ShrineChoiceModal, WeaponChoiceModal, Pause) đang mở
+            if (Hellfire.UI.UIHudRoot.IsAnyModalOpen) return true;
+
+            return false;
+        }
+
+
+
+        private void HandleAdsInput()
+
+        {
+
+            bool inputBlocked = IsAttackInputBlocked();
+
+            _isAiming = !inputBlocked && Mouse.current != null && Mouse.current.rightButton.isPressed
+
+                        && !_isReloading && _currentWeapon != null && _currentWeapon.HasAds;
+
+
+
+            _currentAdsFactor = Mathf.MoveTowards(_currentAdsFactor, _isAiming ? 1.0f : 0.0f, Time.deltaTime * 10f);
+
+
+
+            if (_playerCamera != null && _currentWeapon != null)
+
+            {
+
+                _playerCamera.fieldOfView = Mathf.Lerp(_defaultCameraFov, _currentWeapon.AdsFov, _currentAdsFactor);
+
+            }
+
+        }
+
+
+
+        private void HandleViewmodelSwayAndBobbing()
+
+        {
+
+            // 1. Mouse Sway: Độ trễ và nghiêng theo quán tính lia chuột
+
+            Vector2 mouseDelta = Vector2.zero;
+
+            if (Mouse.current != null && Cursor.lockState == CursorLockMode.Locked)
+
+            {
+
+                mouseDelta = Mouse.current.delta.ReadValue() * 0.0015f;
+
+            }
+
+            float swayX = Mathf.Clamp(-mouseDelta.x, -0.04f, 0.04f);
+
+            float swayY = Mathf.Clamp(-mouseDelta.y, -0.04f, 0.04f);
+
+            _targetSwayOffset = new Vector3(swayX, swayY, 0f);
+
+            _currentSwayOffset = Vector3.Lerp(_currentSwayOffset, _targetSwayOffset, Time.deltaTime * 12f);
+
+            _targetSwayOffset = Vector3.Lerp(_targetSwayOffset, Vector3.zero, Time.deltaTime * 8f);
+
+
+
+            // 2. Movement Bobbing: Nhấp nhô tự nhiên theo bước chân
+
+            if (_playerMovement != null && _playerMovement.IsMoving)
+
+            {
+
+                float speedMult = _playerMovement.IsSprinting ? 14f : 9f;
+
+                _bobTimer += Time.deltaTime * speedMult;
+
+                float bobX = Mathf.Cos(_bobTimer * 0.5f) * 0.012f;
+
+                float bobY = Mathf.Sin(_bobTimer) * 0.012f;
+
+                _bobOffset = new Vector3(bobX, bobY, 0f);
+
+            }
+
+            else
+
+            {
+
+                _bobOffset = Vector3.Lerp(_bobOffset, Vector3.zero, Time.deltaTime * 8f);
+
+            }
+
+        }
+
+
+
+        private void HandleRecoilRecovery()
+        {
+            float recoverySpeed = _currentWeapon != null ? _currentWeapon.RecoilRecoverySpeed : 12f;
+            float lerpFactor = 1f - Mathf.Exp(-recoverySpeed * Time.deltaTime);
+
+            _recoilOffset = Vector3.Lerp(_recoilOffset, Vector3.zero, lerpFactor);
+            _recoilRotation = Vector3.Lerp(_recoilRotation, Vector3.zero, lerpFactor);
+
+            if (_currentViewmodelInstance != null && _currentWeapon != null)
+            {
+                Vector3 basePos = Vector3.Lerp(_currentWeapon.ViewmodelOffset, _currentWeapon.AdsOffset, _currentAdsFactor);
+                Vector3 baseRot = _currentWeapon.ViewmodelRotation;
+                Vector3 motionOffset = (_currentSwayOffset + _bobOffset) * (1.0f - _currentAdsFactor * 0.75f);
+
+                _currentViewmodelInstance.transform.localPosition = basePos + _recoilOffset + motionOffset;
+                _currentViewmodelInstance.transform.localRotation = Quaternion.Euler(baseRot + _recoilRotation);
+            }
+        }
+
+
+
+        private void HandleWeaponSwitching()
+
+        {
+
+            if (IsAttackInputBlocked()) return;
+
+            if (_availableWeapons == null || _availableWeapons.Count <= 1 || _isReloading) return;
+
+
+
+            // 1. Chuyển đổi bằng phím số 1 và 2
+
+            if (Keyboard.current != null)
+
+            {
+
+                if (Keyboard.current.digit1Key.wasPressedThisFrame && _availableWeapons.Count > 0)
+
+                {
+
+                    SwitchWeapon(0);
+
+                    return;
+
+                }
+
+                if (Keyboard.current.digit2Key.wasPressedThisFrame && _availableWeapons.Count > 1)
+
+                {
+
+                    SwitchWeapon(1);
+
+                    return;
+
+                }
+
+            }
+
+
+
+            // 2. Chuyển đổi bằng con lăn chuột (Mouse Scroll Wheel)
+
+            if (Mouse.current != null && _availableWeapons.Count > 1)
+
+            {
+
+                float scroll = Mouse.current.scroll.ReadValue().y;
+
+                if (Mathf.Abs(scroll) > 0.05f)
+
+                {
+
+                    int nextIndex = (_currentWeaponIndex == 0) ? 1 : 0;
+
+                    SwitchWeapon(nextIndex);
+
+                }
+
+            }
+
+        }
+
+
+
+        public void SwitchWeapon(int index)
+        {
+            ApplyLocalSlotSwitch(index, sendServerRpc: true, forceVisualRefresh: false);
+        }
+
+        private void ApplyLocalSlotSwitch(int index, bool sendServerRpc, bool forceVisualRefresh)
+        {
+            if (index < 0 || index >= _availableWeapons.Count || _availableWeapons[index] == null) return;
+            if (!forceVisualRefresh && index == _currentWeaponIndex && _currentWeapon == _availableWeapons[index]) return;
+
+            // Lưu số đạn của vũ khí hiện tại vào RuntimeWeapon
+            if (CurrentRuntimeWeapon != null)
+            {
+                CurrentRuntimeWeapon.CurrentAmmo = _currentAmmo;
+                if (_activeWeapon != null)
+                {
+                    CurrentRuntimeWeapon.ReserveAmmo = _activeWeapon.ReserveAmmo;
+                }
+            }
+
+            _currentWeaponIndex = index;
+            _currentWeapon = _availableWeapons[index];
+            if (_isReloading) CancelReload();
+            _isReloading = false;
+            _hasBufferedFireInput = false;
+            _recoilOffset = Vector3.zero;
+            _recoilRotation = Vector3.zero;
+            _nextFireTime = Time.time + 0.15f;
+
+            // Khôi phục số đạn đã lưu của vũ khí mới
+            if (CurrentRuntimeWeapon != null)
+            {
+                _currentAmmo = CurrentRuntimeWeapon.CurrentAmmo;
+            }
+            else
             {
                 _currentAmmo = _currentWeapon.MagSize;
             }
 
-            GlobalUpgradeLevelNet.OnValueChanged += HandleGlobalUpgradeLevelChanged;
-
-            if (IsOwner)
+            bool isLocalOwnerOrOffline = GameModeHelper.IsOffline || !IsSpawned || IsOwner;
+            if (isLocalOwnerOrOffline)
             {
+                UpdateWeaponVisuals(index);
                 NotifyWeaponUI();
+                OnWeaponSelectionChanged?.Invoke();
             }
-        }
-
-        public override void OnNetworkDespawn()
-        {
-            if (_isReloading) CancelReload();
-            GlobalUpgradeLevelNet.OnValueChanged -= HandleGlobalUpgradeLevelChanged;
-        }
-
-        private void OnDisable()
-        {
-            if (_isReloading) CancelReload();
-        }
-
-        private void HandleGlobalUpgradeLevelChanged(int prevVal, int newVal)
-        {
-            if (IsOwner)
+            else
             {
-                NotifyWeaponUI();
-                OnWeaponUpgraded?.Invoke(newVal);
+                UpdateWorldModelVisuals(_currentWeapon);
             }
-        }
 
-        private void Update()
-        {
-            if (!GameModeHelper.CanLocalControl(this)) return;
-
-            // Nếu người chơi đang gục hoặc chết -> Không cho phép bắn / nạp đạn
-            if (_playerHealth != null && (_playerHealth.IsDowned.Value || _playerHealth.IsDead.Value))
+            // Chỉ Owner Client mới gửi SwitchWeaponServerRpc lên Server
+            if (sendServerRpc && !GameModeHelper.IsOffline && IsSpawned && IsOwner)
             {
-                if (_isReloading) CancelReload();
-                return;
+                SwitchWeaponServerRpc(index);
             }
 
-            // Trong Generating, Lobby, GameOver, Victory: Không cho phép bắn / nạp đạn (Mục 15.1)
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove())
-            {
-                if (_isReloading) CancelReload();
-                return;
-            }
-
-            HandleWeaponSwitching();
-            HandleReloading();
-            HandleAttackInput();
+            Debug.Log($"[WeaponController] Đã đổi sang vũ khí: {_currentWeapon.WeaponName} (Kế thừa Nâng cấp Level {GlobalUpgradeLevel})");
         }
 
-        private void HandleWeaponSwitching()
+
+
+        private GameObject _currentViewmodelInstance;
+
+        private GameObject _currentWorldModelInstance;
+
+
+
+        private void TriggerAmmoChanged()
+
         {
-            if (_availableWeapons == null || _availableWeapons.Count <= 1 || _isReloading) return;
-            if (Keyboard.current == null) return;
 
-            if (Keyboard.current.digit1Key.wasPressedThisFrame && _availableWeapons.Count > 0) SwitchWeapon(0);
-            else if (Keyboard.current.digit2Key.wasPressedThisFrame && _availableWeapons.Count > 1) SwitchWeapon(1);
-            else if (Keyboard.current.digit3Key.wasPressedThisFrame && _availableWeapons.Count > 2) SwitchWeapon(2);
-            else if (Keyboard.current.digit4Key.wasPressedThisFrame && _availableWeapons.Count > 3) SwitchWeapon(3);
+            int mag = CurrentMagSize;
+
+            int reserve = CurrentReserveAmmo;
+
+            OnAmmoChanged?.Invoke(_currentAmmo, mag);
+
+            OnAmmoDetailsChanged?.Invoke(_currentAmmo, mag, reserve);
+
         }
 
-        public void SwitchWeapon(int index)
+
+
+        public void UpdateWeaponVisuals(int index)
+
+        {
+
+            if (_weaponHolder == null)
+
+            {
+
+                _weaponHolder = transform.Find("CameraPivot/PlayerCamera/WeaponViewmodel");
+
+            }
+
+            if (_weaponHolder == null) return;
+
+
+
+            // Đảm bảo WeaponViewmodel luôn chuẩn hóa vị trí, góc xoay (0,0,0) và scale (1,1,1) chuẩn hệ FPS
+
+            _weaponHolder.localPosition = Vector3.zero;
+
+            _weaponHolder.localRotation = Quaternion.identity;
+
+            _weaponHolder.localScale = Vector3.one;
+
+
+
+            // 1. Tắt placeholder box GunMesh nếu có
+
+            var oldPlaceholder = _weaponHolder.Find("GunMesh");
+
+            if (oldPlaceholder != null)
+
+            {
+
+                oldPlaceholder.gameObject.SetActive(false);
+
+            }
+
+
+
+            // 2. Dọn dẹp model súng cũ
+
+            if (_currentViewmodelInstance != null)
+
+            {
+
+                Destroy(_currentViewmodelInstance);
+
+                _currentViewmodelInstance = null;
+
+            }
+
+
+
+            for (int i = _weaponHolder.childCount - 1; i >= 0; i--)
+
+            {
+
+                Transform child = _weaponHolder.GetChild(i);
+
+                if (child.name != "GunMesh" && (child.name.StartsWith("[Model]") || child.name.StartsWith("ViewModel_") || child.name.StartsWith("[VM]")))
+
+                {
+
+                    Destroy(child.gameObject);
+
+                }
+
+            }
+
+
+
+            if (index < 0 || index >= _availableWeapons.Count) return;
+
+            WeaponData data = _availableWeapons[index];
+
+            if (data == null) return;
+
+
+
+            // 3. Khởi tạo mô hình súng mới (từ Prefab hoặc tự sinh Procedural)
+
+            if (data.ViewmodelPrefab != null)
+
+            {
+
+                _currentViewmodelInstance = Instantiate(data.ViewmodelPrefab, _weaponHolder);
+
+                _currentViewmodelInstance.name = $"[Model]_{data.WeaponId}";
+
+                _currentViewmodelInstance.transform.localPosition = data.ViewmodelOffset;
+
+                _currentViewmodelInstance.transform.localRotation = Quaternion.Euler(data.ViewmodelRotation);
+
+            }
+
+            else
+
+            {
+
+                _currentViewmodelInstance = ProceduralWeaponModelBuilder.BuildProceduralGun(data, false);
+
+                _currentViewmodelInstance.transform.SetParent(_weaponHolder, false);
+
+                _currentViewmodelInstance.transform.localPosition = data.ViewmodelOffset;
+
+                _currentViewmodelInstance.transform.localRotation = Quaternion.Euler(data.ViewmodelRotation);
+
+            }
+
+
+
+            // Vô hiệu hóa va chạm Collider với CharacterController người chơi
+
+            var colliders = _currentViewmodelInstance.GetComponentsInChildren<Collider>();
+
+            for (int i = 0; i < colliders.Length; i++)
+
+            {
+
+                colliders[i].enabled = false;
+
+            }
+
+
+
+            // Gán layer Viewmodel (Layer 7) cho toàn bộ bộ phận súng
+
+            int vmLayer = LayerMask.NameToLayer("Viewmodel");
+
+            if (vmLayer >= 0)
+
+            {
+
+                SetLayerRecursively(_currentViewmodelInstance, vmLayer);
+
+            }
+
+
+
+            // 4. Tìm Socket đầu nòng súng (Muzzle / MuzzlePoint)
+
+            _weaponMuzzlePoint = FindMuzzlePoint(_currentViewmodelInstance.transform);
+
+            if (_weaponMuzzlePoint == null)
+
+            {
+
+                _weaponMuzzlePoint = _currentViewmodelInstance.transform;
+
+            }
+
+            Transform ejectionSocket = FindEjectionSocket(_currentViewmodelInstance.transform);
+
+            // 5. Gắn và khởi tạo Component WeaponBase tương ứng (OOP Architecture)
+            if (_activeWeapon != null)
+            {
+                _activeWeapon.OnAmmoChanged -= HandleActiveWeaponAmmoChanged;
+                _activeWeapon.OnReloadStarted -= HandleActiveWeaponReloadStarted;
+                _activeWeapon.OnReloadCompleted -= HandleActiveWeaponReloadCompleted;
+                _activeWeapon = null;
+            }
+
+            _activeWeapon = _currentViewmodelInstance.GetComponent<WeaponBase>();
+            if (_activeWeapon == null)
+            {
+                if (data.WeaponId.IndexOf("shotgun", StringComparison.OrdinalIgnoreCase) >= 0 || data.PelletCount > 1)
+                {
+                    _activeWeapon = _currentViewmodelInstance.AddComponent<ShotgunWeapon>();
+                }
+                else if (data.IsAutomatic || data.WeaponId.IndexOf("rifle", StringComparison.OrdinalIgnoreCase) >= 0 || data.WeaponId.IndexOf("smg", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _activeWeapon = _currentViewmodelInstance.AddComponent<AutomaticWeapon>();
+                }
+                else
+                {
+                    _activeWeapon = _currentViewmodelInstance.AddComponent<PistolWeapon>();
+                }
+            }
+
+            if (_activeWeapon != null)
+            {
+                _activeWeapon.Initialize(data, this, _weaponMuzzlePoint, ejectionSocket);
+                RuntimeWeapon currentRw = GetRuntimeWeaponByIndex(index);
+                if (currentRw != null)
+                {
+                    _activeWeapon.SetAmmo(currentRw.CurrentAmmo, currentRw.ReserveAmmo);
+                }
+                _activeWeapon.OnAmmoChanged += HandleActiveWeaponAmmoChanged;
+                _activeWeapon.OnReloadStarted += HandleActiveWeaponReloadStarted;
+                _activeWeapon.OnReloadCompleted += HandleActiveWeaponReloadCompleted;
+            }
+
+            // 6. Cập nhật WorldModel cho đồng đội góc nhìn thứ 3
+
+            UpdateWorldModelVisuals(data);
+
+        }
+
+
+
+        private void UpdateWorldModelVisuals(WeaponData data)
+
+        {
+
+            if (_worldWeaponHolder == null)
+
+            {
+
+                _worldWeaponHolder = transform.Find("WorldWeaponHolder") ?? transform.Find("RightHandSocket") ?? transform.Find("PlayerBodyMesh/RightHandSocket");
+
+                if (_worldWeaponHolder == null)
+
+                {
+
+                    var holderObj = new GameObject("WorldWeaponHolder");
+
+                    holderObj.transform.SetParent(transform, false);
+
+                    holderObj.transform.localPosition = new Vector3(0.28f, 0.85f, 0.35f);
+
+                    _worldWeaponHolder = holderObj.transform;
+
+                }
+
+            }
+
+
+
+            if (_currentWorldModelInstance != null)
+
+            {
+
+                Destroy(_currentWorldModelInstance);
+
+                _currentWorldModelInstance = null;
+
+            }
+
+
+
+            for (int i = _worldWeaponHolder.childCount - 1; i >= 0; i--)
+
+            {
+
+                Transform child = _worldWeaponHolder.GetChild(i);
+
+                if (child != null) Destroy(child.gameObject);
+
+            }
+
+
+
+            if (data != null && data.WorldModelPrefab != null)
+
+            {
+
+                _currentWorldModelInstance = Instantiate(data.WorldModelPrefab, _worldWeaponHolder);
+
+                _currentWorldModelInstance.name = $"[WorldModel]_{data.WeaponId}";
+
+                _currentWorldModelInstance.transform.localPosition = Vector3.zero;
+
+                _currentWorldModelInstance.transform.localRotation = Quaternion.identity;
+
+
+
+                var cols = _currentWorldModelInstance.GetComponentsInChildren<Collider>();
+
+                for (int i = 0; i < cols.Length; i++) cols[i].enabled = false;
+
+
+
+                bool isLocalPlayer = IsOwner || GameModeHelper.IsOffline || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening;
+
+                if (isLocalPlayer)
+
+                {
+
+                    int bodyLayer = LayerMask.NameToLayer("PlayerBody");
+
+                    SetLayerRecursively(_currentWorldModelInstance, bodyLayer >= 0 ? bodyLayer : 6);
+
+                }
+
+            }
+
+        }
+
+
+
+        private static void SetLayerRecursively(GameObject obj, int newLayer)
+
+        {
+
+            if (obj == null) return;
+
+            obj.layer = newLayer;
+
+            foreach (Transform child in obj.transform)
+
+            {
+
+                if (child != null) SetLayerRecursively(child.gameObject, newLayer);
+
+            }
+
+        }
+
+
+
+        private static Transform FindMuzzlePoint(Transform root)
+
+        {
+
+            if (root == null) return null;
+
+            if (root.name.Equals("Muzzle", StringComparison.OrdinalIgnoreCase) ||
+
+                root.name.Equals("MuzzlePoint", StringComparison.OrdinalIgnoreCase) ||
+
+                root.name.Equals("Socket_Muzzle", StringComparison.OrdinalIgnoreCase))
+
+            {
+
+                return root;
+
+            }
+
+
+
+            foreach (Transform child in root)
+
+            {
+
+                var found = FindMuzzlePoint(child);
+
+                if (found != null) return found;
+
+            }
+
+            return null;
+
+        }
+
+
+
+        [ServerRpc]
+        private void SwitchWeaponServerRpc(int index)
         {
             if (index < 0 || index >= _availableWeapons.Count || _availableWeapons[index] == null) return;
-            if (index == _currentWeaponIndex && _currentWeapon == _availableWeapons[index]) return;
 
-            if (_isReloading) CancelReload();
-            if (_currentWeapon != null)
-                _magazineByWeapon[_currentWeapon] = _currentAmmo;
-            _currentWeaponIndex = index;
-            _currentWeapon = _availableWeapons[index];
-            _currentAmmo = _magazineByWeapon.TryGetValue(_currentWeapon, out int rounds)
-                ? rounds : _currentWeapon.MagSize;
-            _isReloading = false;
-            _nextFireTime = Time.time + 0.15f;
+            // Server cập nhật slot đang cầm của người chơi để luôn chính xác khi Drop & Swap hoặc bắn
+            if (!IsOwner)
+            {
+                if (CurrentRuntimeWeapon != null)
+                {
+                    CurrentRuntimeWeapon.CurrentAmmo = _currentAmmo;
+                }
+                _currentWeaponIndex = index;
+                _currentWeapon = _availableWeapons[index];
+                _currentAmmo = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.CurrentAmmo : _currentWeapon.MagSize;
+                UpdateWorldModelVisuals(_currentWeapon);
+            }
 
-            NotifyWeaponUI();
-            Debug.Log($"[WeaponController] Đã đổi sang vũ khí: {_currentWeapon.WeaponName} (Kế thừa Nâng cấp Level {GlobalUpgradeLevelNet.Value})");
+            SwitchWeaponClientRpc(index);
+        }
+
+        private int FindInventorySlotByWeapon(WeaponData weapon)
+        {
+            if (weapon == null || _availableWeapons == null) return -1;
+
+            for (int i = 0; i < _availableWeapons.Count; i++)
+            {
+                WeaponData slotWeapon = _availableWeapons[i];
+                if (slotWeapon == null) continue;
+                if (slotWeapon == weapon || string.Equals(slotWeapon.WeaponId, weapon.WeaponId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         public bool HasWeapon(WeaponData weapon)
         {
-            return weapon != null && _availableWeapons.Contains(weapon);
+            return FindInventorySlotByWeapon(weapon) >= 0;
         }
 
         public void AddAvailableWeapon(WeaponData weapon)
         {
-            if (weapon != null && !_availableWeapons.Contains(weapon))
+            AddOrSwitchWeapon(weapon);
+        }
+
+        /// <summary>
+        /// Nhặt vũ khí mới hoặc đổi vũ khí (thẩm quyền Server / Offline):
+        /// - Nếu đã có: chuyển tay sang súng đó và cộng thêm đạn dự trữ.
+        /// - Nếu chưa có và túi đồ < 2 súng: thêm vào slot trống và chuyển sang cầm súng mới.
+        /// - Nếu đã đủ 2 súng: vứt khẩu đang cầm xuống đất kèm đạn còn lại rồi lắp khẩu mới vào slot đó.
+        /// Sau khi xử lý trên Server, đồng bộ trạng thái 2 slot tới cả Owner Client lẫn Observer Clients.
+        /// </summary>
+        public void AddOrSwitchWeapon(WeaponData weapon, int initialAmmo = -1, int initialReserve = -1)
+        {
+            if (weapon == null) return;
+            if (!GameModeHelper.IsServerOrOffline) return;
+
+            // Bảo đảm vũ khí mới cũng tồn tại trong _weaponCatalog để tra cứu ổn định
+            if (_weaponCatalog != null && !_weaponCatalog.Contains(weapon))
             {
+                _weaponCatalog.Add(weapon);
+            }
+
+            // Lưu số đạn của vũ khí hiện tại vào RuntimeWeapon trước khi xử lý
+            if (CurrentRuntimeWeapon != null)
+            {
+                CurrentRuntimeWeapon.CurrentAmmo = _currentAmmo;
+                if (_activeWeapon != null)
+                {
+                    CurrentRuntimeWeapon.ReserveAmmo = _activeWeapon.ReserveAmmo;
+                }
+            }
+
+            bool isOnlineServer = !GameModeHelper.IsOffline && IsSpawned && IsServer;
+            bool isLocalOwnerOrOffline = GameModeHelper.IsOffline || !IsSpawned || IsOwner;
+
+            // 1. Trường hợp: Nhặt trùng khẩu đang có trong túi 2 slot -> Cộng thêm đạn dự trữ
+            int existingIndex = FindInventorySlotByWeapon(weapon);
+            if (existingIndex >= 0 && existingIndex < _runtimeWeapons.Count)
+            {
+                RuntimeWeapon existingRw = _runtimeWeapons[existingIndex];
+                if (existingRw != null)
+                {
+                    int addReserve = initialReserve >= 0 ? initialReserve : (initialAmmo >= 0 ? initialAmmo : weapon.MagSize);
+                    existingRw.ReserveAmmo = Mathf.Min(existingRw.BaseData.MaxReserveAmmo, existingRw.ReserveAmmo + addReserve);
+                }
+
+                if (existingIndex != _currentWeaponIndex)
+                {
+                    ApplyLocalSlotSwitch(existingIndex, sendServerRpc: false, forceVisualRefresh: false);
+                }
+                else if (isLocalOwnerOrOffline && existingRw != null)
+                {
+                    if (_activeWeapon != null)
+                    {
+                        _activeWeapon.SetAmmo(existingRw.CurrentAmmo, existingRw.ReserveAmmo);
+                    }
+                    NotifyWeaponUI();
+                    OnWeaponSelectionChanged?.Invoke();
+                }
+
+                // Đồng bộ LAN tới cả Owner Client (cập nhật đạn/slot HUD) lẫn Observer Clients (đổi model súng trên tay)
+                if (isOnlineServer && existingRw != null)
+                {
+                    SyncWeaponSlotClientRpc(existingIndex, weapon.WeaponId, existingRw.CurrentAmmo, existingRw.ReserveAmmo, _currentWeaponIndex);
+                }
+                return;
+            }
+
+            // 2. Trường hợp: Túi đồ còn slot trống (< 2 slot) -> Thêm vào slot trống và cầm lên
+            if (_availableWeapons.Count < MaxWeaponSlots)
+            {
+                var newRw = new RuntimeWeapon(weapon);
+                if (initialAmmo >= 0) newRw.CurrentAmmo = Mathf.Clamp(initialAmmo, 0, Mathf.Max(weapon.MagSize, GetEffectiveMagSize(weapon)));
+                if (initialReserve >= 0) newRw.ReserveAmmo = Mathf.Clamp(initialReserve, 0, weapon.MaxReserveAmmo);
+
                 _availableWeapons.Add(weapon);
-                _runtimeWeapons.Add(new RuntimeWeapon(weapon));
+                _runtimeWeapons.Add(newRw);
+
+                int newIndex = _availableWeapons.Count - 1;
+                ApplyLocalSlotSwitch(newIndex, sendServerRpc: false, forceVisualRefresh: true);
+
+                Debug.Log($"[WeaponController] Đã thêm vũ khí vào Slot {newIndex + 1}: {weapon.WeaponName}");
+
+                // Đồng bộ LAN tới cả Owner Client lẫn Observer Clients
+                if (isOnlineServer)
+                {
+                    SyncWeaponSlotClientRpc(newIndex, weapon.WeaponId, newRw.CurrentAmmo, newRw.ReserveAmmo, _currentWeaponIndex);
+                }
+                return;
+            }
+
+            // 3. Trường hợp: Đã đủ 2 súng -> VỨT SÚNG ĐANG CẦM XUỐNG ĐẤT (Drop & Swap) và lắp khẩu mới vào slot hiện tại
+            _currentWeaponIndex = Mathf.Clamp(_currentWeaponIndex, 0, _availableWeapons.Count - 1);
+            WeaponData oldWeapon = _availableWeapons[_currentWeaponIndex];
+            int dropAmmo = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.CurrentAmmo : _currentAmmo;
+            int dropReserve = CurrentReserveAmmo;
+
+            // Sinh vật phẩm rơi ItemPickup cho súng cũ kèm lượng đạn còn lại
+            DropWeaponPickup(oldWeapon, dropAmmo, dropReserve);
+
+            // Thay thế súng mới vào đúng slot đang cầm
+            _availableWeapons[_currentWeaponIndex] = weapon;
+            var replacedRw = new RuntimeWeapon(weapon);
+            if (initialAmmo >= 0) replacedRw.CurrentAmmo = Mathf.Clamp(initialAmmo, 0, Mathf.Max(weapon.MagSize, GetEffectiveMagSize(weapon)));
+            if (initialReserve >= 0) replacedRw.ReserveAmmo = Mathf.Clamp(initialReserve, 0, weapon.MaxReserveAmmo);
+            _runtimeWeapons[_currentWeaponIndex] = replacedRw;
+
+            _currentWeapon = weapon;
+            _currentAmmo = replacedRw.CurrentAmmo;
+            if (_isReloading) CancelReload();
+            _isReloading = false;
+            _hasBufferedFireInput = false;
+            _recoilOffset = Vector3.zero;
+            _recoilRotation = Vector3.zero;
+            _nextFireTime = Time.time + 0.15f;
+
+            if (isLocalOwnerOrOffline)
+            {
+                UpdateWeaponVisuals(_currentWeaponIndex);
+                NotifyWeaponUI();
+                OnWeaponSelectionChanged?.Invoke();
+            }
+            else
+            {
+                UpdateWorldModelVisuals(_currentWeapon);
+            }
+
+            Debug.Log($"[WeaponController] [DROP & SWAP] Đã rớt súng {oldWeapon.WeaponName} ({dropAmmo}/{dropReserve}) và trang bị súng mới {weapon.WeaponName} ({_currentAmmo}/{replacedRw.ReserveAmmo}) vào Slot {_currentWeaponIndex + 1}!");
+
+            // Đồng bộ LAN tới cả Owner Client lẫn Observer Clients
+            if (isOnlineServer)
+            {
+                SyncWeaponSlotClientRpc(_currentWeaponIndex, weapon.WeaponId, replacedRw.CurrentAmmo, replacedRw.ReserveAmmo, _currentWeaponIndex);
             }
         }
 
-        public void AddOrSwitchWeapon(WeaponData weapon)
+
+
+        /// <summary>
+
+        /// Tạo vật phẩm súng rơi trên sàn đấu phía trước mặt người chơi.
+
+        /// </summary>
+
+        public void DropWeaponPickup(WeaponData weaponToDrop, int ammoInMag, int reserveAmmo)
+
         {
-            if (weapon == null) return;
-            int index = _availableWeapons.IndexOf(weapon);
-            if (index == -1)
+
+            if (weaponToDrop == null) return;
+
+
+
+            // Xác định tọa độ rơi: cách người chơi ~1.4m về phía trước (chặn xuyên tường)
+            if (_dropRaycastMask == 0) _dropRaycastMask = ~LayerMask.GetMask("Player", "Viewmodel");
+
+            Vector3 chestOrigin = transform.position + Vector3.up * 0.5f;
+            float dropDistance = 1.4f;
+            if (Physics.Raycast(chestOrigin, transform.forward, out RaycastHit wallHit, dropDistance, _dropRaycastMask, QueryTriggerInteraction.Ignore))
             {
-                _availableWeapons.Add(weapon);
-                _runtimeWeapons.Add(new RuntimeWeapon(weapon));
-                index = _availableWeapons.Count - 1;
+                dropDistance = Mathf.Max(0.4f, wallHit.distance - 0.3f);
             }
 
-            SwitchWeapon(index);
-
-            // Đồng bộ về Client sở hữu nếu Server gọi
-            if (IsServer && !IsOwner && !GameModeHelper.IsOffline)
+            Vector3 dropPos = chestOrigin + transform.forward * dropDistance;
+            if (Physics.Raycast(dropPos, Vector3.down, out RaycastHit hit, 3.0f, _dropRaycastMask, QueryTriggerInteraction.Ignore))
             {
-                SwitchWeaponClientRpc(index);
+                dropPos = hit.point + Vector3.up * 0.25f;
             }
+
+
+
+            GameObject prefabToUse = _itemPickupPrefab;
+
+            if (prefabToUse == null)
+
+            {
+
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig != null && NetworkManager.Singleton.NetworkConfig.Prefabs != null)
+
+                {
+
+                    foreach (var netPrefab in NetworkManager.Singleton.NetworkConfig.Prefabs.Prefabs)
+
+                    {
+
+                        if (netPrefab.Prefab != null && netPrefab.Prefab.GetComponent<Hellfire.Items.ItemPickup>() != null)
+
+                        {
+
+                            prefabToUse = netPrefab.Prefab;
+
+                            break;
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+
+
+            if (prefabToUse != null)
+
+            {
+
+                GameObject droppedObj = Instantiate(prefabToUse, dropPos, Quaternion.identity);
+
+                var pickup = droppedObj.GetComponent<Hellfire.Items.ItemPickup>();
+
+                if (pickup != null)
+                {
+                    pickup.InitializeWeapon(weaponToDrop, ammoInMag, reserveAmmo);
+                    // Đặt độ trễ ngắn 0.6s để người chơi không vô tình nhặt lại ngay khẩu vừa vứt xuống đất
+                    pickup.SetPickupCooldown(0.6f);
+                }
+
+
+
+                var netObj = droppedObj.GetComponent<NetworkObject>();
+
+                if (!GameModeHelper.IsOffline && netObj != null && !netObj.IsSpawned && (IsServer || (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)))
+
+                {
+
+                    netObj.Spawn(true);
+
+                }
+
+            }
+
+            else
+
+            {
+
+                Debug.LogWarning($"[WeaponController] Không tìm thấy ItemPickup prefab để rơi súng {weaponToDrop.WeaponName}!");
+
+            }
+
+        }
+
+
+
+        /// <summary>
+        /// Đồng bộ trạng thái 2 slot vũ khí từ Server tới TẤT CẢ Client (bao gồm cả Owner Client lẫn Observer Clients).
+        /// - Owner Client: cập nhật inventory local, đổi model trên tay và bắn đầy đủ event HUD (GameplayHUD -> PlayerHUD).
+        /// - Observer Clients: cập nhật inventory tham chiếu và model súng hiển thị góc nhìn thứ 3.
+        /// </summary>
+        [ClientRpc]
+        private void SyncWeaponSlotClientRpc(int slotIndex, string weaponId, int currentAmmo, int reserveAmmo, int activeSlotIndex)
+        {
+            // Host (IsServer) đã áp dụng trực tiếp trong AddOrSwitchWeapon nên bỏ qua để tránh chạy trùng
+            if (IsServer) return;
+
+            if (slotIndex < 0 || slotIndex >= MaxWeaponSlots) return;
+
+            WeaponData weaponData = FindWeaponDataById(weaponId);
+            if (weaponData == null)
+            {
+                Debug.LogWarning($"[WeaponController] SyncWeaponSlotClientRpc: Không tìm thấy WeaponId '{weaponId}' trong _weaponCatalog!");
+                return;
+            }
+
+            // Đảm bảo mảng inventory đủ phần tử cho slotIndex
+            while (_availableWeapons.Count <= slotIndex && _availableWeapons.Count < MaxWeaponSlots)
+            {
+                _availableWeapons.Add(null);
+            }
+            while (_runtimeWeapons.Count <= slotIndex && _runtimeWeapons.Count < MaxWeaponSlots)
+            {
+                _runtimeWeapons.Add(null);
+            }
+
+            _availableWeapons[slotIndex] = weaponData;
+
+            RuntimeWeapon slotRw = _runtimeWeapons[slotIndex];
+            if (slotRw != null && slotRw.BaseData == weaponData)
+            {
+                slotRw.CurrentAmmo = currentAmmo;
+                slotRw.ReserveAmmo = reserveAmmo;
+            }
+            else
+            {
+                slotRw = new RuntimeWeapon(weaponData)
+                {
+                    CurrentAmmo = currentAmmo,
+                    ReserveAmmo = reserveAmmo
+                };
+                _runtimeWeapons[slotIndex] = slotRw;
+            }
+
+            int clampedActive = Mathf.Clamp(activeSlotIndex, 0, _availableWeapons.Count - 1);
+            if (_availableWeapons[clampedActive] == null)
+            {
+                clampedActive = slotIndex;
+            }
+
+            _currentWeaponIndex = clampedActive;
+            _currentWeapon = _availableWeapons[_currentWeaponIndex];
+            _currentAmmo = _runtimeWeapons[_currentWeaponIndex] != null
+                ? _runtimeWeapons[_currentWeaponIndex].CurrentAmmo
+                : currentAmmo;
+
+            if (IsOwner)
+            {
+                // Owner Client: hủy nạp đạn cũ, đổi model ViewModel + WorldModel và bắn đầy đủ event cập nhật HUD
+                if (_isReloading) CancelReload();
+                _isReloading = false;
+                _hasBufferedFireInput = false;
+                _recoilOffset = Vector3.zero;
+                _recoilRotation = Vector3.zero;
+                _nextFireTime = Time.time + 0.15f;
+
+                UpdateWeaponVisuals(_currentWeaponIndex);
+                if (_activeWeapon != null && _runtimeWeapons[_currentWeaponIndex] != null)
+                {
+                    _activeWeapon.SetAmmo(_runtimeWeapons[_currentWeaponIndex].CurrentAmmo, _runtimeWeapons[_currentWeaponIndex].ReserveAmmo);
+                }
+                NotifyWeaponUI();
+                OnWeaponSelectionChanged?.Invoke();
+            }
+            else
+            {
+                // Observer Clients: chỉ cập nhật model súng hiển thị trên tay nhân vật đó
+                UpdateWorldModelVisuals(_currentWeapon);
+            }
+        }
+
+        private WeaponData FindWeaponDataById(string weaponId)
+        {
+            if (string.IsNullOrEmpty(weaponId)) return null;
+
+            // Tra cứu chính từ _weaponCatalog ổn định (không dùng Resources.LoadAll)
+            if (_weaponCatalog != null)
+            {
+                for (int i = 0; i < _weaponCatalog.Count; i++)
+                {
+                    WeaponData w = _weaponCatalog[i];
+                    if (w != null && string.Equals(w.WeaponId, weaponId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return w;
+                    }
+                }
+            }
+
+            if (_starterPistolData != null && string.Equals(_starterPistolData.WeaponId, weaponId, StringComparison.OrdinalIgnoreCase))
+            {
+                return _starterPistolData;
+            }
+
+            if (_currentWeapon != null && string.Equals(_currentWeapon.WeaponId, weaponId, StringComparison.OrdinalIgnoreCase))
+            {
+                return _currentWeapon;
+            }
+
+            if (_availableWeapons != null)
+            {
+                for (int i = 0; i < _availableWeapons.Count; i++)
+                {
+                    WeaponData w = _availableWeapons[i];
+                    if (w != null && string.Equals(w.WeaponId, weaponId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return w;
+                    }
+                }
+            }
+
+            return null;
         }
 
         [ClientRpc]
         private void SwitchWeaponClientRpc(int index)
         {
-            if (IsOwner)
+            // Owner Client và Server đã tự đổi slot nên chỉ đồng bộ model cho Observer Clients
+            if (IsOwner || IsServer) return;
+
+            if (index >= 0 && index < _availableWeapons.Count && _availableWeapons[index] != null)
             {
-                SwitchWeapon(index);
+                _currentWeaponIndex = index;
+                _currentWeapon = _availableWeapons[index];
+                UpdateWorldModelVisuals(_currentWeapon);
             }
         }
+
+
 
         // ================= NẠP ĐẠN LIÊN TỤC KHÔNG GIỚI HẠN (INFINITE RELOAD) =================
 
+
+
         private void HandleReloading()
+
         {
-            // Bấm R để nạp đạn bất cứ khi nào đạn chưa đầy băng
-            if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
+
+            // Bấm R để nạp đạn khi không bị chặn input UI (tránh xung đột phím R đổi thẻ trong Modal)
+
+            if (!IsAttackInputBlocked() && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
+
             {
-                if (_currentAmmo < _currentWeapon.MagSize)
+
+                if (_currentAmmo < CurrentMagSize)
+
                 {
+
                     StartReload();
+
                 }
+
             }
+
+
 
             if (_isReloading)
+
             {
+
                 _reloadTimer -= Time.deltaTime;
+
                 if (_reloadTimer <= 0f)
+
                 {
+
                     CompleteReload();
+
                 }
+
             }
+
         }
+
+
 
         private void StartReload()
-        {
-            _isReloading = true;
-            _activeReloadDuration = _currentWeapon.ReloadTime;
-            _reloadTimer = _activeReloadDuration;
-            OnReloadStateChanged?.Invoke(true);
-        }
 
-        private void CompleteReload()
         {
-            _isReloading = false;
-            if (_currentWeapon != null)
+
+            if (_activeWeapon != null)
             {
-                _currentAmmo = _currentWeapon.MagSize; // Luôn nạp đầy băng, đạn dự trữ là vô hạn!
-            }
-            OnReloadStateChanged?.Invoke(false);
-            OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon != null ? _currentWeapon.MagSize : 0);
-        }
-
-        public void CancelReload()
-        {
-            if (!_isReloading) return;
-            _isReloading = false;
-            OnReloadStateChanged?.Invoke(false);
-        }
-
-        // ================= BẮN SÚNG TẦM XA (RANGED HITSCAN) =================
-
-        private void HandleAttackInput()
-        {
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove()) return;
-            if (_currentWeapon == null || _playerCamera == null || Hellfire.UI.GameplayHUD.BlocksGameplayInput) return;
-
-            bool triggerPressed = false;
-            if (Mouse.current != null)
-            {
-                triggerPressed = _currentWeapon.IsAutomatic
-                    ? Mouse.current.leftButton.isPressed
-                    : Mouse.current.leftButton.wasPressedThisFrame;
-            }
-
-            if (!triggerPressed) return;
-            if (Time.time < _nextFireTime) return;
-            if (_isReloading) return;
-
-            // Nếu hết đạn trong băng: tự động nạp đạn vô hạn
-            if (_currentAmmo <= 0)
-            {
-                if (_audioSource != null && _currentWeapon.EmptySound != null)
-                {
-                    _audioSource.PlayOneShot(_currentWeapon.EmptySound);
-                }
-                StartReload();
-                _nextFireTime = Time.time + 0.3f;
+                _activeWeapon.StartReload();
                 return;
             }
 
-            ExecuteRangedFire();
-        }
+            if (_isReloading || _currentWeapon == null) return;
 
-        private void ExecuteRangedFire()
-        {
-            _currentAmmo = Mathf.Max(0, _currentAmmo - 1);
-            OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
+            int effectiveMag = CurrentMagSize;
 
-            // Tính toán tốc độ ra đòn kết hợp hệ số tốc bắn toàn cục
-            float finalAps = _currentWeapon.AttackRateAPS * GlobalAttackSpeedMultiplierNet.Value;
-            _nextFireTime = Time.time + (1.0f / Mathf.Max(0.1f, finalAps));
-            OnWeaponFired?.Invoke();
+            if (_currentAmmo >= effectiveMag) return;
 
-            Vector3 cameraPos = _playerCamera.transform.position;
-            Vector3 cameraForward = _playerCamera.transform.forward;
-            int seed = UnityEngine.Random.Range(0, 100000);
 
-            // Vẽ tracer đạn cosmetic cục bộ cho người bắn
-            int pellets = _currentWeapon.PelletCount;
-            float range = _currentWeapon.Range;
-            float effectiveSpread = IsAimingDownSights ? _currentWeapon.Spread * 0.5f : _currentWeapon.Spread;
-            for (int i = 0; i < pellets; i++)
+
+            _isReloading = true;
+
+            _reloadTimer = EffectiveReloadTime;
+
+            OnReloadStateChanged?.Invoke(true);
+
+
+
+            if (_audioSource != null && _currentWeapon.ReloadSound != null)
             {
-                Vector3 shootDir = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
-                Vector3 endPoint = Physics.Raycast(cameraPos, shootDir, out var hit, range,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.point : cameraPos + shootDir * range;
-                DrawCosmeticTracer(GetMuzzlePosition(), endPoint);
+                _audioSource.pitch = 1f;
+                _audioSource.PlayOneShot(_currentWeapon.ReloadSound);
             }
 
-            // Gửi ServerRpc yêu cầu Server xác thực độc lập hoặc chạy cục bộ khi Offline
-            if (GameModeHelper.IsOffline)
+            NotifyRemoteReloadAudio(true);
+
+        }
+
+
+
+        private void CompleteReload()
+
+        {
+
+            _isReloading = false;
+
+            int effectiveMag = CurrentMagSize;
+
+
+
+            if (CurrentRuntimeWeapon != null)
+
             {
-                ExecuteHitscanFireLogic(cameraPos, cameraForward, seed, _currentWeaponIndex);
+
+                CurrentRuntimeWeapon.CurrentAmmo = effectiveMag;
+
+            }
+
+            _currentAmmo = effectiveMag;
+
+
+
+            OnReloadStateChanged?.Invoke(false);
+
+            TriggerAmmoChanged();
+
+
+
+            // Cơ chế giữ bắn liên tục (Hold to fire): Nếu người chơi vẫn đang giữ chuột trái và không mở UI thì bắn tiếp theo nhịp
+            if (!IsAttackInputBlocked() && _currentWeapon != null && _currentWeapon.AllowHoldToFire
+                && Mouse.current != null && Mouse.current.leftButton.isPressed && _currentAmmo > 0)
+            {
+                _nextFireTime = Time.time + 0.05f;
+            }
+
+        }
+
+
+
+        public void CancelReload()
+        {
+            bool wasReloading = _isReloading || (_activeWeapon != null && _activeWeapon.IsReloading);
+
+            if (_activeWeapon != null)
+            {
+                _activeWeapon.CancelReload();
+            }
+
+            _isReloading = false;
+
+            OnReloadStateChanged?.Invoke(false);
+
+            if (wasReloading)
+            {
+                NotifyRemoteReloadAudio(false);
+            }
+        }
+
+
+
+        // ================= BẮN SÚNG TẦM XA (RANGED HITSCAN) =================
+
+
+
+        private void HandleAttackInput()
+        {
+            if (_currentWeapon == null || _playerCamera == null) return;
+
+            // Chặn bắn khi đang mở UI hoặc con trỏ chuột chưa khóa.
+            if (IsAttackInputBlocked())
+            {
+                _hasBufferedFireInput = false;
+                return;
+            }
+
+            if (Mouse.current == null) return;
+
+            bool wasPressedThisFrame = Mouse.current.leftButton.wasPressedThisFrame;
+            bool isHeld = Mouse.current.leftButton.isPressed;
+
+            // Hỗ trợ giữ chuột trái bắn liên tục theo cờ AllowHoldToFire trên từng WeaponData
+            bool triggerPressed = _currentWeapon.AllowHoldToFire ? isHeld : wasPressedThisFrame;
+
+            if (wasPressedThisFrame)
+            {
+                // Input buffering: lưu lệnh bấm nếu nhấp sớm hơn thời gian hồi nòng tối đa 0.15s
+                if (Time.time < _nextFireTime && (_nextFireTime - Time.time) <= 0.15f)
+                {
+                    _hasBufferedFireInput = true;
+                }
+            }
+
+            // Tuân thủ chặt _nextFireTime và !IsReloading để tránh spam FireServerRpc mỗi frame và giữ Zero-GC
+            bool canFireNow = Time.time >= _nextFireTime && !_isReloading;
+            bool shouldFire = triggerPressed || (_hasBufferedFireInput && canFireNow);
+            if (!shouldFire || !canFireNow) return;
+
+            _hasBufferedFireInput = false;
+
+            if (_activeWeapon != null)
+            {
+                Vector3 cameraPos = _playerCamera.transform.position;
+                Vector3 cameraForward = _playerCamera.transform.forward;
+
+                bool fired = _activeWeapon.TryFire(cameraPos, cameraForward);
+                _nextFireTime = Mathf.Max(_nextFireTime, _activeWeapon.NextFireTime);
+                if (fired)
+                {
+                    int seed = UnityEngine.Random.Range(0, 100000);
+                    if (GameModeHelper.IsOffline || !IsSpawned)
+                    {
+                        ExecuteOfflineHitscan(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                    }
+                    else
+                    {
+                        FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                    }
+                }
             }
             else
             {
-                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
-            }
+                // Fallback nếu chưa khởi tạo WeaponBase
+                if (_currentAmmo <= 0)
+                {
+                    if (_audioSource != null && _currentWeapon.EmptySound != null)
+                    {
+                        _audioSource.pitch = 1f;
+                        _audioSource.PlayOneShot(_currentWeapon.EmptySound);
+                    }
+                    StartReload();
+                    _nextFireTime = Time.time + 0.25f;
+                    return;
+                }
 
-            // Khi đạn hiện tại về 0: Tự động bắt đầu nạp đạn ngay lập tức
-            if (_currentAmmo <= 0)
-            {
-                StartReload();
+                ExecuteRangedFire();
             }
         }
+
+
+
+        private void ExecuteRangedFire()
+
+        {
+
+            if (OfflineManager.Instance == null || !OfflineManager.Instance.InfiniteAmmo)
+
+            {
+
+                if (CurrentRuntimeWeapon != null)
+
+                {
+
+                    CurrentRuntimeWeapon.ConsumeAmmo(1);
+
+                    _currentAmmo = CurrentRuntimeWeapon.CurrentAmmo;
+
+                }
+
+                else
+
+                {
+
+                    _currentAmmo = Mathf.Max(0, _currentAmmo - 1);
+
+                }
+
+            }
+
+            TriggerAmmoChanged();
+
+
+
+            // Tính toán tốc độ ra đòn kết hợp hệ số tốc bắn toàn cục
+
+            float finalAps = _currentWeapon.AttackRateAPS * GlobalAttackSpeedMultiplier;
+
+            _nextFireTime = Time.time + (1.0f / Mathf.Max(0.1f, finalAps));
+
+
+
+            if (_audioSource != null)
+            {
+                AudioClip fallbackFireClip = _currentWeapon.GetRandomFireSound();
+                if (fallbackFireClip != null)
+                {
+                    _audioSource.pitch = _currentWeapon.GetRandomPitch();
+                    _audioSource.PlayOneShot(fallbackFireClip, _currentWeapon.FireVolume);
+                }
+            }
+
+
+
+            Vector3 cameraPos = _playerCamera.transform.position;
+
+            Vector3 cameraForward = _playerCamera.transform.forward;
+            Vector3 cameraRight = _playerCamera.transform.right;
+            Vector3 cameraUp = _playerCamera.transform.up;
+
+            int seed = UnityEngine.Random.Range(0, 100000);
+
+
+
+            // Bắn viên đạn cosmetic (Option 1) từ đầu nòng súng
+
+            int pellets = _currentWeapon.PelletCount;
+
+            float range = _currentWeapon.Range;
+
+            Vector3 muzzlePos = GetMuzzlePosition();
+
+
+
+            float spreadMultiplier = Mathf.Clamp(1.0f - GlobalAccuracyBonus, 0.35f, 1.0f);
+
+            float effectiveSpread;
+            if (_currentWeapon.EnableJuiceEffects && _currentWeapon.SpreadDegrees > 0.01f)
+            {
+                float spreadDeg = _currentWeapon.SpreadDegrees * Mathf.Lerp(1.0f, _currentWeapon.AdsSpreadMultiplier, _currentAdsFactor) * spreadMultiplier;
+                effectiveSpread = Mathf.Tan(spreadDeg * Mathf.Deg2Rad * 0.5f);
+            }
+            else
+            {
+                effectiveSpread = _currentWeapon.Spread * Mathf.Lerp(1.0f, _currentWeapon.AdsSpreadMultiplier, _currentAdsFactor) * spreadMultiplier;
+            }
+
+
+
+            for (int i = 0; i < pellets; i++)
+
+            {
+
+                Vector3 shootDir = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
+
+                Vector3 endPoint;
+
+                bool hasHit = PerformRaycastFiltered(cameraPos, shootDir, range, out var hit);
+
+                if (hasHit)
+
+                {
+
+                    endPoint = hit.point;
+
+                    // Đảm bảo đạn luôn phóng về phía trước mặt, không bao giờ bay ngược về sau
+
+                    if (Vector3.Dot(endPoint - muzzlePos, cameraForward) < 0.2f)
+
+                    {
+
+                        endPoint = muzzlePos + cameraForward * Mathf.Max(0.6f, hit.distance);
+
+                    }
+
+                }
+
+                else
+
+                {
+
+                    endPoint = cameraPos + shootDir * range;
+
+                }
+
+
+
+                SpawnCosmeticBullet(muzzlePos, endPoint);
+
+            }
+
+            SpawnMuzzleFlash(muzzlePos);
+
+            // Đã xóa hoàn toàn cơ chế giật lùi khi bắn (ViewModel kickback, Camera recoil, Player pushback)
+
+            // Văng vỏ đạn (Shell Casing Ejection)
+            if (_currentWeapon != null && _currentWeapon.EnableJuiceEffects && _currentWeapon.EnableShellEjection)
+            {
+                Transform ejectSocket = FindEjectionSocket(_currentViewmodelInstance != null ? _currentViewmodelInstance.transform : null);
+                Vector3 ejectPos = ejectSocket != null
+                    ? ejectSocket.position
+                    : (muzzlePos - cameraForward * 0.22f + cameraRight * 0.14f + cameraUp * 0.05f);
+
+                WeaponFxPool.GetOrCreate().EjectShell(
+                    ejectPos,
+                    cameraForward,
+                    cameraRight,
+                    cameraUp,
+                    _currentWeapon.ShellEjectionVelocity,
+                    _currentWeapon.ShellPrefab
+                );
+            }
+
+
+
+
+
+
+
+            // Gửi ServerRpc yêu cầu Server xác thực độc lập hoặc chạy cục bộ khi Offline
+
+            Vector3 clientOrigin = cameraPos;
+
+            Vector3 baseDirection = cameraForward;
+
+            if (GameModeHelper.IsOffline || !IsSpawned)
+
+            {
+
+                // XỬ LÝ OFFLINE: Thực thi raycast trừ máu quái trực tiếp tại máy cục bộ
+
+                ExecuteOfflineHitscan(clientOrigin, baseDirection, seed, _currentWeaponIndex);
+
+            }
+
+            else
+
+            {
+
+                // XỬ LÝ ONLINE: Gửi gói tin RPC lên Server kiểm duyệt
+
+                FireServerRpc(clientOrigin, baseDirection, seed, _currentWeaponIndex);
+
+            }
+
+
+
+            // Khi đạn hiện tại về 0: Tự động bắt đầu nạp đạn ngay lập tức (nếu không phải infinite ammo)
+
+            if (_currentAmmo <= 0 && (OfflineManager.Instance == null || !OfflineManager.Instance.InfiniteAmmo))
+
+            {
+
+                StartReload();
+
+            }
+
+        }
+
+
+
+        /// <summary>
+
+        /// Xử lý Offline: Thực thi raycast trừ máu quái trực tiếp tại máy cục bộ (không RPC).
+
+        /// </summary>
+
+        public void ExecuteOfflineHitscan(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+
+        {
+
+            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
+
+        }
+
+
 
         [ServerRpc]
         private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
         {
             ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
+            // Phát tiếng bắn 3D cho các đồng đội khác (!IsOwner) trên mạng LAN
+            PlayRemoteFireAudioClientRpc(weaponIndex);
         }
 
-        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        // Khởi tạo AudioSource 3D tách biệt trên child object cho âm thanh LAN của đồng đội
+        private void EnsureRemoteAudioSource()
         {
+            if (_remoteAudioSource == null)
+            {
+                Transform remoteChild = transform.Find("RemoteWeaponAudio");
+                if (remoteChild == null)
+                {
+                    var remoteObj = new GameObject("RemoteWeaponAudio");
+                    remoteObj.transform.SetParent(transform, false);
+                    remoteObj.transform.localPosition = new Vector3(0f, 1.4f, 0.25f);
+                    remoteChild = remoteObj.transform;
+                }
+
+                _remoteAudioSource = remoteChild.GetComponent<AudioSource>();
+                if (_remoteAudioSource == null)
+                {
+                    _remoteAudioSource = remoteChild.gameObject.AddComponent<AudioSource>();
+                }
+            }
+
+            _remoteAudioSource.playOnAwake = false;
+            _remoteAudioSource.loop = false;
+            _remoteAudioSource.spatialBlend = 1f;
+            _remoteAudioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+            _remoteAudioSource.minDistance = 2f;
+            _remoteAudioSource.maxDistance = 35f;
+        }
+
+        private WeaponData GetWeaponDataForRemoteAudio(int weaponIndex)
+        {
+            if (_availableWeapons != null && weaponIndex >= 0 && weaponIndex < _availableWeapons.Count && _availableWeapons[weaponIndex] != null)
+            {
+                return _availableWeapons[weaponIndex];
+            }
+            return _currentWeapon;
+        }
+
+        // Đồng bộ phát tiếng bắn 3D tới các máy không phải Owner để tránh phát đúp trên máy người bắn
+        [ClientRpc]
+        private void PlayRemoteFireAudioClientRpc(int weaponIndex)
+        {
+            if (IsOwner) return;
+
+            WeaponData weaponData = GetWeaponDataForRemoteAudio(weaponIndex);
+            if (weaponData == null) return;
+
+            AudioClip clip = weaponData.GetRandomFireSound();
+            if (clip == null) return;
+
+            EnsureRemoteAudioSource();
+            if (_remoteAudioSource != null)
+            {
+                _remoteAudioSource.pitch = weaponData.GetRandomPitch();
+                _remoteAudioSource.PlayOneShot(clip, weaponData.FireVolume);
+            }
+        }
+
+        // Chỉ gửi RPC âm thanh nạp đạn khi đang ở chế độ Online (Offline không gọi RPC)
+        private void NotifyRemoteReloadAudio(bool isStarting)
+        {
+            if (GameModeHelper.IsOffline || !IsSpawned || !IsOwner) return;
+            ReloadAudioServerRpc(isStarting, _currentWeaponIndex);
+        }
+
+        [ServerRpc]
+        private void ReloadAudioServerRpc(bool isStarting, int weaponIndex)
+        {
+            PlayRemoteReloadAudioClientRpc(isStarting, weaponIndex);
+        }
+
+        // Phát hoặc ngắt tiếng nạp đạn 3D trên máy đồng đội (!IsOwner)
+        [ClientRpc]
+        private void PlayRemoteReloadAudioClientRpc(bool isStarting, int weaponIndex)
+        {
+            if (IsOwner) return;
+
+            EnsureRemoteAudioSource();
+            if (_remoteAudioSource == null) return;
+
+            if (!isStarting)
+            {
+                if (_remoteAudioSource.isPlaying)
+                {
+                    _remoteAudioSource.Stop();
+                }
+                return;
+            }
+
+            WeaponData weaponData = GetWeaponDataForRemoteAudio(weaponIndex);
+            if (weaponData == null || weaponData.ReloadSound == null) return;
+
+            _remoteAudioSource.pitch = 1f;
+            _remoteAudioSource.clip = weaponData.ReloadSound;
+            _remoteAudioSource.Play();
+        }
+
+
+
+        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+
+        {
+
             RuntimeWeapon rw = GetRuntimeWeaponByIndex(weaponIndex);
+
             if (rw == null) return;
+
+
 
             WeaponData weaponToUse = rw.BaseData;
 
-            if (_playerHealth != null && (_playerHealth.IsDowned.Value || _playerHealth.IsDead.Value))
+
+
+            if (_playerHealth != null)
+
             {
-                return;
+
+                bool isDownedOrDead = _playerHealth.IsSpawned
+
+                    ? (_playerHealth.IsDowned.Value || _playerHealth.IsDead.Value)
+
+                    : (_playerHealth.IsDownedValue || _playerHealth.IsDeadValue);
+
+
+
+                if (isDownedOrDead) return;
+
             }
 
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove())
-            {
-                return;
-            }
 
-            // Kiểm tra tính hợp lệ của clientOrigin so với vị trí người chơi trên Server (Mục 2.1.1 điểm 4)
-            if (Vector3.Distance(clientOrigin, transform.position) > _maxAllowedShootOriginDistance)
-            {
-                Debug.LogWarning($"[WeaponController] Phát hiện phát bắn không hợp lệ từ Client {OwnerClientId}: origin cách vị trí server {Vector3.Distance(clientOrigin, transform.position):F2}m > {_maxAllowedShootOriginDistance}m. Bỏ qua phát bắn.");
-                return;
-            }
 
             // Tính sát thương kết hợp Nâng Cấp Toàn Cục và Bùa Cuồng Nộ nếu có
-            float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;
+
+            float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetration;
+
             int pellets = weaponToUse.PelletCount;
+
             float range = weaponToUse.Range;
 
+
+
             for (int i = 0; i < pellets; i++)
+
             {
+
                 Vector3 shootDir = CalculateSpreadDirection(baseDirection, weaponToUse.Spread, seed + i);
 
-                if (Physics.Raycast(clientOrigin, shootDir, out var hit, range,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+
+
+                if (PerformRaycastFiltered(clientOrigin, shootDir, range, out var hit))
+
                 {
+
                     // 1. Kiểm tra Friendly Fire (đồng đội)
+
                     if (hit.collider.CompareTag("Player") || hit.collider.GetComponentInParent<PlayerMovement>() != null)
+
                     {
+
                         var hitHealth = hit.collider.GetComponentInParent<Health>();
-                        if (hitHealth != null && hitHealth.NetworkObjectId != NetworkObjectId)
+
+                        if (hitHealth != null && hitHealth == _playerHealth)
+
                         {
-                            if (GameModeHelper.IsOffline)
-                                SpawnImpactEffectInternal(hit.point, hit.normal, true);
-                            else
-                                SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
-                            continue;
+
+                            continue; // Bỏ qua chính bản thân
+
                         }
+
+
+
+                        if (hitHealth != null && hitHealth.NetworkObjectId != NetworkObjectId)
+
+                        {
+
+                            if (GameModeHelper.IsOffline || !IsSpawned)
+
+                                SpawnImpactEffectInternal(hit.point, hit.normal, true);
+
+                            else
+
+                                SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
+
+                            continue;
+
+                        }
+
                     }
+
+
 
                     // 2. Tính sát thương (kết hợp Global Stats và Modifier toàn cục)
+
                     float attackDamage = rw.CalculateAttackDamage(
-                        GlobalDamageMultiplierNet.Value,
-                        GlobalAttackSpeedMultiplierNet.Value,
-                        GlobalArmorPenetrationNet.Value,
-                        GlobalCritChanceBonusNet.Value,
-                        GlobalCritMultiplierBonusNet.Value,
+
+                        GlobalDamageMultiplier,
+
+                        GlobalAttackSpeedMultiplier,
+
+                        GlobalArmorPenetration,
+
+                        GlobalCritChanceBonus,
+
+                        GlobalCritMultiplierBonus,
+
                         _globalModifiers,
+
                         out bool isCrit
+
                     );
 
+
+
                     // 3. Nhân hệ số bùa Cuồng nộ (BerserkerCharm +30%) nếu có
+
                     if (_buffManager != null)
+
                     {
+
                         attackDamage *= _buffManager.DamageMultiplier;
+
                     }
+
+
 
                     // 4. Đóng gói DamagePayload gửi sang mục tiêu
+
                     var hitbox = hit.collider.GetComponent<HitboxIdentifier>();
+
                     if (hitbox != null)
+
                     {
+
+                        var targetDamageable = hitbox.Damageable;
+                        bool wasDeadBefore = targetDamageable != null && targetDamageable.IsDead;
+
                         var payload = new DamagePayload(attackDamage, armorPen, hitbox.Type, OwnerClientId);
+
                         hitbox.ForwardDamage(payload);
 
-                        rw.NotifyHit(payload, hitbox.Damageable, _globalModifiers);
 
-                        if (GameModeHelper.IsOffline)
+
+                        rw.NotifyHit(payload, targetDamageable, _globalModifiers);
+
+                        bool isKill = !wasDeadBefore && (targetDamageable != null && targetDamageable.IsDead);
+                        if (isKill)
                         {
+                            HandleLethalShotJuice(weaponToUse, shootDir, hit.collider.gameObject);
+                        }
+
+
+
+                        if (GameModeHelper.IsOffline || !IsSpawned)
+
+                        {
+
                             OnHitTargetConfirmed?.Invoke(hitbox.Type == HitboxType.Head);
+
                             SpawnImpactEffectInternal(hit.point, hit.normal, true);
+
                         }
+
                         else
+
                         {
+
                             NotifyHitConfirmClientRpc(hitbox.Type == HitboxType.Head);
+
                             SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
+
                         }
+
                     }
+
                     else
+
                     {
+
                         var damageable = hit.collider.GetComponentInParent<IDamageable>();
+
                         if (damageable != null && !damageable.IsPlayerTarget)
+
                         {
+
+                            bool wasDeadBefore = damageable.IsDead;
+
                             var payload = new DamagePayload(attackDamage, armorPen, HitboxType.Torso, OwnerClientId);
+
                             damageable.TakeDamage(payload);
+
+
 
                             rw.NotifyHit(payload, damageable, _globalModifiers);
 
-                            if (GameModeHelper.IsOffline)
+                            bool isKill = !wasDeadBefore && damageable.IsDead;
+                            if (isKill)
                             {
+                                HandleLethalShotJuice(weaponToUse, shootDir, hit.collider.gameObject);
+                            }
+
+
+
+                            if (GameModeHelper.IsOffline || !IsSpawned)
+
+                            {
+
                                 OnHitTargetConfirmed?.Invoke(false);
+
                                 SpawnImpactEffectInternal(hit.point, hit.normal, true);
+
                             }
+
                             else
+
                             {
+
                                 NotifyHitConfirmClientRpc(false);
+
                                 SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
+
                             }
+
                         }
+
                         else
+
                         {
-                            if (GameModeHelper.IsOffline)
-                                SpawnImpactEffectInternal(hit.point, hit.normal, false);
+
+                            if (GameModeHelper.IsOffline || !IsSpawned)
+
+                                SpawnImpactEffectInternal(hit.point, hit.normal, false, hit.collider != null ? hit.collider.transform : null);
+
                             else
+
                                 SpawnImpactEffectClientRpc(hit.point, hit.normal, false);
+
                         }
+
                     }
+
+                }
+
+            }
+
+        }
+
+
+
+        private RuntimeWeapon GetRuntimeWeaponByIndex(int index)
+
+        {
+
+            if (_runtimeWeapons != null && index >= 0 && index < _runtimeWeapons.Count)
+
+            {
+
+                return _runtimeWeapons[index];
+
+            }
+
+            return CurrentRuntimeWeapon;
+
+        }
+
+
+
+        // ================= NÂNG CẤP VŨ KHÍ TOÀN CỤC (GLOBAL WEAPON UPGRADES) =================
+
+
+
+        /// <summary>
+
+        /// Nâng cấp chỉ số toàn cục cho mọi vũ khí (Server-Authoritative). Khi đổi súng vẫn giữ nguyên!
+
+        /// Hỗ trợ đầy đủ Max Caps để tránh vượt ngưỡng cân bằng game.
+
+        /// </summary>
+
+        public void ApplyGlobalWeaponUpgradeServer(
+
+            float bonusDamagePercent = 0f,
+
+            float bonusApsPercent = 0f,
+
+            float bonusArmorPen = 0f,
+
+            float bonusCritChance = 0f,
+
+            float bonusCritMultiplier = 0f,
+
+            float bonusReloadSpeedPercent = 0f,
+
+            float bonusAccuracyPercent = 0f,
+
+            float bonusMagPercent = 0f,
+
+            float bonusRecoilReduction = 0f
+
+        )
+
+        {
+
+            if (!GameModeHelper.IsServerOrOffline)
+
+            {
+
+                Debug.LogWarning("[WeaponController] Chỉ Server hoặc Offline mới có quyền nâng cấp vũ khí!");
+
+                return;
+
+            }
+
+
+
+            if (IsSpawned)
+
+            {
+
+                GlobalDamageMultiplierNet.Value = Mathf.Min(MAX_DAMAGE_MULTIPLIER, GlobalDamageMultiplierNet.Value + bonusDamagePercent);
+
+                GlobalAttackSpeedMultiplierNet.Value = Mathf.Min(MAX_APS_MULTIPLIER, GlobalAttackSpeedMultiplierNet.Value + bonusApsPercent);
+
+                GlobalArmorPenetrationNet.Value = Mathf.Min(MAX_ARMOR_PENETRATION, GlobalArmorPenetrationNet.Value + bonusArmorPen);
+
+                GlobalCritChanceBonusNet.Value = Mathf.Clamp(GlobalCritChanceBonusNet.Value + bonusCritChance, 0f, MAX_CRIT_CHANCE);
+
+                GlobalCritMultiplierBonusNet.Value = Mathf.Min(MAX_CRIT_MULTIPLIER, GlobalCritMultiplierBonusNet.Value + bonusCritMultiplier);
+
+                GlobalReloadSpeedMultiplierNet.Value = Mathf.Min(MAX_RELOAD_SPEED_MULTIPLIER, GlobalReloadSpeedMultiplierNet.Value + bonusReloadSpeedPercent);
+
+                GlobalAccuracyBonusNet.Value = Mathf.Clamp(GlobalAccuracyBonusNet.Value + bonusAccuracyPercent, 0f, MAX_ACCURACY_BONUS);
+
+                GlobalBonusMagPercentNet.Value = Mathf.Clamp(GlobalBonusMagPercentNet.Value + bonusMagPercent, 0f, MAX_BONUS_MAG_PERCENT);
+
+                GlobalRecoilReductionNet.Value = Mathf.Clamp(GlobalRecoilReductionNet.Value + bonusRecoilReduction, 0f, MAX_RECOIL_REDUCTION);
+
+                GlobalUpgradeLevelNet.Value += 1;
+
+            }
+
+
+
+            _rawGlobalDamageMultiplier = Mathf.Min(MAX_DAMAGE_MULTIPLIER, _rawGlobalDamageMultiplier + bonusDamagePercent);
+
+            _rawGlobalAttackSpeedMultiplier = Mathf.Min(MAX_APS_MULTIPLIER, _rawGlobalAttackSpeedMultiplier + bonusApsPercent);
+
+            _rawGlobalArmorPenetration = Mathf.Min(MAX_ARMOR_PENETRATION, _rawGlobalArmorPenetration + bonusArmorPen);
+
+            _rawGlobalCritChanceBonus = Mathf.Clamp(_rawGlobalCritChanceBonus + bonusCritChance, 0f, MAX_CRIT_CHANCE);
+
+            _rawGlobalCritMultiplierBonus = Mathf.Min(MAX_CRIT_MULTIPLIER, _rawGlobalCritMultiplierBonus + bonusCritMultiplier);
+
+            _rawGlobalReloadSpeedMultiplier = Mathf.Min(MAX_RELOAD_SPEED_MULTIPLIER, _rawGlobalReloadSpeedMultiplier + bonusReloadSpeedPercent);
+
+            _rawGlobalAccuracyBonus = Mathf.Clamp(_rawGlobalAccuracyBonus + bonusAccuracyPercent, 0f, MAX_ACCURACY_BONUS);
+
+            _rawGlobalBonusMagPercent = Mathf.Clamp(_rawGlobalBonusMagPercent + bonusMagPercent, 0f, MAX_BONUS_MAG_PERCENT);
+
+            _rawGlobalRecoilReduction = Mathf.Clamp(_rawGlobalRecoilReduction + bonusRecoilReduction, 0f, MAX_RECOIL_REDUCTION);
+
+            _rawGlobalUpgradeLevel += 1;
+
+
+
+            if (GameModeHelper.IsOffline || !IsSpawned)
+
+            {
+
+                NotifyWeaponUI();
+
+                OnWeaponUpgraded?.Invoke(GlobalUpgradeLevel);
+
+            }
+
+
+
+            TriggerAmmoChanged();
+
+
+
+            Debug.Log($"[WeaponController] Nâng cấp Vũ khí Toàn Cục lên Level {GlobalUpgradeLevel} " +
+
+                      $"(Dame: {Mathf.RoundToInt(GlobalDamageMultiplier * 100)}%, APS: {Mathf.RoundToInt(GlobalAttackSpeedMultiplier * 100)}%, Reload: {Mathf.RoundToInt(GlobalReloadSpeedMultiplier * 100)}%, RecoilReduc: {Mathf.RoundToInt(GlobalRecoilReduction * 100)}%, Mag: +{Mathf.RoundToInt(GlobalBonusMagPercent * 100)}%)");
+
+        }
+
+
+
+        /// <summary>
+
+        /// Gắn thêm 1 modifier toàn cục có hiệu lực trên mọi khẩu súng.
+
+        /// </summary>
+
+        public void AddGlobalModifierServer(IWeaponModifier modifier)
+
+        {
+
+            if (!GameModeHelper.IsServerOrOffline || modifier == null) return;
+
+            if (!_globalModifiers.Contains(modifier))
+
+            {
+
+                _globalModifiers.Add(modifier);
+
+                Debug.Log($"[WeaponController] Client {OwnerClientId} đã gắn Global Modifier: {modifier.DisplayName}");
+
+            }
+
+        }
+
+
+
+        /// <summary>
+
+        /// Tương thích ngược với lời gọi cũ từ Tế Đàn: Tự động nâng cấp toàn cục cho tất cả vũ khí!
+
+        /// </summary>
+
+        public void UpgradeCurrentWeaponServer(int levels = 1)
+
+        {
+
+            if (!GameModeHelper.IsServerOrOffline) return;
+
+            for (int i = 0; i < levels; i++)
+
+            {
+
+                ApplyGlobalWeaponUpgradeServer(0.20f, 0.08f, 5f, 0.04f, 0.15f);
+
+            }
+
+        }
+
+
+
+        private static int _dropRaycastMask = 0;
+
+        private static int _cachedRaycastMask = 0;
+
+
+
+        /// <summary>
+
+        /// Bắn tia Raycast NonAlloc tối ưu hóa tuyệt đối (0 bytes GC Allocation), loại bỏ collider chính mình.
+
+        /// </summary>
+
+        private bool PerformRaycastFiltered(Vector3 origin, Vector3 direction, float maxRange, out RaycastHit hitResult)
+
+        {
+
+            hitResult = default;
+
+            if (_cachedRaycastMask == 0)
+
+            {
+
+                _cachedRaycastMask = ~LayerMask.GetMask("Viewmodel", "PlayerBody");
+
+            }
+
+
+
+            int hitCount = Physics.RaycastNonAlloc(origin, direction, ZeroGcHitscanBuffer.HitBuffer, maxRange, _cachedRaycastMask, QueryTriggerInteraction.Ignore);
+
+            if (hitCount <= 0) return false;
+
+
+
+            Transform playerRoot = transform.root;
+
+            float closestDist = float.MaxValue;
+
+            bool foundValid = false;
+
+
+
+            for (int i = 0; i < hitCount; i++)
+
+            {
+
+                var h = ZeroGcHitscanBuffer.HitBuffer[i];
+
+                if (h.collider == null) continue;
+
+
+
+                // Bỏ qua tất cả các collider thuộc về chính nhân vật người chơi (CharacterController, Head Hitbox, v.v.)
+
+                Transform colRoot = h.collider.transform.root;
+
+                if (colRoot == playerRoot)
+
+                {
+
+                    continue;
+
+                }
+
+
+
+                if (h.distance < closestDist)
+
+                {
+
+                    closestDist = h.distance;
+
+                    hitResult = h;
+
+                    foundValid = true;
+
+                }
+
+            }
+
+
+
+            return foundValid;
+
+        }
+
+
+
+        private Vector3 GetMuzzlePosition()
+
+        {
+
+            Vector3 candidatePos = Vector3.zero;
+
+            bool hasValidSocket = false;
+
+
+
+            // 1. Lấy từ Socket Muzzle của ViewModel đang cầm trên tay
+
+            if (_weaponMuzzlePoint != null && _weaponMuzzlePoint.gameObject.activeInHierarchy)
+
+            {
+
+                candidatePos = _weaponMuzzlePoint.position;
+
+                hasValidSocket = true;
+
+            }
+
+            // 2. Tự động tìm lại Socket Muzzle trong ViewModel hiện tại nếu bị mất liên kết
+
+            else if (_currentViewmodelInstance != null)
+
+            {
+
+                var mz = FindMuzzlePoint(_currentViewmodelInstance.transform);
+
+                if (mz != null)
+
+                {
+
+                    _weaponMuzzlePoint = mz;
+
+                    candidatePos = mz.position;
+
+                    hasValidSocket = true;
+
+                }
+
+            }
+
+
+
+            // Xác thực Socket: đảm bảo nòng súng thực sự nằm phía trước Camera (tránh trường hợp model bị xoay ngược vào mặt)
+
+            if (hasValidSocket && _playerCamera != null)
+
+            {
+
+                float forwardDist = Vector3.Dot(candidatePos - _playerCamera.transform.position, _playerCamera.transform.forward);
+
+                if (forwardDist >= 0.12f)
+
+                {
+
+                    return candidatePos;
+
+                }
+
+            }
+
+            else if (hasValidSocket)
+
+            {
+
+                return candidatePos;
+
+            }
+
+
+
+            // 3. Fallback chuẩn xác vị trí cầm súng (phía trước dưới bên phải camera)
+
+            if (_playerCamera != null)
+
+            {
+
+                return _playerCamera.transform.position 
+
+                       + _playerCamera.transform.forward * 0.55f 
+
+                       + _playerCamera.transform.right * 0.22f 
+
+                       - _playerCamera.transform.up * 0.16f;
+
+            }
+
+
+
+            return transform.position + Vector3.up * 1.5f;
+
+        }
+
+
+
+        private Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
+
+        {
+
+            if (spread <= 0.001f) return baseDirection.normalized;
+
+
+
+            var prng = new System.Random(seed);
+
+            float angle = (float)(prng.NextDouble() * Math.PI * 2);
+
+            float radius = (float)(prng.NextDouble() * spread);
+
+
+
+            Vector3 right = Vector3.Cross(baseDirection, Vector3.up).normalized;
+
+            if (right == Vector3.zero) right = Vector3.right;
+
+            Vector3 up = Vector3.Cross(right, baseDirection).normalized;
+
+
+
+            Vector3 offset = (right * Mathf.Cos(angle) + up * Mathf.Sin(angle)) * radius;
+
+            return (baseDirection + offset).normalized;
+
+        }
+
+
+
+        private void SpawnCosmeticBullet(Vector3 start, Vector3 end)
+        {
+            var pool = WeaponFxPool.GetOrCreate();
+            if (pool != null)
+            {
+                if (_currentWeapon != null && _currentWeapon.EnableJuiceEffects)
+                {
+                    float speed = GetBulletSpeedForCurrentWeapon();
+                    pool.PlayShortTracer(start, end, speed, _currentWeapon.TracerLength, _currentWeapon.TracerSpeedJitter);
+                }
+                else
+                {
+                    pool.PlayTracer(start, end, _tracerDuration > 0.001f ? _tracerDuration : 0.045f);
                 }
             }
         }
 
-        private RuntimeWeapon GetRuntimeWeaponByIndex(int index)
+        private void SpawnMuzzleFlash(Vector3 muzzlePos)
         {
-            if (_runtimeWeapons != null && index >= 0 && index < _runtimeWeapons.Count)
+            var pool = WeaponFxPool.GetOrCreate();
+            if (pool != null && _weaponMuzzlePoint != null)
             {
-                return _runtimeWeapons[index];
-            }
-            return CurrentRuntimeWeapon;
-        }
-
-        // ================= NÂNG CẤP VŨ KHÍ TOÀN CỤC (GLOBAL WEAPON UPGRADES) =================
-
-        /// <summary>
-        /// Nâng cấp chỉ số toàn cục cho mọi vũ khí (Server-Authoritative). Khi đổi súng vẫn giữ nguyên!
-        /// </summary>
-        public void ApplyGlobalWeaponUpgradeServer(
-            float bonusDamagePercent = 0.15f,
-            float bonusApsPercent = 0.10f,
-            float bonusArmorPen = 5f,
-            float bonusCritChance = 0.05f,
-            float bonusCritMultiplier = 0.2f
-        )
-        {
-            if (!GameModeHelper.IsServerOrOffline)
-            {
-                Debug.LogWarning("[WeaponController] Chỉ Server mới có quyền nâng cấp vũ khí!");
-                return;
-            }
-
-            GlobalDamageMultiplierNet.Value += bonusDamagePercent;
-            GlobalAttackSpeedMultiplierNet.Value += bonusApsPercent;
-            GlobalArmorPenetrationNet.Value += bonusArmorPen;
-            GlobalCritChanceBonusNet.Value = Mathf.Clamp01(GlobalCritChanceBonusNet.Value + bonusCritChance);
-            GlobalCritMultiplierBonusNet.Value += bonusCritMultiplier;
-            GlobalUpgradeLevelNet.Value += 1;
-
-            Debug.Log($"[WeaponController] Client {OwnerClientId} nâng cấp Vũ khí Toàn Cục lên Level {GlobalUpgradeLevelNet.Value} " +
-                      $"(Dame: +{Mathf.RoundToInt(bonusDamagePercent * 100)}%, APS: +{Mathf.RoundToInt(bonusApsPercent * 100)}%, Pen: +{bonusArmorPen})");
-        }
-
-        /// <summary>
-        /// Gắn thêm 1 modifier toàn cục có hiệu lực trên mọi khẩu súng.
-        /// </summary>
-        public void AddGlobalModifierServer(IWeaponModifier modifier)
-        {
-            if (!GameModeHelper.IsServerOrOffline || modifier == null) return;
-            if (!_globalModifiers.Contains(modifier))
-            {
-                _globalModifiers.Add(modifier);
-                Debug.Log($"[WeaponController] Client {OwnerClientId} đã gắn Global Modifier: {modifier.DisplayName}");
+                float duration = _currentWeapon != null ? _currentWeapon.FlashDuration : 0.04f;
+                GameObject customPrefab = _currentWeapon != null ? _currentWeapon.MuzzleFlashPrefab : null;
+                pool.PlayMuzzleFlash(_weaponMuzzlePoint, customPrefab, duration);
             }
         }
 
-        /// <summary>
-        /// Tương thích ngược với lời gọi cũ từ Tế Đàn: Tự động nâng cấp toàn cục cho tất cả vũ khí!
-        /// </summary>
-        public void UpgradeCurrentWeaponServer(int levels = 1)
+
+
+        private float GetBulletSpeedForCurrentWeapon()
+
         {
-            if (!GameModeHelper.IsServerOrOffline) return;
-            for (int i = 0; i < levels; i++)
+
+            if (_currentWeapon == null) return 220f;
+
+            switch (_currentWeapon.WeaponId.ToLower())
+
             {
-                ApplyGlobalWeaponUpgradeServer(0.20f, 0.08f, 5f, 0.04f, 0.15f);
+
+                case "shotgun": return 175f;
+
+                case "rifle":   return 280f;
+
+                case "smg":     return 220f;
+
+                default:        return 200f; // Pistol
+
+            }
+
+        }
+
+
+
+        [ClientRpc]
+
+        private void NotifyHitConfirmClientRpc(bool isHeadshot)
+
+        {
+
+            if (IsOwner)
+
+            {
+
+                OnHitTargetConfirmed?.Invoke(isHeadshot);
+
+            }
+
+        }
+
+
+
+        private void SpawnImpactEffectInternal(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh, Transform hitTransform = null)
+        {
+            var pool = WeaponFxPool.GetOrCreate();
+            if (pool != null)
+            {
+                pool.PlayImpact(hitPoint, hitNormal, isFlesh);
+                if (!isFlesh && _currentWeapon != null && _currentWeapon.EnableJuiceEffects && _currentWeapon.EnableDecals)
+                {
+                    pool.SpawnBulletDecal(hitPoint, hitNormal, hitTransform, _currentWeapon.BulletDecalPrefab);
+                }
             }
         }
 
-        private Vector3 GetMuzzlePosition()
+        private void HandleLethalShotJuice(WeaponData weapon, Vector3 shootDir, GameObject hitObject)
         {
-            if (_weaponMuzzlePoint != null)
+            if (weapon == null || !weapon.EnableJuiceEffects) return;
+
+            // 1. Slow-Motion Hit Stop trên máy người bắn
+            if (weapon.EnableKillSlowMo)
             {
-                return _weaponMuzzlePoint.position;
+                if (GameModeHelper.IsOffline || !IsSpawned || IsOwner)
+                {
+                    Hellfire.Core.TimeDilationManager.TriggerSlowMo(weapon.KillSlowMoScale, weapon.KillSlowMoDuration);
+                }
+                else
+                {
+                    TriggerKillSlowMoClientRpc(weapon.KillSlowMoScale, weapon.KillSlowMoDuration);
+                }
             }
-            return _playerCamera != null ? _playerCamera.transform.position + _playerCamera.transform.forward * 0.5f : transform.position;
-        }
 
-        private Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
-        {
-            if (spread <= 0.001f) return baseDirection.normalized;
-
-            var prng = new System.Random(seed);
-            float angle = (float)(prng.NextDouble() * Math.PI * 2);
-            float radius = (float)(prng.NextDouble() * spread);
-
-            Vector3 right = Vector3.Cross(baseDirection, Vector3.up).normalized;
-            if (right == Vector3.zero) right = Vector3.right;
-            Vector3 up = Vector3.Cross(right, baseDirection).normalized;
-
-            Vector3 offset = (right * Mathf.Cos(angle) + up * Mathf.Sin(angle)) * radius;
-            return (baseDirection + offset).normalized;
-        }
-
-        private void DrawCosmeticTracer(Vector3 start, Vector3 end)
-        {
-            StartCoroutine(TracerRoutine(start, end));
-        }
-
-        private IEnumerator TracerRoutine(Vector3 start, Vector3 end)
-        {
-            var tracerObj = new GameObject("Tracer");
-            var line = tracerObj.AddComponent<LineRenderer>();
-            line.startWidth = 0.04f;
-            line.endWidth = 0.01f;
-            line.positionCount = 2;
-            line.SetPosition(0, start);
-            line.SetPosition(1, end);
-
-            line.material = GetOrCreateFxMaterial();
-            line.startColor = new Color(1f, 0.9f, 0.4f, 0.9f);
-            line.endColor = new Color(1f, 0.4f, 0.1f, 0.1f);
-
-            yield return new WaitForSeconds(_tracerDuration);
-            Destroy(tracerObj);
+            // 2. Lực văng quái vật (Death Impulse)
+            if (weapon.EnemyDeathImpulse > 0.01f && hitObject != null)
+            {
+                var enemyFsm = hitObject.GetComponentInParent<Hellfire.AI.EnemyStateMachine>();
+                if (enemyFsm != null)
+                {
+                    enemyFsm.ApplyDeathImpulse(shootDir, weapon.EnemyDeathImpulse);
+                }
+            }
         }
 
         [ClientRpc]
-        private void NotifyHitConfirmClientRpc(bool isHeadshot)
+        private void TriggerKillSlowMoClientRpc(float scale, float duration)
         {
             if (IsOwner)
             {
-                OnHitTargetConfirmed?.Invoke(isHeadshot);
+                Hellfire.Core.TimeDilationManager.TriggerSlowMo(scale, duration);
             }
         }
 
-        private void SpawnImpactEffectInternal(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
+        private static Transform FindEjectionSocket(Transform root)
         {
-            StartCoroutine(ImpactEffectRoutine(hitPoint, hitNormal, isFlesh));
+            if (root == null) return null;
+            if (root.name.Equals("EjectionPort", System.StringComparison.OrdinalIgnoreCase) ||
+                root.name.Equals("ShellEject", System.StringComparison.OrdinalIgnoreCase) ||
+                root.name.Equals("Socket_Shell", System.StringComparison.OrdinalIgnoreCase) ||
+                root.name.Equals("Eject", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return root;
+            }
+
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var found = FindEjectionSocket(root.GetChild(i));
+                if (found != null) return found;
+            }
+            return null;
         }
+
+
+
+        [ClientRpc]
+
+        private void SpawnImpactEffectClientRpc(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
+
+        {
+
+            SpawnImpactEffectInternal(hitPoint, hitNormal, isFlesh);
+
+        }
+
+
+
+        private static Material GetOrCreateFxMaterial()
+
+        {
+
+            if (_cachedFxMaterial == null)
+
+            {
+
+                var s = Shader.Find("Universal Render Pipeline/Unlit");
+
+                if (s == null) s = Shader.Find("Sprites/Default");
+
+                if (s != null)
+
+                {
+
+                    _cachedFxMaterial = new Material(s);
+
+                    _cachedFxMaterial.color = new Color(1f, 0.9f, 0.4f, 1f);
+
+                }
+
+            }
+
+            return _cachedFxMaterial;
+
+        }
+
+
+
+        private void NotifyWeaponUI()
+
+        {
+
+            if (_currentWeapon != null)
+
+            {
+
+                string displayName = _currentWeapon.WeaponName;
+
+                int lvl = GlobalUpgradeLevel;
+
+                if (lvl > 0)
+
+                {
+
+                    displayName += $" +{lvl}";
+
+                }
+
+
+
+                OnWeaponChanged?.Invoke(displayName);
+
+                OnWeaponSwitched?.Invoke(displayName);
+
+                TriggerAmmoChanged();
+
+            }
+
+        }
+
+    
+        // ================= OOP WEAPON ARCHITECTURE EVENT HANDLERS =================
+
+        private void HandleActiveWeaponAmmoChanged(int currentAmmo, int maxAmmo)
+        {
+            _currentAmmo = currentAmmo;
+            if (CurrentRuntimeWeapon != null)
+            {
+                CurrentRuntimeWeapon.CurrentAmmo = currentAmmo;
+                if (_activeWeapon != null)
+                {
+                    CurrentRuntimeWeapon.ReserveAmmo = _activeWeapon.ReserveAmmo;
+                }
+            }
+            TriggerAmmoChanged();
+        }
+
+        private void HandleActiveWeaponReloadStarted()
+        {
+            _isReloading = true;
+            OnReloadStateChanged?.Invoke(true);
+            NotifyRemoteReloadAudio(true);
+        }
+
+        private void HandleActiveWeaponReloadCompleted()
+        {
+            _isReloading = false;
+            if (_activeWeapon != null)
+            {
+                _currentAmmo = _activeWeapon.CurrentAmmo;
+                if (CurrentRuntimeWeapon != null)
+                {
+                    CurrentRuntimeWeapon.CurrentAmmo = _activeWeapon.CurrentAmmo;
+                    CurrentRuntimeWeapon.ReserveAmmo = _activeWeapon.ReserveAmmo;
+                }
+            }
+            OnReloadStateChanged?.Invoke(false);
+            TriggerAmmoChanged();
+        }
+
+        public void ApplyRecoilKick(WeaponData data, Vector3 shootDirection)
+        {
+            float recoilFactor = Mathf.Clamp(1.0f - GlobalRecoilReduction, 0.30f, 1.0f);
+
+            // 1. Độ giật súng trên tay (ViewModel Kickback)
+            float kickForce = (data != null && data.KickbackForce > 0.001f ? data.KickbackForce : 0.04f) * recoilFactor;
+            float kickAngle = (data != null && data.KickbackAngle > 0.001f ? data.KickbackAngle : 2.5f) * recoilFactor;
+
+            _recoilOffset += new Vector3(0f, 0.005f * recoilFactor, -kickForce);
+            _recoilOffset.y = Mathf.Clamp(_recoilOffset.y, -0.05f, 0.08f);
+            _recoilOffset.z = Mathf.Clamp(_recoilOffset.z, -0.25f, 0.05f);
+
+            _recoilRotation += new Vector3(-kickAngle, UnityEngine.Random.Range(-0.8f, 0.8f) * recoilFactor, UnityEngine.Random.Range(-1f, 1f) * recoilFactor);
+            _recoilRotation.x = Mathf.Clamp(_recoilRotation.x, -25f, 10f);
+            _recoilRotation.y = Mathf.Clamp(_recoilRotation.y, -10f, 10f);
+            _recoilRotation.z = Mathf.Clamp(_recoilRotation.z, -12f, 12f);
+
+            // 2. Độ giật Camera hất lên (Camera Kick)
+            if (_playerMovement != null && data != null)
+            {
+                float pitchKick = data.CameraRecoilPitch * recoilFactor;
+                float yawKick = UnityEngine.Random.Range(-data.CameraRecoilYaw, data.CameraRecoilYaw) * recoilFactor;
+                _playerMovement.AddCameraRecoil(pitchKick, yawKick);
+
+                // 3. Lực đẩy giật lùi nhân vật (Player Pushback) - tách riêng qua cờ _enableFirePushback
+                if (_enableFirePushback && data.EnableJuiceEffects && data.PlayerPushbackForce > 0.01f)
+                {
+                    float pushbackForce = data.PlayerPushbackForce * recoilFactor;
+                    _playerMovement.AddPushback(-shootDirection * pushbackForce);
+                }
+            }
+        }
+
+        public void OnWeaponHitTarget(RaycastHit hit, Vector3 shootDir, WeaponData data)
+        {
+            bool isEnemy = hit.collider.CompareTag("Enemy") ||
+                           hit.collider.GetComponentInParent<EnemyStateMachine>() != null ||
+                           hit.collider.GetComponentInParent<Health>() != null;
+
+            if (isEnemy)
+            {
+                var hitbox = hit.collider.GetComponent<HitboxIdentifier>();
+                bool isHead = hitbox != null && hitbox.Type == HitboxType.Head;
+                OnHitTargetConfirmed?.Invoke(isHead);
+            }
+        }
+
+#pragma warning disable CS0067
+        public event Action OnWeaponFired;
+        public event Action OnKillConfirmed;
+#pragma warning restore CS0067
+
+        public float ActiveReloadDuration => EffectiveReloadTime;
+        public bool IsAimingDownSights { get => _isAiming; set => _isAiming = value; }
+        internal AudioSource PresentationAudioSource => _audioSource;
 
         [ClientRpc]
         public void NotifyKillConfirmedClientRpc()
@@ -659,57 +3407,6 @@ namespace Hellfire.Combat
             if (IsOwner)
             {
                 OnKillConfirmed?.Invoke();
-            }
-        }
-
-        [ClientRpc]
-        private void SpawnImpactEffectClientRpc(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
-        {
-            SpawnImpactEffectInternal(hitPoint, hitNormal, isFlesh);
-        }
-
-        private IEnumerator ImpactEffectRoutine(Vector3 pos, Vector3 normal, bool isFlesh)
-        {
-            var spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            spark.transform.position = pos;
-            spark.transform.localScale = Vector3.one * 0.08f;
-            var col = spark.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-
-            var rend = spark.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                rend.sharedMaterial = GetOrCreateFxMaterial();
-                rend.material.color = isFlesh ? new Color(0.9f, 0.1f, 0.1f, 1f) : new Color(1f, 0.8f, 0.2f, 1f);
-            }
-
-            yield return new WaitForSeconds(0.15f);
-            Destroy(spark);
-        }
-
-        private static Material GetOrCreateFxMaterial()
-        {
-            if (_cachedFxMaterial == null)
-            {
-                var s = Shader.Find("Sprites/Default");
-                if (s != null) _cachedFxMaterial = new Material(s);
-            }
-            return _cachedFxMaterial;
-        }
-
-        private void NotifyWeaponUI()
-        {
-            if (_currentWeapon != null)
-            {
-                string displayName = _currentWeapon.WeaponName;
-                int lvl = GlobalUpgradeLevelNet.Value;
-                if (lvl > 0)
-                {
-                    displayName += $" +{lvl}";
-                }
-
-                OnWeaponChanged?.Invoke(displayName);
-                OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
             }
         }
     }

@@ -15,7 +15,12 @@ MonoBehaviour:
   _weaponName: Shotgun
   _weaponId: shotgun
   _weaponIcon: {fileID: 0}
+  _weaponType: 0
   _baseDamage: 6
+  _attackRateAPS: 1.11
+  _armorPenetration: 0
+  _critChance: 0.1
+  _critDamageMultiplier: 1.5
   _headMultiplier: 2
   _torsoMultiplier: 1
   _limbMultiplier: 0.75
@@ -24,12 +29,51 @@ MonoBehaviour:
   _pelletCount: 8
   _spread: 0.08
   _isAutomatic: 0
+  _allowHoldToFire: 1
   _magSize: 6
   _reloadTime: 2.2
-  _adsPosition: {x: 0, y: 0.07, z: 0.41}
-  _viewmodelPrefab: {fileID: 2558497541599566264, guid: 9783e852a6b714492956ae0470a82e16, type: 3}
-  _worldModelPrefab: {fileID: 0}
-  _fireSound: {fileID: 8300000, guid: 765958ab2856596b97384b10dffd814b, type: 3}
-  _reloadSound: {fileID: 8300000, guid: c119b471aa6c5cd8892281fae249b386, type: 3}
-  _equipSound: {fileID: 8300000, guid: 4e5d1d75806a51d983ec0c1602f7caf1, type: 3}
+  _meleeRange: 2.5
+  _meleeSwingAngle: 70
+  _viewmodelPrefab: {fileID: 1474349671096700415, guid: 3beaf72cfeb31554bbfe6d4946356df5, type: 3}
+  _worldModelPrefab: {fileID: 1474349671096700401, guid: 5756cafaaf8f4cf8b528b58e6b4eeb05, type: 3}
+  _muzzleFlashPrefab: {fileID: 0}
+  _tracerPrefab: {fileID: 0}
+  _impactEffectPrefab: {fileID: 0}
+  _fleshImpactEffectPrefab: {fileID: 0}
+  _casingPrefab: {fileID: 0}
+  _viewmodelOffset: {x: 0, y: -0.05, z: 0.15}
+  _viewmodelRotation: {x: 0, y: 0, z: 0}
+  _hasAds: 1
+  _adsOffset: {x: -0.25, y: 0.05, z: 0.05}
+  _adsFov: 65
+  _adsSpreadMultiplier: 0.35
+  _kickbackForce: 0.12
+  _kickbackAngle: 6
+  _cameraRecoilPitch: 3
+  _cameraRecoilYaw: 0.65
+  _recoilRecoverySpeed: 9
+  _effectiveRange: 30
+  _minDamageMultiplier: 0.3
+  _enableJuiceEffects: 1
+  _useMuzzleFlash: 1
+  _flashDuration: 0.04
+  _spreadDegrees: 5.0
+  _tracerSpeedJitter: 0.1
+  _tracerLength: 3.5
+  _playerPushbackForce: 4.0
+  _enableShellEjection: 1
+  _shellPrefab: {fileID: 0}
+  _shellEjectionVelocity: {x: 3, y: 2.5, z: 0}
+  _enableDecals: 1
+  _bulletDecalPrefab: {fileID: 0}
+  _enableKillSlowMo: 1
+  _killSlowMoScale: 0.25
+  _killSlowMoDuration: 0.3
+  _enemyDeathImpulse: 25.0
+  _fireSound: {fileID: 8300000, guid: 78ba789ad898b1a4190dde130a370a2c, type: 3}
+  _fireSounds: []
+  _fireVolume: 0.95
+  _firePitchVariation: {x: 0.95, y: 1.05}
+  _reloadSound: {fileID: 8300000, guid: 8972c065874019e4c97191c630971ce9, type: 3}
   _emptySound: {fileID: 0}
+  _meleeSwingSound: {fileID: 0}
