@@ -23,7 +23,7 @@ namespace Hellfire
         /// </summary>
         public static bool IsOffline =>
             ForceOfflineMode ||
-            OfflineManager.Instance != null ||
+            (OfflineManager.Instance != null && OfflineManager.Instance.isActiveAndEnabled) ||
             (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
 
         /// <summary>

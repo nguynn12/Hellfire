@@ -27,6 +27,19 @@ namespace Hellfire.Core
             DontDestroyOnLoad(gameObject);
         }
 
+        private void OnEnable()
+        {
+            if (Instance == null)
+            {
+                Instance = this;
+                DontDestroyOnLoad(gameObject);
+            }
+            else if (Instance != this)
+            {
+                Destroy(gameObject);
+            }
+        }
+
         public static TimeDilationManager GetOrCreate()
         {
             if (Instance == null)
@@ -104,17 +117,30 @@ namespace Hellfire.Core
 
         private void OnDisable()
         {
+            if (Instance != this) return;
+            StopAllCoroutines();
+            _slowMoCoroutine = null;
             ResetTimeScale();
+            Instance = null;
         }
 
         private void OnDestroy()
         {
+            if (Instance != this) return;
+            StopAllCoroutines();
+            _slowMoCoroutine = null;
             ResetTimeScale();
+            Instance = null;
         }
 
         private void OnApplicationQuit()
         {
-            ResetTimeScale();
+            if (Instance == this)
+            {
+                StopAllCoroutines();
+                _slowMoCoroutine = null;
+                ResetTimeScale();
+            }
         }
 
         private static void ResetTimeScale()

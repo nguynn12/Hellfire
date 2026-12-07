@@ -18,25 +18,47 @@ namespace Hellfire.UI
     public class ShrineChoiceModalUI : MonoBehaviour
     {
         public static ShrineChoiceModalUI Instance { get; private set; }
+        private static int _escapeConsumedFrame = -1;
+        private static int _interactConsumedFrame = -1;
+        public static bool ConsumedEscapeThisFrame => _escapeConsumedFrame == Time.frameCount;
+        public static bool ConsumedInteractThisFrame => _interactConsumedFrame == Time.frameCount;
 
         [Header("UI Panel Elements")]
         [SerializeField] private GameObject _panelRoot;
         [SerializeField] private TextMeshProUGUI _headerTitleText;
         [SerializeField] private TextMeshProUGUI _headerSubtitleText;
+        [SerializeField] private TMP_Text _gemCountText;
+        [SerializeField] private Image _gemIconImage;
+        [SerializeField] private Button _rerollButton;
+        [SerializeField] private TMP_Text _rerollButtonText;
+        [SerializeField] private Button _backdropButton;
 
         [Header("Choice Cards (3 Slots)")]
         [SerializeField] private GameObject[] _cardContainers = new GameObject[3];
         [SerializeField] private Image[] _cardBgImages = new Image[3];
         [SerializeField] private TextMeshProUGUI[] _cardBadges = new TextMeshProUGUI[3];
         [SerializeField] private TextMeshProUGUI[] _cardStarTexts = new TextMeshProUGUI[3];
+        [SerializeField] private Image[] _cardStarImages = new Image[9];
         [SerializeField] private TextMeshProUGUI[] _cardTitles = new TextMeshProUGUI[3];
         [SerializeField] private TextMeshProUGUI[] _cardDescriptions = new TextMeshProUGUI[3];
         [SerializeField] private Button[] _cardButtons = new Button[3];
+
+        private static readonly Color StarLitColor = new Color32(245, 215, 142, 255);      // #F5D78E
+        private static readonly Color StarEmptyColor = new Color(0.278f, 0.333f, 0.412f, 0.45f); // #475569 @ 45%
+        private static readonly Color BadgeLabelColor = new Color32(248, 250, 252, 255);   // #F8FAFC
+        private static readonly Color CardBgDefaultColor = new Color(0.078f, 0.098f, 0.137f, 0.90f); // #141923 @ 90%
+        private static readonly Color CardBgRareColor = new Color(0.063f, 0.106f, 0.165f, 0.90f);
+        private static readonly Color CardBgLegendaryColor = new Color(0.118f, 0.102f, 0.063f, 0.92f);
+        private static readonly Color GemEnoughColor = new Color32(56, 189, 248, 255);     // #38BDF8
+        private static readonly Color GemInsufficientColor = new Color32(248, 113, 113, 255); // #F87171
 
         private Action<int> _onChoiceSelectedCallback;
         private Action _onRerollCallback;
         private Action _onCloseCallback;
         private bool _isOpen = false;
+        private bool _managedByHudRoot = false;
+        private bool _buttonsBound = false;
+        private int _openedFrame = -1;
         private List<UpgradeOptionData> _currentOptions = new List<UpgradeOptionData>();
 
         private ShrineType _shrineType = ShrineType.BodyShrine;
@@ -49,6 +71,12 @@ namespace Hellfire.UI
         private Texture2D _frameMidTex;
         private Texture2D _buttonTex;
         private PlayerStats _cachedPlayerStats;
+        private string _fallbackCrystalCountText;
+        private string _fallbackSubtitleText;
+        private string _fallbackUpgradeButtonText;
+        private string _fallbackRerollText;
+        private GUIContent _fallbackUpgradeButtonContent;
+        private GUIContent _fallbackRerollContent;
 
         private bool _stylesInit = false;
         private GUIStyle _fallbackTitleStyle;
@@ -66,14 +94,28 @@ namespace Hellfire.UI
 
         public bool IsOpen => _isOpen;
 
+        /// <summary>
+        /// Đánh dấu modal do UIHudRoot quản lý để ShrineChoiceModal và WeaponChoiceModal có thể cùng tồn tại trong UI_HUD.
+        /// </summary>
+        public void SetManagedByHudRoot(bool managed)
+        {
+            _managedByHudRoot = managed;
+        }
+
         private void Awake()
         {
-            if (Instance != null && Instance != this)
+            bool managed = _managedByHudRoot || GetComponentInParent<UIHudRoot>() != null;
+            _managedByHudRoot = managed;
+
+            if (!managed && Instance != null && Instance != this)
             {
                 Destroy(gameObject);
                 return;
             }
-            Instance = this;
+            if (Instance == null)
+            {
+                Instance = this;
+            }
 
             _redCrystalTex = Resources.Load<Texture2D>("GUI_Parts/RedCrystal");
             _greenCrystalTex = Resources.Load<Texture2D>("GUI_Parts/GreenCrystal");
@@ -82,20 +124,29 @@ namespace Hellfire.UI
             _buttonTex = Resources.Load<Texture2D>("GUI_Parts/Gui_parts/button");
 
             EnsureUIHierarchy();
-            if (_panelRoot != null) InfernalTheme.UseBodyFonts(_panelRoot.transform);
-            InfernalTheme.Display(_headerTitleText);
-        }
-
-        private void Start()
-        {
-            if (!_isOpen && _panelRoot != null)
+            BindModalButtons();
+            if (_panelRoot != null)
             {
                 _panelRoot.SetActive(false);
             }
         }
 
+        private void Start()
+        {
+            if (_panelRoot != null)
+            {
+                _panelRoot.SetActive(false);
+            }
+        }
+
+        private void OnDisable()
+        {
+            CleanupModalState();
+        }
+
         private void OnDestroy()
         {
+            CleanupModalState();
             if (Instance == this) Instance = null;
         }
 
@@ -122,9 +173,15 @@ namespace Hellfire.UI
                 {
                     TryReroll();
                 }
-                else if (!GameplayHUD.HandlesPause && Keyboard.current.escapeKey.wasPressedThisFrame)
+                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
-                    CloseModal();
+                    _escapeConsumedFrame = Time.frameCount;
+                    Close(false);
+                }
+                else if (Time.frameCount != _openedFrame && Keyboard.current.eKey.wasPressedThisFrame)
+                {
+                    _interactConsumedFrame = Time.frameCount;
+                    Close(true);
                 }
             }
         }
@@ -143,7 +200,14 @@ namespace Hellfire.UI
             Action onReroll = null,
             Action onClose = null)
         {
+            if (UIHudRoot.Instance != null && !UIHudRoot.Instance.CanOpenChoiceModal())
+            {
+                return;
+            }
+
+            Instance = this;
             EnsureUIHierarchy();
+            BindModalButtons();
 
             _shrineType = shrineType;
             _upgradeCost = upgradeCost;
@@ -152,6 +216,11 @@ namespace Hellfire.UI
             _onChoiceSelectedCallback = onSelected;
             _onRerollCallback = onReroll;
             _onCloseCallback = onClose;
+
+            if (_cachedPlayerStats != null)
+            {
+                _cachedPlayerStats.OnCrystalsChanged -= HandleCrystalsChanged;
+            }
 
             _cachedPlayerStats = PlayerMovement.LocalInstance != null 
                 ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>() 
@@ -163,17 +232,22 @@ namespace Hellfire.UI
                 _cachedPlayerStats.OnCrystalsChanged += HandleCrystalsChanged;
             }
 
+            RefreshFallbackTextCache();
+
             if (_headerTitleText != null) _headerTitleText.text = title;
             if (_headerSubtitleText != null) _headerSubtitleText.text = subtitle;
 
-            var rt = GetComponent<RectTransform>();
-            if (rt != null)
+            if (GetComponent<Canvas>() == null)
             {
-                rt.anchorMin = Vector2.zero;
-                rt.anchorMax = Vector2.one;
-                rt.offsetMin = Vector2.zero;
-                rt.offsetMax = Vector2.zero;
-                rt.localScale = Vector3.one;
+                var rt = GetComponent<RectTransform>();
+                if (rt != null)
+                {
+                    rt.anchorMin = Vector2.zero;
+                    rt.anchorMax = Vector2.one;
+                    rt.offsetMin = Vector2.zero;
+                    rt.offsetMax = Vector2.zero;
+                    rt.localScale = Vector3.one;
+                }
             }
 
             if (_panelRoot != null)
@@ -190,17 +264,22 @@ namespace Hellfire.UI
             }
 
             UpdateCardVisuals();
+            UpdateGemDisplay();
 
             bool hasValidUGUI = (_panelRoot != null && _cardContainers != null && _cardContainers.Length >= 3 && _cardContainers[0] != null);
             if (hasValidUGUI)
             {
                 _isOpen = true;
+                _openedFrame = Time.frameCount;
                 _panelRoot.SetActive(true);
+                if (UIHudRoot.Instance != null)
+                {
+                    UIHudRoot.Instance.RefreshPlayerHudVisibility();
+                }
             }
             else
             {
-                _isOpen = false;
-                if (_panelRoot != null) _panelRoot.SetActive(false);
+                CleanupModalState();
                 return;
             }
 
@@ -216,6 +295,74 @@ namespace Hellfire.UI
         {
             _currentOptions = newOptions ?? new List<UpgradeOptionData>();
             UpdateCardVisuals();
+            UpdateGemDisplay();
+            RefreshFallbackTextCache();
+        }
+
+        private void UpdateGemDisplay()
+        {
+            if (_cachedPlayerStats == null)
+            {
+                _cachedPlayerStats = PlayerMovement.LocalInstance != null
+                    ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>()
+                    : FindAnyObjectByType<PlayerStats>();
+            }
+
+            int crystals = _cachedPlayerStats != null ? _cachedPlayerStats.GetCrystals(_shrineType) : 0;
+
+            if (_gemCountText != null)
+            {
+                _gemCountText.SetText("{0}", crystals);
+                _gemCountText.color = crystals >= _upgradeCost ? GemEnoughColor : GemInsufficientColor;
+            }
+
+            if (_rerollButton != null)
+            {
+                bool canAffordReroll = crystals >= _rerollCost;
+                _rerollButton.interactable = canAffordReroll;
+
+                if (_rerollButtonText == null)
+                {
+                    _rerollButtonText = _rerollButton.GetComponentInChildren<TMP_Text>(true);
+                }
+
+                if (_rerollButtonText != null)
+                {
+                    _rerollButtonText.color = canAffordReroll ? BadgeLabelColor : GemInsufficientColor;
+                }
+            }
+        }
+
+        private void BindModalButtons()
+        {
+            if (_buttonsBound) return;
+            _buttonsBound = true;
+
+            if (_rerollButton != null)
+            {
+                _rerollButton.onClick.RemoveListener(HandleRerollButtonClicked);
+                _rerollButton.onClick.AddListener(HandleRerollButtonClicked);
+                if (_rerollButtonText == null)
+                {
+                    _rerollButtonText = _rerollButton.GetComponentInChildren<TMP_Text>(true);
+                }
+            }
+
+            if (_backdropButton != null)
+            {
+                _backdropButton.onClick.RemoveListener(HandleBackdropClicked);
+                _backdropButton.onClick.AddListener(HandleBackdropClicked);
+            }
+        }
+
+        private void HandleRerollButtonClicked()
+        {
+            TryReroll();
+        }
+
+        private void HandleBackdropClicked()
+        {
+            Close(true);
         }
 
         private void UpdateCardVisuals()
@@ -233,28 +380,48 @@ namespace Hellfire.UI
                     if (_cardTitles[i] != null) _cardTitles[i].text = opt.Title;
                     if (_cardDescriptions[i] != null) _cardDescriptions[i].text = opt.Description;
 
-                    // Xác định màu sắc theo số sao: 3 sao (Vàng kim), 2 sao (Lam sáng), 1 sao (Bạc)
-                    Color starColor = opt.Stars == 3
-                        ? new Color(1f, 0.85f, 0.15f)
-                        : (opt.Stars == 2 ? new Color(0.35f, 0.82f, 1f) : new Color(0.85f, 0.9f, 0.95f));
+                    // Cập nhật 3 ngôi sao Image sắc nét (Zero-GC, không bao giờ lỗi thiếu glyph □)
+                    bool hasStarImages = _cardStarImages != null && _cardStarImages.Length >= (i * 3 + 3) && _cardStarImages[i * 3] != null;
+                    if (hasStarImages)
+                    {
+                        for (int s = 0; s < 3; s++)
+                        {
+                            Image starImg = _cardStarImages[i * 3 + s];
+                            if (starImg != null)
+                            {
+                                starImg.color = s < opt.Stars ? StarLitColor : StarEmptyColor;
+                            }
+                        }
 
-                    if (_cardStarTexts[i] != null)
+                        if (_cardStarTexts != null && i < _cardStarTexts.Length && _cardStarTexts[i] != null)
+                        {
+                            _cardStarTexts[i].gameObject.SetActive(false);
+                        }
+                    }
+                    else if (_cardStarTexts != null && i < _cardStarTexts.Length && _cardStarTexts[i] != null)
                     {
                         _cardStarTexts[i].text = opt.GetStarIcons();
-                        _cardStarTexts[i].color = starColor;
+                        _cardStarTexts[i].color = StarLitColor;
                     }
 
                     if (_cardBadges[i] != null)
                     {
-                        _cardBadges[i].color = starColor;
+                        _cardBadges[i].color = BadgeLabelColor;
                     }
 
+                    // Chỉ tô màu nền tối lên lớp CardBg (sprite == null); tuyệt đối giữ nguyên màu trắng gốc cho sprite viền Frame_mid
                     if (_cardBgImages[i] != null)
                     {
-                        Color bgColor = opt.Stars == 3
-                            ? new Color(0.24f, 0.19f, 0.05f, 0.96f)
-                            : (opt.Stars == 2 ? new Color(0.08f, 0.18f, 0.28f, 0.96f) : new Color(0.12f, 0.14f, 0.22f, 0.95f));
-                        _cardBgImages[i].color = bgColor;
+                        if (_cardBgImages[i].sprite != null)
+                        {
+                            _cardBgImages[i].color = Color.white;
+                        }
+                        else
+                        {
+                            _cardBgImages[i].color = opt.Stars == 3
+                                ? CardBgLegendaryColor
+                                : (opt.Stars == 2 ? CardBgRareColor : CardBgDefaultColor);
+                        }
                     }
 
                     int index = i;
@@ -298,41 +465,90 @@ namespace Hellfire.UI
             }
 
             _onRerollCallback?.Invoke();
+            UpdateGemDisplay();
         }
 
         public void CloseModal()
         {
-            if (!_isOpen) return;
+            Close(true);
+        }
 
+        public void Close(bool lockCursorAfterClose = true)
+        {
+            if (!_isOpen) return;
+            Action onClose = _onCloseCallback;
+            CleanupModalState(lockCursorAfterClose);
+            onClose?.Invoke();
+        }
+
+        private void CleanupModalState(bool lockCursorAfterClose = true)
+        {
+            bool wasOpen = _isOpen;
             if (_cachedPlayerStats != null)
             {
                 _cachedPlayerStats.OnCrystalsChanged -= HandleCrystalsChanged;
+                _cachedPlayerStats = null;
             }
 
             _isOpen = false;
-            if (_panelRoot != null) _panelRoot.SetActive(false);
-
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            SetPlayerMovementLookEnabled(true);
-
-            _onCloseCallback?.Invoke();
+            if (_panelRoot != null && _panelRoot.activeSelf) _panelRoot.SetActive(false);
             _onChoiceSelectedCallback = null;
             _onRerollCallback = null;
             _onCloseCallback = null;
+
+            if (wasOpen)
+            {
+                if (UIHudRoot.Instance != null)
+                {
+                    UIHudRoot.Instance.OnModalClosed(lockCursorAfterClose);
+                }
+                else if (lockCursorAfterClose)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                    SetPlayerMovementLookEnabled(true);
+                    var pm = PlayerMovement.LocalInstance != null
+                        ? PlayerMovement.LocalInstance
+                        : FindAnyObjectByType<PlayerMovement>();
+                    if (pm != null) pm.RequestDeferredCursorRelock(3);
+                }
+                else
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                    SetPlayerMovementLookEnabled(false);
+                }
+            }
         }
 
         private void HandleCrystalsChanged(int red, int green)
         {
             if (_isOpen)
             {
+                RefreshFallbackTextCache();
                 UpdateCardVisuals();
+                UpdateGemDisplay();
             }
+        }
+
+        private void RefreshFallbackTextCache()
+        {
+            int crystals = _cachedPlayerStats != null ? _cachedPlayerStats.GetCrystals(_shrineType) : 0;
+            _fallbackCrystalCountText = $"x{crystals}";
+            _fallbackSubtitleText = _shrineType == ShrineType.WeaponModifierShrine
+                ? $"Mỗi lần nâng cấp tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê"
+                : $"Mỗi lần ban phước tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê";
+            _fallbackUpgradeButtonText = $"Nâng Cấp  (-{_upgradeCost})";
+            _fallbackRerollText = $"Làm Mới  (-{_rerollCost})";
+            _fallbackUpgradeButtonContent = new GUIContent(_fallbackUpgradeButtonText);
+            _fallbackRerollContent = new GUIContent(_fallbackRerollText);
         }
 
         private void SetPlayerMovementLookEnabled(bool enabled)
         {
-            var playerMove = PlayerMovement.LocalInstance;
+            var playerMove = PlayerMovement.LocalInstance != null
+                ? PlayerMovement.LocalInstance
+                : FindAnyObjectByType<PlayerMovement>();
             if (playerMove != null)
             {
                 playerMove.SetCursorLock(enabled);
@@ -804,7 +1020,6 @@ namespace Hellfire.UI
             // 3b. VẼ BADGE SỐ LƯỢNG PHA LÊ (GÓC TRÊN BÊN PHẢI: CHỈ ĐỂ ẢNH VÀ SỐ LƯỢNG)
             var playerStats = _cachedPlayerStats != null ? _cachedPlayerStats : (PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>() : null);
             Texture2D curCrystalTex = _shrineType == ShrineType.WeaponModifierShrine ? _greenCrystalTex : _redCrystalTex;
-            int curCrystals = playerStats != null ? playerStats.GetCrystals(_shrineType) : 0;
             Color crystalColor = _shrineType == ShrineType.WeaponModifierShrine ? new Color(0.25f, 1f, 0.45f) : new Color(1f, 0.35f, 0.35f);
 
             float badgeW = 85f;
@@ -818,13 +1033,10 @@ namespace Hellfire.UI
                 GUI.DrawTexture(new Rect(crystalBadgeRect.x + 8f, crystalBadgeRect.y + (badgeH - 26f) * 0.5f, 20f, 26f), curCrystalTex, ScaleMode.ScaleToFit);
             }
             _fallbackBadgeNumStyle.normal.textColor = crystalColor;
-            DrawShadowLabel(new Rect(crystalBadgeRect.x + 34f, crystalBadgeRect.y, badgeW - 36f, badgeH), $"x{curCrystals}", _fallbackBadgeNumStyle, crystalColor);
+            DrawShadowLabel(new Rect(crystalBadgeRect.x + 34f, crystalBadgeRect.y, badgeW - 36f, badgeH), _fallbackCrystalCountText, _fallbackBadgeNumStyle, crystalColor);
 
             // Subtitle tự nhiên
-            string subText = _shrineType == ShrineType.WeaponModifierShrine
-                ? $"Mỗi lần nâng cấp tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê"
-                : $"Mỗi lần ban phước tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê";
-            DrawShadowLabel(new Rect(panelX, barY + 54f, panelW, 26f), subText, _fallbackSubStyle, new Color(0.9f, 0.95f, 1.0f));
+            DrawShadowLabel(new Rect(panelX, barY + 54f, panelW, 26f), _fallbackSubtitleText, _fallbackSubStyle, new Color(0.9f, 0.95f, 1.0f));
 
             // 4. Vẽ 3 Thẻ lựa chọn dùng _frameMidTex & _buttonTex đã cache
             float cardW = (panelW - 80f) / 3f;
@@ -907,13 +1119,12 @@ namespace Hellfire.UI
                         DrawBorder(btnRect, 2f, new Color(1f, 0.9f, 0.3f, 1f));
                     }
 
-                    string btnText = $"Nâng Cấp  (-{_upgradeCost})";
-                    Vector2 textSize = _fallbackBtnLabelStyle.CalcSize(new GUIContent(btnText));
+                    Vector2 textSize = _fallbackBtnLabelStyle.CalcSize(_fallbackUpgradeButtonContent);
                     float iconSize = 22f;
                     float totalContentW = textSize.x + 4f + iconSize;
                     float contentStartX = btnRect.x + (btnRect.width - totalContentW) * 0.5f;
 
-                    DrawShadowLabel(new Rect(contentStartX, btnRect.y, textSize.x, btnRect.height), btnText, _fallbackBtnLabelStyle, Color.white);
+                    DrawShadowLabel(new Rect(contentStartX, btnRect.y, textSize.x, btnRect.height), _fallbackUpgradeButtonText, _fallbackBtnLabelStyle, Color.white);
                     if (curCrystalTex != null)
                     {
                         GUI.DrawTexture(new Rect(contentStartX + textSize.x + 4f, btnRect.y + (btnRect.height - iconSize) * 0.5f, iconSize, iconSize), curCrystalTex, ScaleMode.ScaleToFit);
@@ -960,13 +1171,12 @@ namespace Hellfire.UI
 
             if (canReroll)
             {
-                string rerollText = $"Làm Mới  (-{_rerollCost})";
-                Vector2 rSize = _fallbackRerollStyle.CalcSize(new GUIContent(rerollText));
+                Vector2 rSize = _fallbackRerollStyle.CalcSize(_fallbackRerollContent);
                 float iconSize = 20f;
                 float totalContentW = rSize.x + 4f + iconSize;
                 float startRerollX = rerollRect.x + (rerollRect.width - totalContentW) * 0.5f;
 
-                DrawShadowLabel(new Rect(startRerollX, rerollRect.y, rSize.x, rerollRect.height), rerollText, _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
+                DrawShadowLabel(new Rect(startRerollX, rerollRect.y, rSize.x, rerollRect.height), _fallbackRerollText, _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
                 if (curCrystalTex != null)
                 {
                     GUI.DrawTexture(new Rect(startRerollX + rSize.x + 4f, rerollRect.y + (rerollRect.height - iconSize) * 0.5f, iconSize, iconSize), curCrystalTex, ScaleMode.ScaleToFit);

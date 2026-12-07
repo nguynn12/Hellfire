@@ -30,7 +30,7 @@ namespace Hellfire.Combat
         [Tooltip("Sát thương gốc mỗi đòn đánh/phát bắn")]
         [SerializeField] private int _baseDamage = 15;
 
-        [Tooltip("Tốc độ ra đòn (Attacks Per Second - APS). Ví dụ: 4 APS = 0.25s mỗi đòn")]
+        [Tooltip("Tốc độ ra đòn chính (Attacks Per Second - APS). Ví dụ: Pistol=4, Shotgun=1.11, Rifle=7.5, SMG=12.5")]
         [SerializeField] private float _attackRateAPS = 4.0f;
 
         [Tooltip("Chỉ số xuyên giáp của vũ khí")]
@@ -66,8 +66,11 @@ namespace Hellfire.Combat
         [Tooltip("Độ lệch ngẫu nhiên của tia raycast")]
         [SerializeField] private float _spread = 0.015f;
 
-        [Tooltip("Chế độ bắn tự động giữ chuột (SMG) hay bắn từng phát (Pistol/Rifle/Shotgun)")]
+        [Tooltip("Chế độ bắn tự động hiển thị trên HUD (AUTO/SEMI)")]
         [SerializeField] private bool _isAutomatic = false;
+
+        [Tooltip("Cho phép giữ chuột trái để bắn liên tục theo đúng nhịp bắn (APS) của từng khẩu")]
+        [SerializeField] private bool _allowHoldToFire = true;
 
         [Header("Magazine & Reload (Cho RangedGun)")]
         [Tooltip("Số lượng đạn trong 1 băng")]
@@ -238,6 +241,7 @@ namespace Hellfire.Combat
         public int PelletCount => Mathf.Max(1, _pelletCount);
         public float Spread => _spread;
         public bool IsAutomatic => _isAutomatic;
+        public bool AllowHoldToFire => _allowHoldToFire;
 
         public int MagSize => _magSize;
         public int MaxReserveAmmo => _maxReserveAmmo > 0 ? _maxReserveAmmo : (_magSize * 6);

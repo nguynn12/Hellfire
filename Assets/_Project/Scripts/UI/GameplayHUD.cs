@@ -32,6 +32,9 @@ namespace Hellfire.UI
 
     {
 
+        [Header("Teammate Roster")]
+        [SerializeField] private PlayerHUD _playerHud;
+
         [Header("Crosshair & Hitmarker")]
 
         [SerializeField] private GameObject _crosshairObject;
@@ -39,6 +42,8 @@ namespace Hellfire.UI
         [SerializeField] private Image _crosshairImage;
 
         [SerializeField] private Image _hitmarkerImage;
+
+        public GameObject CrosshairObject => _crosshairObject;
 
         [Header("Health & Status UI")]
 
@@ -69,6 +74,35 @@ namespace Hellfire.UI
         [SerializeField] private TextMeshProUGUI _ammoText;
 
         [SerializeField] private TextMeshProUGUI _reloadPromptText;
+
+        [Header("Enhanced Vitals & Mana UI (Modern Glassmorphism)")]
+
+        [SerializeField] private Slider _manaSlider;
+
+        [SerializeField] private TextMeshProUGUI _manaText;
+
+        [SerializeField] private GameObject _manaBarContainer;
+
+        [SerializeField] private float _vitalLerpSpeed = 10f;
+
+        [Header("Enhanced Weapon Hub (Hierarchical Layout)")]
+
+
+        [SerializeField] private TextMeshProUGUI _currentAmmoText;
+
+        [SerializeField] private TextMeshProUGUI _reserveAmmoText;
+
+        [SerializeField] private TextMeshProUGUI _fireModeText;
+
+        [SerializeField] private Image _slot1Badge;
+
+        [SerializeField] private Image _slot2Badge;
+
+        [SerializeField] private TextMeshProUGUI _slot1Text;
+
+        [SerializeField] private TextMeshProUGUI _slot2Text;
+
+        [SerializeField] private Slider _reloadProgressSlider;
 
         [Header("Revive Interaction UI")]
 
@@ -108,17 +142,30 @@ namespace Hellfire.UI
 
         private WeaponController _localWeaponController;
 
+        private GameObject _boundLocalPlayer;
+
         private PlayerRevive _localPlayerRevive;
 
         private PlayerBuffManager _localBuffManager;
 
         private PlayerStats _localPlayerStats;
 
+        private PlayerStamina _localPlayerStamina;
+
         private Coroutine _hitmarkerCoroutine;
 
         private Coroutine _buffToastCoroutine;
 
+        // Smooth Lerp & Zero GC Caching
+        private float _targetHealth = 100f;
+        private float _targetMaxHealth = 100f;
+        private float _targetArmor = 0f;
+        private float _targetMaxArmor = 60f;
+        private int _lastCachedDownedSeconds = -1;
+        private float _localBindRetryTimer = 0f;
+
         public static GameplayHUD Instance { get; private set; }
+        public bool IsPaused => _isPaused;
 
         private void Awake()
 
@@ -126,7 +173,25 @@ namespace Hellfire.UI
 
             if (Instance == null) Instance = this;
             AutoResolveReferences();
+            SubscribeToDebugHealthPreview();
 
+        }
+
+        private void OnEnable()
+        {
+            PlayerRosterIdentity.OnRosterChanged -= TryBindLocalPlayer;
+            PlayerRosterIdentity.OnRosterChanged += TryBindLocalPlayer;
+            SubscribeToDebugHealthPreview();
+            TryBindLocalPlayer();
+        }
+
+        private void OnDisable()
+        {
+            PlayerRosterIdentity.OnRosterChanged -= TryBindLocalPlayer;
+            if (_playerHud != null)
+                _playerHud.DebugHealthPreviewModeChanged -= HandleDebugHealthPreviewModeChanged;
+
+            UnbindLocalPlayerEvents();
         }
 
         private void Start()
@@ -134,6 +199,10 @@ namespace Hellfire.UI
         {
 
             AutoResolveReferences();
+            SubscribeToDebugHealthPreview();
+
+            // Bind ở Start để nhận snapshot dù Player khởi tạo trước hay sau HUD.
+            TryBindLocalPlayer();
 
             RegisterButtonListeners();
 
@@ -154,6 +223,9 @@ namespace Hellfire.UI
             if (_victoryOverlayPanel != null) _victoryOverlayPanel.SetActive(false);
 
             if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
+
+
+            if (_reloadProgressSlider != null) _reloadProgressSlider.gameObject.SetActive(false);
 
             UpdatePlayerInfo();
 
@@ -176,6 +248,8 @@ namespace Hellfire.UI
             var canvas = GetComponentInParent<Canvas>();
 
             Transform root = canvas != null ? canvas.transform : transform.root;
+
+            if (_playerHud == null) _playerHud = root.GetComponentInChildren<PlayerHUD>(true);
 
             // Crosshair
 
@@ -215,6 +289,46 @@ namespace Hellfire.UI
 
             if (_reloadPromptText == null) _reloadPromptText = FindComponentInHierarchy<TextMeshProUGUI>(root, "ReloadPromptText") ?? FindComponentInHierarchy<TextMeshProUGUI>(root, "ReloadPrompt");
 
+            // Enhanced Vitals & Mana
+            if (_manaSlider == null) _manaSlider = FindComponentInHierarchy<Slider>(root, "ManaSlider");
+            if (_manaText == null) _manaText = FindComponentInHierarchy<TextMeshProUGUI>(root, "ManaValueText") ?? FindComponentInHierarchy<TextMeshProUGUI>(root, "ManaText");
+            if (_manaBarContainer == null) _manaBarContainer = FindInHierarchy(root, "ManaBarContainer");
+
+            // Enhanced Weapon Hub
+            if (_currentAmmoText == null) _currentAmmoText = FindComponentInHierarchy<TextMeshProUGUI>(root, "CurrentAmmoText");
+            if (_reserveAmmoText == null) _reserveAmmoText = FindComponentInHierarchy<TextMeshProUGUI>(root, "ReserveAmmoText");
+            if (_fireModeText == null) _fireModeText = FindComponentInHierarchy<TextMeshProUGUI>(root, "FireModeText") ?? FindComponentInHierarchy<TextMeshProUGUI>(root, "FireModeBadge");
+            if (_slot1Badge == null) _slot1Badge = FindComponentInHierarchy<Image>(root, "Slot_1");
+            if (_slot2Badge == null) _slot2Badge = FindComponentInHierarchy<Image>(root, "Slot_2");
+            if (_slot1Text == null && _slot1Badge != null) _slot1Text = _slot1Badge.GetComponentInChildren<TextMeshProUGUI>();
+            if (_slot2Text == null && _slot2Badge != null) _slot2Text = _slot2Badge.GetComponentInChildren<TextMeshProUGUI>();
+            if (_reloadProgressSlider == null) _reloadProgressSlider = FindComponentInHierarchy<Slider>(root, "ReloadProgressSlider") ?? FindComponentInHierarchy<Slider>(root, "ReloadProgressBar");
+
+            // Triệt tiêu hoàn toàn hiện tượng vẽ đè nhiều lớp số đạn & chống ngắt dòng
+            if (_currentAmmoText != null)
+            {
+                _currentAmmoText.textWrappingMode = TextWrappingModes.NoWrap;
+                if (_ammoText != null && _ammoText.gameObject != _currentAmmoText.gameObject)
+                {
+                    _ammoText.gameObject.SetActive(false);
+                }
+            }
+            if (_reserveAmmoText != null)
+            {
+                _reserveAmmoText.textWrappingMode = TextWrappingModes.NoWrap;
+                var rt = _reserveAmmoText.rectTransform;
+                if (rt != null && rt.sizeDelta.x < 130f)
+                {
+                    rt.sizeDelta = new Vector2(140f, Mathf.Max(32f, rt.sizeDelta.y));
+                }
+            }
+            var slashSep = FindComponentInHierarchy<TextMeshProUGUI>(root, "SlashSeparator");
+            if (slashSep != null)
+            {
+                // Tắt SlashSeparator độc lập để _reserveAmmoText tự định dạng "/ {mag} ({reserve})" chuẩn chỉ, không bao giờ bị lặp hai dấu gạch chéo '//'
+                slashSep.gameObject.SetActive(false);
+            }
+
             // Revive
 
             if (_revivePromptPanel == null) _revivePromptPanel = FindInHierarchy(root, "RevivePromptPanel");
@@ -247,6 +361,42 @@ namespace Hellfire.UI
 
             if (_gameOverWaitingText == null) _gameOverWaitingText = FindComponentInHierarchy<TextMeshProUGUI>(root, "GameOverWaitingText");
 
+        }
+
+        private void SubscribeToDebugHealthPreview()
+        {
+            if (_playerHud == null) AutoResolveReferences();
+            if (_playerHud == null) return;
+            _playerHud.DebugHealthPreviewModeChanged -= HandleDebugHealthPreviewModeChanged;
+            _playerHud.DebugHealthPreviewModeChanged += HandleDebugHealthPreviewModeChanged;
+        }
+
+        private void HandleDebugHealthPreviewModeChanged()
+        {
+            if (_playerHud != null && _playerHud.IsDebugHealthPreviewActive) return;
+            TryBindLocalPlayer();
+            if (_localPlayerHealth != null)
+                HandleHealthChanged(_localPlayerHealth.CurrentHealthValue, _localPlayerHealth.MaxHealthValue);
+        }
+
+        /// <summary>Forwards teammate roster visibility to the PlayerHUD widget owner.</summary>
+        public void SetTeammatesActiveCount(int count)
+        {
+            if (_playerHud == null) AutoResolveReferences();
+            if (_playerHud != null) _playerHud.SetTeammatesActiveCount(count);
+        }
+
+        /// <summary>Forwards teammate state updates to the PlayerHUD widget owner.</summary>
+        public void UpdateTeammate(int index, string name, float hp, float maxHp, bool isDowned = false, float downedTimeRemaining = 0f)
+        {
+            if (_playerHud == null) AutoResolveReferences();
+            if (_playerHud != null) _playerHud.UpdateTeammate(index, name, hp, maxHp, isDowned, downedTimeRemaining);
+        }
+
+        public void SetTeammateAvatar(int index, Sprite avatar)
+        {
+            if (_playerHud == null) AutoResolveReferences();
+            if (_playerHud != null) _playerHud.SetTeammateAvatar(index, avatar);
         }
 
         private void RegisterButtonListeners()
@@ -298,10 +448,48 @@ namespace Hellfire.UI
         private void Update()
 
         {
+            // Tự động bind lại Local Player nếu Player spawn sau UI_HUD hoặc vừa hồi sinh (Zero-GC)
+            if (_boundLocalPlayer == null || !_boundLocalPlayer.activeInHierarchy)
+            {
+                _localBindRetryTimer -= Time.unscaledDeltaTime;
+                if (_localBindRetryTimer <= 0f)
+                {
+                    _localBindRetryTimer = 0.25f;
+                    TryBindLocalPlayer();
+                }
+            }
 
-            TryBindLocalPlayer();
+            // 1. Smooth Lerp cho Thanh Máu & Thanh Giáp (Mathf.Lerp)
+            if (_healthSlider != null)
+            {
+                _healthSlider.maxValue = _targetMaxHealth;
+                _healthSlider.value = Mathf.Lerp(_healthSlider.value, _targetHealth, Time.deltaTime * _vitalLerpSpeed);
+            }
 
-            // Cập nhật bộ đếm thời gian gục (Downed)
+            if (_armorSlider != null && _armorSlider.gameObject.activeSelf)
+            {
+                _armorSlider.maxValue = _targetMaxArmor;
+                _armorSlider.value = Mathf.Lerp(_armorSlider.value, _targetArmor, Time.deltaTime * _vitalLerpSpeed);
+            }
+
+            // 2. Cập nhật thanh tiến trình nạp đạn (Reload Progress Slider)
+            if (_localWeaponController != null && _localWeaponController.IsReloading)
+            {
+                if (_reloadProgressSlider != null)
+                {
+                    if (!_reloadProgressSlider.gameObject.activeSelf) _reloadProgressSlider.gameObject.SetActive(true);
+                    _reloadProgressSlider.value = _localWeaponController.ReloadProgress;
+                }
+            }
+            else
+            {
+                if (_reloadProgressSlider != null && _reloadProgressSlider.gameObject.activeSelf)
+                {
+                    _reloadProgressSlider.gameObject.SetActive(false);
+                }
+            }
+
+            // Cập nhật bộ đếm thời gian gục (Downed) - Zero GC SetText
 
             if (_localPlayerHealth != null && _localPlayerHealth.IsDowned.Value)
 
@@ -321,7 +509,11 @@ namespace Hellfire.UI
 
                     int secondsLeft = Mathf.CeilToInt(_localPlayerHealth.DownedTimer.Value);
 
-                    _downedTimerText.text = $"BẠN ĐANG GỤC! CHỜ CỨU... ({secondsLeft}s)";
+                    if (secondsLeft != _lastCachedDownedSeconds)
+                    {
+                        _lastCachedDownedSeconds = secondsLeft;
+                        _downedTimerText.SetText("BẠN ĐANG GỤC! CHỜ CỨU... ({0}s)", secondsLeft);
+                    }
 
                 }
 
@@ -359,7 +551,7 @@ namespace Hellfire.UI
 
                 {
 
-                    _shieldTimerText.text = $"🛡️ KHIÊN BẢO VỆ: {_localBuffManager.ShieldTimeRemaining:F1}s";
+                    _shieldTimerText.text = $"[KHIÊN BẢO VỆ] {_localBuffManager.ShieldTimeRemaining:F1}s";
 
                 }
 
@@ -383,7 +575,11 @@ namespace Hellfire.UI
 
             if (UnityEngine.InputSystem.Keyboard.current != null &&
 
-                UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
+                UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame &&
+                !TabStatusHUD.IsOpen && !TabStatusHUD.ConsumedEscapeThisFrame &&
+                !ShrineChoiceModalUI.ConsumedEscapeThisFrame &&
+                (ShrineChoiceModalUI.Instance == null || !ShrineChoiceModalUI.Instance.IsOpen) &&
+                (UIHudRoot.Instance == null || !UIHudRoot.Instance.IsAnyChoiceModalOpen))
 
             {
 
@@ -407,8 +603,6 @@ namespace Hellfire.UI
 
         {
 
-            if (_localPlayerHealth != null && _localWeaponController != null && _localBuffManager != null) return;
-
             GameObject localPlayer = null;
 
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && NetworkManager.Singleton.LocalClient != null)
@@ -419,35 +613,36 @@ namespace Hellfire.UI
 
             }
 
+            if (localPlayer == null && PlayerMovement.LocalInstance != null)
+                localPlayer = PlayerMovement.LocalInstance.gameObject;
+
             if (localPlayer == null)
-
             {
-
-                // Fallback cho chế độ chơi Offline / Test Scenes (như TestShrine)
-
-                var playerMovement = FindFirstObjectByType<PlayerMovement>();
-
-                if (playerMovement != null)
-
+                UnbindLocalPlayerEvents();
+                if (_playerHud != null)
                 {
-
-                    localPlayer = playerMovement.gameObject;
-
+                    _playerHud.UpdateWeaponName("---");
+                    _playerHud.UpdateWeaponIcon(null);
+                    _playerHud.UpdateWeaponAmmoText(0, 0, 0, false);
+                    _playerHud.SetActiveWeaponSlot(0);
+                    _playerHud.SetWeaponSlotAvailability(false);
+                    _playerHud.UpdateStamina(0f, 100f, false);
                 }
-
-                else
-
-                {
-
-                    var weaponCtrl = FindFirstObjectByType<WeaponController>();
-
-                    if (weaponCtrl != null) localPlayer = weaponCtrl.gameObject;
-
-                }
-
+                return;
             }
 
-            if (localPlayer == null) return;
+            NetworkManager networkManager = NetworkManager.Singleton;
+            if (networkManager != null && networkManager.IsListening)
+            {
+                WeaponController candidateController = localPlayer.GetComponent<WeaponController>();
+                if (candidateController != null && !candidateController.IsOwner) return;
+            }
+
+            if (_boundLocalPlayer != localPlayer)
+            {
+                UnbindLocalPlayerEvents();
+                _boundLocalPlayer = localPlayer;
+            }
 
             if (_localPlayerHealth == null)
 
@@ -465,7 +660,7 @@ namespace Hellfire.UI
 
                     _localPlayerHealth.OnDamageTaken += HandleDamageTaken;
 
-                    HandleHealthChanged(_localPlayerHealth.CurrentHealth.Value, _localPlayerHealth.MaxHealth);
+                    HandleHealthChanged(_localPlayerHealth.CurrentHealthValue, _localPlayerHealth.MaxHealthValue);
 
                 }
 
@@ -481,27 +676,16 @@ namespace Hellfire.UI
 
                 {
 
-                    _localWeaponController.OnAmmoChanged += HandleAmmoChanged;
-
                     _localWeaponController.OnAmmoDetailsChanged += HandleAmmoDetailsChanged;
 
-                    _localWeaponController.OnWeaponChanged += HandleWeaponChanged;
-
-                    _localWeaponController.OnWeaponSwitched += HandleWeaponChanged;
+                    _localWeaponController.OnWeaponSelectionChanged += HandleWeaponSelectionChanged;
 
                     _localWeaponController.OnReloadStateChanged += HandleReloadStateChanged;
 
                     _localWeaponController.OnHitTargetConfirmed += ShowHitmarker;
 
-                    if (_localWeaponController.CurrentWeaponData != null)
-
-                    {
-
-                        HandleWeaponChanged(_localWeaponController.CurrentWeaponData.WeaponName);
-
-                        HandleAmmoDetailsChanged(_localWeaponController.CurrentAmmo, _localWeaponController.CurrentWeaponData.MagSize, _localWeaponController.CurrentReserveAmmo);
-
-                    }
+                    // Lấy snapshot ngay, kể cả khi vũ khí đã khởi tạo trước HUD.
+                    RefreshWeaponHudSnapshot();
 
                 }
 
@@ -557,6 +741,16 @@ namespace Hellfire.UI
 
                 }
 
+            }
+
+            if (_localPlayerStamina == null)
+            {
+                _localPlayerStamina = localPlayer.GetComponent<PlayerStamina>();
+                if (_localPlayerStamina != null)
+                {
+                    _localPlayerStamina.OnStaminaChanged += HandleStaminaChanged;
+                    HandleStaminaChanged(_localPlayerStamina.CurrentStamina, _localPlayerStamina.MaxStamina, _localPlayerStamina.IsExhausted);
+                }
             }
 
         }
@@ -681,6 +875,9 @@ namespace Hellfire.UI
 
                 if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
 
+
+            if (_reloadProgressSlider != null) _reloadProgressSlider.gameObject.SetActive(false);
+
                 if (_victoryReturnButton != null) _victoryReturnButton.gameObject.SetActive(isHost);
 
                 if (_victoryWaitingText != null) _victoryWaitingText.gameObject.SetActive(!isHost);
@@ -717,6 +914,9 @@ namespace Hellfire.UI
 
                 if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
 
+
+            if (_reloadProgressSlider != null) _reloadProgressSlider.gameObject.SetActive(false);
+
             }
 
         }
@@ -735,10 +935,55 @@ namespace Hellfire.UI
 
         }
 
+        // Gỡ toàn bộ listener local trước khi HUD bị tắt hoặc hủy.
+        private void UnbindLocalPlayerEvents()
+        {
+            if (_localPlayerHealth != null)
+            {
+                _localPlayerHealth.OnHealthChanged -= HandleHealthChanged;
+                _localPlayerHealth.OnDownedStateChanged -= HandleDownedChanged;
+                _localPlayerHealth.OnDamageTaken -= HandleDamageTaken;
+            }
+
+            if (_localWeaponController != null)
+            {
+                _localWeaponController.OnAmmoChanged -= HandleAmmoChanged;
+                _localWeaponController.OnAmmoDetailsChanged -= HandleAmmoDetailsChanged;
+                _localWeaponController.OnWeaponSelectionChanged -= HandleWeaponSelectionChanged;
+                _localWeaponController.OnReloadStateChanged -= HandleReloadStateChanged;
+                _localWeaponController.OnHitTargetConfirmed -= ShowHitmarker;
+            }
+
+            if (_localPlayerRevive != null)
+            {
+                _localPlayerRevive.OnRevivePromptChanged -= HandleRevivePromptChanged;
+                _localPlayerRevive.OnReviveProgressChanged -= HandleReviveProgressChanged;
+            }
+            if (_localBuffManager != null)
+                _localBuffManager.OnPowerUpApplied -= HandlePowerUpApplied;
+            if (_localPlayerStats != null)
+                _localPlayerStats.OnStatsChanged -= HandlePlayerStatsChanged;
+            if (_localPlayerStamina != null)
+                _localPlayerStamina.OnStaminaChanged -= HandleStaminaChanged;
+
+            _localPlayerHealth = null;
+            _localWeaponController = null;
+            _localPlayerRevive = null;
+            _localBuffManager = null;
+            _localPlayerStats = null;
+            _localPlayerStamina = null;
+            _boundLocalPlayer = null;
+        }
+
         private void OnDestroy()
 
         {
             if (Instance == this) Instance = null;
+
+            if (_playerHud != null)
+                _playerHud.DebugHealthPreviewModeChanged -= HandleDebugHealthPreviewModeChanged;
+
+            UnbindLocalPlayerEvents();
 
             if (_localPlayerHealth != null)
 
@@ -760,9 +1005,7 @@ namespace Hellfire.UI
 
                 _localWeaponController.OnAmmoDetailsChanged -= HandleAmmoDetailsChanged;
 
-                _localWeaponController.OnWeaponChanged -= HandleWeaponChanged;
-
-                _localWeaponController.OnWeaponSwitched -= HandleWeaponChanged;
+                _localWeaponController.OnWeaponSelectionChanged -= HandleWeaponSelectionChanged;
 
                 _localWeaponController.OnReloadStateChanged -= HandleReloadStateChanged;
 
@@ -796,6 +1039,11 @@ namespace Hellfire.UI
 
             }
 
+            if (_localPlayerStamina != null)
+            {
+                _localPlayerStamina.OnStaminaChanged -= HandleStaminaChanged;
+            }
+
             if (GameManager.Instance != null)
 
             {
@@ -810,15 +1058,19 @@ namespace Hellfire.UI
 
         {
 
+            _targetArmor = armor;
+
+            _targetMaxArmor = PlayerStats.MaxArmorCap;
+
+            bool hasArmor = armor > 0.01f;
+
             if (_armorSlider != null)
 
             {
 
                 _armorSlider.maxValue = PlayerStats.MaxArmorCap;
 
-                _armorSlider.value = armor;
-
-                _armorSlider.gameObject.SetActive(armor > 0f);
+                _armorSlider.gameObject.SetActive(hasArmor);
 
             }
 
@@ -826,17 +1078,41 @@ namespace Hellfire.UI
 
             {
 
-                _armorText.text = $"GIÁP: {Mathf.RoundToInt(armor)} / {Mathf.RoundToInt(PlayerStats.MaxArmorCap)}";
+                if (!_armorText.gameObject.activeSelf)
 
-                _armorText.gameObject.SetActive(armor > 0f);
+                {
+
+                    _armorText.gameObject.SetActive(true);
+
+                }
+
+                _armorText.SetText("{0}", Mathf.Max(0, Mathf.RoundToInt(armor)));
 
             }
 
         }
 
+        private void HandleStaminaChanged(float current, float max, bool isExhausted)
+        {
+            if (_playerHud != null)
+            {
+                _playerHud.UpdateStamina(current, max, isExhausted);
+            }
+        }
+
         private void HandleHealthChanged(float current, float max)
 
         {
+
+            if (_playerHud != null && _playerHud.IsDebugHealthPreviewActive) return;
+
+            var playerHud = GetComponent<PlayerHUD>();
+
+            if (playerHud != null) playerHud.UpdateHealthFill(current, max);
+
+            _targetHealth = current;
+
+            _targetMaxHealth = max;
 
             if (_healthSlider != null)
 
@@ -844,15 +1120,13 @@ namespace Hellfire.UI
 
                 _healthSlider.maxValue = max;
 
-                _healthSlider.value = current;
-
             }
 
             if (_healthText != null)
 
             {
 
-                _healthText.text = $"HP: {Mathf.RoundToInt(current)} / {Mathf.RoundToInt(max)}";
+                _healthText.SetText("{0} / {1}", Mathf.RoundToInt(current), Mathf.RoundToInt(max));
 
             }
 
@@ -886,30 +1160,114 @@ namespace Hellfire.UI
 
         private void HandleAmmoChanged(int currentAmmo, int magSize)
         {
-            if (_ammoText != null)
-            {
-                _ammoText.text = $"{currentAmmo} <size=18><color=#A8C4E0>/ {magSize}</color></size>";
-            }
+            if (_playerHud != null)
+                _playerHud.UpdateWeaponAmmoText(currentAmmo, magSize,
+                    _localWeaponController != null ? _localWeaponController.CurrentReserveAmmo : 0,
+                    _localWeaponController != null && _localWeaponController.IsReloading);
         }
 
         private void HandleAmmoDetailsChanged(int currentAmmo, int magSize, int reserveAmmo)
         {
-            if (_ammoText != null)
+            if (_playerHud != null)
+                _playerHud.UpdateWeaponAmmoText(currentAmmo, magSize, reserveAmmo,
+                    _localWeaponController != null && _localWeaponController.IsReloading);
+        }
+
+        private void HandleWeaponSelectionChanged()
+        {
+            RefreshWeaponHudSnapshot();
+        }
+
+        private void RefreshWeaponHudSnapshot()
+        {
+            if (_playerHud == null) AutoResolveReferences();
+            if (_playerHud == null || _localWeaponController == null) return;
+
+            var weaponData = _localWeaponController.CurrentWeaponData;
+            int slotIndex = _localWeaponController.CurrentWeaponIndex;
+            int slotCount = _localWeaponController.AvailableWeapons != null
+                ? _localWeaponController.AvailableWeapons.Count
+                : 0;
+
+            _playerHud.SetActiveWeaponSlot(slotIndex);
+            _playerHud.SetWeaponSlotAvailability(slotCount > 1);
+
+            if (weaponData == null)
             {
-                string reserveStr = reserveAmmo > 9999 ? "∞" : reserveAmmo.ToString();
-                _ammoText.text = $"{currentAmmo} <size=18><color=#A8C4E0>/ {magSize}  ({reserveStr})</color></size>";
+                _playerHud.UpdateWeaponName("---");
+                _playerHud.UpdateWeaponIcon(null);
+                _playerHud.UpdateWeaponAmmoText(0, 0, 0, _localWeaponController.IsReloading);
+                if (_fireModeText != null) _fireModeText.SetText("---");
+                return;
+            }
+
+            _playerHud.UpdateWeaponName(weaponData.WeaponName);
+            _playerHud.UpdateWeaponIcon(weaponData.WeaponIcon);
+            _playerHud.UpdateWeaponAmmoText(_localWeaponController.CurrentAmmo,
+                _localWeaponController.CurrentMagSize, _localWeaponController.CurrentReserveAmmo,
+                _localWeaponController.IsReloading);
+
+            if (_fireModeText != null)
+            {
+                if (weaponData.IsAutomatic) _fireModeText.SetText("<color=#FF9A26>AUTO</color>");
+                else _fireModeText.SetText("<color=#38BDF8>SEMI</color>");
             }
         }
 
-        private void HandleWeaponChanged(string weaponName)
+        private void UpdateSlotBadges()
 
         {
 
-            if (_weaponNameText != null)
+            if (_localWeaponController == null) return;
+
+            int currentSlot = _localWeaponController.CurrentWeaponIndex;
+
+            if (_playerHud != null)
 
             {
 
-                _weaponNameText.text = weaponName;
+                _playerHud.SetActiveWeaponSlot(currentSlot);
+                _playerHud.SetWeaponSlotAvailability(_localWeaponController.AvailableWeapons.Count > 1);
+
+            }
+
+            else
+
+            {
+
+            Color activeBadgeCol = new Color(0.12f, 0.45f, 0.75f, 0.95f);
+
+            Color dimBadgeCol = new Color(0.10f, 0.12f, 0.18f, 0.85f);
+
+            if (_slot1Badge != null) _slot1Badge.color = (currentSlot == 0) ? activeBadgeCol : dimBadgeCol;
+
+            if (_slot2Badge != null) _slot2Badge.color = (currentSlot == 1) ? activeBadgeCol : dimBadgeCol;
+
+            if (_slot1Text != null) _slot1Text.color = (currentSlot == 0) ? Color.white : new Color(0.6f, 0.65f, 0.75f);
+
+            if (_slot2Text != null) _slot2Text.color = (currentSlot == 1) ? Color.white : new Color(0.6f, 0.65f, 0.75f);
+
+            }
+
+            if (_fireModeText != null)
+
+            {
+
+                if (_localWeaponController.CurrentWeaponData != null && _localWeaponController.CurrentWeaponData.IsAutomatic)
+
+                {
+
+                    _fireModeText.SetText("<color=#FF9A26>AUTO</color>");
+
+                }
+
+                else
+
+                {
+
+                    _fireModeText.SetText("<color=#38BDF8>SEMI</color>");
+
+                }
 
             }
 
@@ -918,6 +1276,13 @@ namespace Hellfire.UI
         private void HandleReloadStateChanged(bool isReloading)
 
         {
+
+            if (_localWeaponController != null && _playerHud != null)
+            {
+                _playerHud.UpdateWeaponAmmoText(_localWeaponController.CurrentAmmo,
+                    _localWeaponController.CurrentMagSize, _localWeaponController.CurrentReserveAmmo,
+                    isReloading);
+            }
 
             if (_reloadPromptText != null)
 
@@ -1039,6 +1404,12 @@ namespace Hellfire.UI
 
         {
 
+            // Tránh rơi vào trạng thái Pause vô hình khi Prefab chưa gắn PauseMenuPanel
+            if (!_isPaused && _pauseMenuPanel == null)
+            {
+                return;
+            }
+
             _isPaused = !_isPaused;
 
             if (_pauseMenuPanel != null)
@@ -1049,9 +1420,42 @@ namespace Hellfire.UI
 
             }
 
-            Cursor.lockState = _isPaused ? CursorLockMode.None : CursorLockMode.Locked;
+            if (UIHudRoot.Instance != null)
+            {
+                if (!_isPaused)
+                {
+                    UIHudRoot.Instance.OnModalClosed(true);
+                }
+                else
+                {
+                    UIHudRoot.Instance.RefreshPlayerHudVisibility();
+                }
+            }
 
-            Cursor.visible = _isPaused;
+            if (_isPaused)
+            {
+                if (PlayerMovement.LocalInstance != null)
+                {
+                    PlayerMovement.LocalInstance.SetCursorLock(false);
+                }
+                else
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+            }
+            else if (UIHudRoot.Instance == null)
+            {
+                if (PlayerMovement.LocalInstance != null)
+                {
+                    PlayerMovement.LocalInstance.SetCursorLock(true);
+                }
+                else
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+            }
 
         }
 
@@ -1069,9 +1473,19 @@ namespace Hellfire.UI
 
             }
 
-            Cursor.lockState = CursorLockMode.Locked;
-
-            Cursor.visible = false;
+            if (UIHudRoot.Instance != null)
+            {
+                UIHudRoot.Instance.OnModalClosed(true);
+            }
+            else if (PlayerMovement.LocalInstance != null)
+            {
+                PlayerMovement.LocalInstance.SetCursorLock(true);
+            }
+            else
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
 
         }
 

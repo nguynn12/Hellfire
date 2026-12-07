@@ -24,6 +24,7 @@ namespace Hellfire.Combat
         [SerializeField] protected Transform _muzzlePoint;
         [SerializeField] protected Transform _ejectionPort;
         [SerializeField] protected AudioSource _audioSource;
+        [SerializeField] protected AudioSource _reloadAudioSource;
 
         protected WeaponController _controller;
         protected float _nextFireTime;
@@ -69,6 +70,8 @@ namespace Hellfire.Combat
                 _audioSource = GetComponent<AudioSource>() ?? GetComponentInParent<AudioSource>();
             }
 
+            EnsureReloadAudioSource();
+
             if (_data != null)
             {
                 CurrentAmmo = _data.MagSize;
@@ -91,19 +94,20 @@ namespace Hellfire.Combat
         public virtual bool TryFire(Vector3 origin, Vector3 direction)
         {
             if (IsReloading) return false;
+            if (Time.time < _nextFireTime) return false;
 
             if (CurrentAmmo <= 0)
             {
                 if (_audioSource != null && _data != null && _data.EmptySound != null)
                 {
+                    // Reset pitch = 1f để không dính biến thiên cao độ từ phát bắn trước
+                    _audioSource.pitch = 1f;
                     _audioSource.PlayOneShot(_data.EmptySound);
                 }
                 StartReload();
                 _nextFireTime = Time.time + 0.25f;
                 return false;
             }
-
-            if (Time.time < _nextFireTime) return false;
 
             // Kiểm tra InfiniteAmmo
             bool isInfinite = OfflineManager.Instance != null && OfflineManager.Instance.InfiniteAmmo;
@@ -188,11 +192,12 @@ namespace Hellfire.Combat
             {
                 if (_audioSource != null)
                 {
+                    _audioSource.pitch = 1f;
                     _audioSource.PlayOneShot(clip, 0.7f);
                 }
                 else
                 {
-                    AudioSource.PlayClipAtPoint(clip, position, 0.7f);
+                    WeaponFxPool.GetOrCreate().PlayImpactAudio(clip, position, 0.7f);
                 }
             }
         }
@@ -235,6 +240,28 @@ namespace Hellfire.Combat
             }
         }
 
+        // Tạo AudioSource phụ tách riêng cho Reload (spatialBlend = 0f) để ngắt gọn bằng Stop() và không dính pitch bắn
+        protected void EnsureReloadAudioSource()
+        {
+            if (_reloadAudioSource == null || _reloadAudioSource == _audioSource)
+            {
+                _reloadAudioSource = gameObject.AddComponent<AudioSource>();
+            }
+
+            _reloadAudioSource.playOnAwake = false;
+            _reloadAudioSource.loop = false;
+            _reloadAudioSource.spatialBlend = 0f;
+            _reloadAudioSource.pitch = 1f;
+        }
+
+        protected virtual void OnDisable()
+        {
+            if (_reloadAudioSource != null && _reloadAudioSource.isPlaying)
+            {
+                _reloadAudioSource.Stop();
+            }
+        }
+
         public virtual void StartReload()
         {
             if (IsReloading) return;
@@ -253,6 +280,12 @@ namespace Hellfire.Combat
 
         public virtual void CancelReload()
         {
+            // Cắt tiếng nạp đạn ngay lập tức khi đổi súng, nhặt súng mới hoặc gục/chết
+            if (_reloadAudioSource != null && _reloadAudioSource.isPlaying)
+            {
+                _reloadAudioSource.Stop();
+            }
+
             if (!IsReloading) return;
             if (_reloadCoroutine != null)
             {
@@ -267,9 +300,16 @@ namespace Hellfire.Combat
             IsReloading = true;
             OnReloadStarted?.Invoke();
 
-            if (_audioSource != null && _data != null && _data.ReloadSound != null)
+            if (_data != null && _data.ReloadSound != null)
             {
-                _audioSource.PlayOneShot(_data.ReloadSound);
+                EnsureReloadAudioSource();
+                if (_reloadAudioSource != null)
+                {
+                    // Phát tiếng nạp đạn trên AudioSource phụ với pitch cố định = 1f
+                    _reloadAudioSource.pitch = 1f;
+                    _reloadAudioSource.clip = _data.ReloadSound;
+                    _reloadAudioSource.Play();
+                }
             }
 
             float reloadDuration = _data != null ? _data.ReloadTime : 1.2f;

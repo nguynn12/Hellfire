@@ -8,7 +8,6 @@
 //           - Đạt chuẩn 0 Bytes GC Allocation mỗi frame.
 // Môi trường thực thi: Client (hiệu ứng hình ảnh & âm thanh cục bộ).
 
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -17,10 +16,60 @@ namespace Hellfire.Combat
     [DisallowMultipleComponent]
     public class WeaponFxPool : MonoBehaviour
     {
+        private struct TracerPlayback
+        {
+            public LineRenderer Line;
+            public Vector3 Start;
+            public Vector3 End;
+            public Vector3 Direction;
+            public float TotalDistance;
+            public float ElapsedDistance;
+            public float Speed;
+            public float TracerLength;
+            public float Remaining;
+            public bool Animated;
+        }
+
+        private struct TimedPooledObject
+        {
+            public GameObject Object;
+            public float Remaining;
+            public Queue<GameObject> Pool;
+        }
+
+        private struct ShellSleepTimer
+        {
+            public GameObject Shell;
+            public int Generation;
+            public float SleepRemaining;
+            public float DespawnRemaining;
+            public bool IsSleeping;
+        }
+
+        private struct DecalRingEntry
+        {
+            public GameObject Decal;
+            public int Generation;
+        }
+
+        private struct DecalLifeTimer
+        {
+            public GameObject Decal;
+            public int Generation;
+            public float Remaining;
+        }
+
         public static WeaponFxPool Instance { get; private set; }
+
+        [Header("Shell Lifecycle")]
+        [SerializeField] private float _shellLifeTime = 3f;
+
+        [Header("Decal Lifecycle")]
+        [SerializeField] private float _bulletHoleLifeTime = 3f;
 
         private const int MAX_ACTIVE_SHELLS = 100;
         private const int MAX_ACTIVE_DECALS = 150;
+        private const float SHELL_SLEEP_DELAY = 1.4f;
 
         private static Material _sharedTracerMaterial;
         private static Material _sharedSparkMaterial;
@@ -31,16 +80,40 @@ namespace Hellfire.Combat
         // Pools
         private readonly Queue<LineRenderer> _tracerPool = new Queue<LineRenderer>();
         private readonly Queue<GameObject> _muzzleFlashPool = new Queue<GameObject>();
+        private readonly Queue<GameObject> _impactAudioPool = new Queue<GameObject>();
         private readonly Queue<GameObject> _sparkImpactPool = new Queue<GameObject>();
         private readonly Queue<GameObject> _fleshImpactPool = new Queue<GameObject>();
         private readonly Queue<GameObject> _shellPool = new Queue<GameObject>();
         private readonly Queue<GameObject> _activeShells = new Queue<GameObject>();
         private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
-        private readonly Queue<GameObject> _activeDecals = new Queue<GameObject>();
+        private readonly Queue<DecalRingEntry> _activeDecals = new Queue<DecalRingEntry>();
+        private readonly Dictionary<GameObject, int> _decalGenerations = new Dictionary<GameObject, int>(MAX_ACTIVE_DECALS);
+        private readonly List<DecalLifeTimer> _decalLifeTimers = new List<DecalLifeTimer>(64);
+        private int _activeDecalCount;
+        private readonly Dictionary<GameObject, Queue<GameObject>> _customShellPools = new Dictionary<GameObject, Queue<GameObject>>();
+        private readonly Dictionary<GameObject, GameObject> _customShellSourceByInstance = new Dictionary<GameObject, GameObject>();
+        private readonly Dictionary<GameObject, int> _shellGenerations = new Dictionary<GameObject, int>();
+        private readonly Dictionary<GameObject, Queue<GameObject>> _customDecalPools = new Dictionary<GameObject, Queue<GameObject>>();
+        private readonly Dictionary<GameObject, GameObject> _customDecalSourceByInstance = new Dictionary<GameObject, GameObject>();
+        private readonly Dictionary<GameObject, Queue<GameObject>> _customMuzzlePools = new Dictionary<GameObject, Queue<GameObject>>();
+        private readonly Dictionary<GameObject, GameObject> _customMuzzleSourceByInstance = new Dictionary<GameObject, GameObject>();
+        private readonly Dictionary<GameObject, Queue<GameObject>> _customImpactPools = new Dictionary<GameObject, Queue<GameObject>>();
+        private readonly Dictionary<GameObject, GameObject> _customImpactSourceByInstance = new Dictionary<GameObject, GameObject>();
+        private readonly List<TracerPlayback> _activeTracers = new List<TracerPlayback>(32);
+        private readonly List<TimedPooledObject> _activeTimedObjects = new List<TimedPooledObject>(64);
+        private readonly List<ShellSleepTimer> _shellSleepTimers = new List<ShellSleepTimer>(64);
 
         private Transform _poolRoot;
         private Transform _decalsRoot;
         private Transform _shellsRoot;
+
+        private void Update()
+        {
+            UpdateTracers();
+            UpdateTimedObjects();
+            UpdateShellSleepTimers();
+            UpdateDecalLifeTimers();
+        }
 
         private void Awake()
         {
@@ -165,7 +238,11 @@ namespace Hellfire.Combat
             line.gameObject.SetActive(true);
             line.SetPosition(0, start);
             line.SetPosition(1, end);
-            StartCoroutine(RecycleTracerRoutine(line, duration));
+            _activeTracers.Add(new TracerPlayback
+            {
+                Line = line,
+                Remaining = Mathf.Max(0f, duration)
+            });
         }
 
         public void PlayShortTracer(Vector3 start, Vector3 end, float baseSpeed = 160f, float tracerLength = 3.5f, float jitterPercent = 0.10f)
@@ -174,45 +251,82 @@ namespace Hellfire.Combat
             if (line == null) return;
 
             line.gameObject.SetActive(true);
+            line.SetPosition(0, start);
+            line.SetPosition(1, start);
             float speedJitter = 1.0f + Random.Range(-jitterPercent, jitterPercent);
             float finalSpeed = Mathf.Max(40f, baseSpeed * speedJitter);
-            StartCoroutine(AnimateShortTracerRoutine(line, start, end, finalSpeed, tracerLength));
-        }
-
-        private IEnumerator AnimateShortTracerRoutine(LineRenderer line, Vector3 start, Vector3 end, float speed, float tracerLength)
-        {
             float totalDist = Vector3.Distance(start, end);
             if (totalDist <= 0.01f)
             {
                 RecycleTracer(line);
-                yield break;
+                return;
             }
 
             Vector3 direction = (end - start).normalized;
-            float currentDist = 0f;
-
-            while (currentDist < totalDist)
+            _activeTracers.Add(new TracerPlayback
             {
-                currentDist += speed * Time.deltaTime;
-                float headDist = Mathf.Min(currentDist, totalDist);
-                float tailDist = Mathf.Max(0f, headDist - tracerLength);
-
-                Vector3 headPos = start + direction * headDist;
-                Vector3 tailPos = start + direction * tailDist;
-
-                line.SetPosition(0, tailPos);
-                line.SetPosition(1, headPos);
-
-                yield return null;
-            }
-
-            RecycleTracer(line);
+                Line = line,
+                Start = start,
+                End = end,
+                Direction = direction,
+                TotalDistance = totalDist,
+                Speed = finalSpeed,
+                TracerLength = tracerLength,
+                Animated = true
+            });
         }
 
-        private IEnumerator RecycleTracerRoutine(LineRenderer line, float delay)
+        private void UpdateTracers()
         {
-            yield return new WaitForSeconds(delay);
-            RecycleTracer(line);
+            float deltaTime = Time.deltaTime;
+            for (int i = _activeTracers.Count - 1; i >= 0; i--)
+            {
+                TracerPlayback tracer = _activeTracers[i];
+                if (tracer.Line == null)
+                {
+                    RemoveTracerAt(i);
+                    continue;
+                }
+
+                if (!tracer.Animated)
+                {
+                    tracer.Remaining -= deltaTime;
+                    if (tracer.Remaining <= 0f)
+                    {
+                        RecycleTracer(tracer.Line);
+                        RemoveTracerAt(i);
+                    }
+                    else
+                    {
+                        _activeTracers[i] = tracer;
+                    }
+                    continue;
+                }
+
+                float currentDistance = tracer.ElapsedDistance + tracer.Speed * deltaTime;
+                float headDistance = Mathf.Min(currentDistance, tracer.TotalDistance);
+                float tailDistance = Mathf.Max(0f, headDistance - tracer.TracerLength);
+                tracer.Line.SetPosition(0, tracer.Start + tracer.Direction * tailDistance);
+                tracer.Line.SetPosition(1, tracer.Start + tracer.Direction * headDistance);
+                tracer.ElapsedDistance = headDistance;
+
+                if (headDistance >= tracer.TotalDistance)
+                {
+                    RecycleTracer(tracer.Line);
+                    RemoveTracerAt(i);
+                }
+                else
+                {
+                    _activeTracers[i] = tracer;
+                }
+            }
+        }
+
+        private void RemoveTracerAt(int index)
+        {
+            int lastIndex = _activeTracers.Count - 1;
+            _activeTracers[index] = _activeTracers[lastIndex];
+            _activeTracers.RemoveAt(lastIndex);
         }
 
         private void RecycleTracer(LineRenderer line)
@@ -256,15 +370,48 @@ namespace Hellfire.Combat
             return flashObj;
         }
 
+        private GameObject CreateNewImpactAudioSource()
+        {
+            var audioObject = new GameObject("PooledImpactAudioSource");
+            audioObject.transform.SetParent(_poolRoot);
+            var source = audioObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Logarithmic;
+            audioObject.SetActive(false);
+            return audioObject;
+        }
+
+        public void PlayImpactAudio(AudioClip clip, Vector3 position, float volume)
+        {
+            if (clip == null) return;
+
+            GameObject audioObject = _impactAudioPool.Count > 0 ? _impactAudioPool.Dequeue() : CreateNewImpactAudioSource();
+            AudioSource source = audioObject.GetComponent<AudioSource>();
+            audioObject.transform.position = position;
+            audioObject.SetActive(true);
+            source.PlayOneShot(clip, volume);
+            _activeTimedObjects.Add(new TimedPooledObject
+            {
+                Object = audioObject,
+                Remaining = Mathf.Max(0.05f, clip.length),
+                Pool = _impactAudioPool
+            });
+        }
+
         public void PlayMuzzleFlash(Transform muzzlePoint, GameObject customPrefab = null, float duration = 0.04f)
         {
             if (muzzlePoint == null) return;
 
             if (customPrefab != null)
             {
-                var custom = Instantiate(customPrefab, muzzlePoint.position, muzzlePoint.rotation, muzzlePoint);
+                Queue<GameObject> customPool = GetOrCreatePrefabPool(customPrefab, _customMuzzlePools);
+                GameObject custom = GetPrefabObject(customPrefab, customPool, _customMuzzleSourceByInstance);
+                custom.transform.SetParent(muzzlePoint, false);
+                custom.transform.localPosition = Vector3.zero;
                 custom.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-                Destroy(custom, duration);
+                custom.SetActive(true);
+                _activeTimedObjects.Add(new TimedPooledObject { Object = custom, Remaining = Mathf.Max(0.02f, duration), Pool = customPool });
                 return;
             }
 
@@ -277,17 +424,49 @@ namespace Hellfire.Combat
             flash.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
             flash.SetActive(true);
 
-            StartCoroutine(RecycleMuzzleFlashRoutine(flash, Mathf.Max(0.02f, duration)));
+            _activeTimedObjects.Add(new TimedPooledObject { Object = flash, Remaining = Mathf.Max(0.02f, duration), Pool = _muzzleFlashPool });
         }
 
-        private IEnumerator RecycleMuzzleFlashRoutine(GameObject flash, float delay)
+        private static Queue<GameObject> GetOrCreatePrefabPool(GameObject prefab, Dictionary<GameObject, Queue<GameObject>> pools)
         {
-            yield return new WaitForSeconds(delay);
-            if (flash != null)
+            if (!pools.TryGetValue(prefab, out var pool))
             {
-                flash.SetActive(false);
-                flash.transform.SetParent(_poolRoot);
-                _muzzleFlashPool.Enqueue(flash);
+                pool = new Queue<GameObject>();
+                pools.Add(prefab, pool);
+            }
+            return pool;
+        }
+
+        private GameObject GetPrefabObject(GameObject prefab, Queue<GameObject> pool, Dictionary<GameObject, GameObject> sourceByInstance)
+        {
+            GameObject instance = pool.Count > 0 ? pool.Dequeue() : Instantiate(prefab, _poolRoot);
+            sourceByInstance[instance] = prefab;
+            return instance;
+        }
+
+        private void UpdateTimedObjects()
+        {
+            float deltaTime = Time.deltaTime;
+            for (int i = _activeTimedObjects.Count - 1; i >= 0; i--)
+            {
+                TimedPooledObject timed = _activeTimedObjects[i];
+                timed.Remaining -= deltaTime;
+                if (timed.Remaining > 0f)
+                {
+                    _activeTimedObjects[i] = timed;
+                    continue;
+                }
+
+                if (timed.Object != null)
+                {
+                    timed.Object.SetActive(false);
+                    timed.Object.transform.SetParent(_poolRoot);
+                    timed.Pool.Enqueue(timed.Object);
+                }
+
+                int lastIndex = _activeTimedObjects.Count - 1;
+                _activeTimedObjects[i] = _activeTimedObjects[lastIndex];
+                _activeTimedObjects.RemoveAt(lastIndex);
             }
         }
 
@@ -329,19 +508,33 @@ namespace Hellfire.Combat
 
         public void EjectShell(Vector3 spawnPos, Vector3 forwardDir, Vector3 rightDir, Vector3 upDir, Vector3 baseVelocity, GameObject customPrefab = null)
         {
+            // Dọn các vỏ đã tự thu hồi sau 3s ra khỏi hàng đợi trước khi kiểm tra giới hạn FIFO
+            while (_activeShells.Count > 0)
+            {
+                var front = _activeShells.Peek();
+                if (front == null || !front.activeSelf)
+                {
+                    _activeShells.Dequeue();
+                }
+                else
+                {
+                    break;
+                }
+            }
+
             // Kiểm tra giới hạn tối đa 100 vỏ đạn (FIFO: Tái sử dụng vỏ cũ nhất)
             while (_activeShells.Count >= MAX_ACTIVE_SHELLS)
             {
                 var oldest = _activeShells.Dequeue();
-                if (oldest != null)
-                {
-                    oldest.SetActive(false);
-                    oldest.transform.SetParent(_shellsRoot);
-                    _shellPool.Enqueue(oldest);
-                }
+                RecycleShell(oldest);
             }
 
-            GameObject shell = (_shellPool.Count > 0) ? _shellPool.Dequeue() : CreateNewShell();
+            Queue<GameObject> shellPool = customPrefab != null
+                ? GetOrCreatePrefabPool(customPrefab, _customShellPools)
+                : _shellPool;
+            GameObject shell = customPrefab != null
+                ? GetPrefabObject(customPrefab, shellPool, _customShellSourceByInstance)
+                : (shellPool.Count > 0 ? shellPool.Dequeue() : CreateNewShell());
             if (shell == null) return;
 
             shell.transform.SetParent(_shellsRoot);
@@ -354,6 +547,8 @@ namespace Hellfire.Combat
             {
                 rb.isKinematic = false;
                 rb.useGravity = true;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
 
                 // Văng sang ngang bên phải với góc tản ngẫu nhiên
                 Vector3 ejectionVel = rightDir * baseVelocity.x
@@ -364,20 +559,96 @@ namespace Hellfire.Combat
             }
 
             _activeShells.Enqueue(shell);
-            StartCoroutine(SleepShellPhysicsRoutine(shell, 1.4f));
+            int generation = _shellGenerations.TryGetValue(shell, out int previousGeneration) ? previousGeneration + 1 : 1;
+            _shellGenerations[shell] = generation;
+            float lifeTime = Mathf.Max(0.1f, _shellLifeTime);
+            _shellSleepTimers.Add(new ShellSleepTimer
+            {
+                Shell = shell,
+                Generation = generation,
+                SleepRemaining = Mathf.Min(SHELL_SLEEP_DELAY, lifeTime),
+                DespawnRemaining = lifeTime,
+                IsSleeping = false
+            });
         }
 
-        private IEnumerator SleepShellPhysicsRoutine(GameObject shell, float delay)
+        private void RecycleShell(GameObject shell)
         {
-            yield return new WaitForSeconds(delay);
-            if (shell != null && shell.activeInHierarchy)
+            if (shell == null || !shell.activeSelf) return;
+
+            var rb = shell.GetComponent<Rigidbody>();
+            if (rb != null)
             {
-                var rb = shell.GetComponent<Rigidbody>();
-                if (rb != null)
+                if (!rb.isKinematic)
                 {
-                    // Chuyển sang isKinematic để triệt tiêu tải CPU của Physics engine
-                    rb.isKinematic = true;
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
                 }
+                rb.isKinematic = false;
+            }
+
+            shell.SetActive(false);
+            shell.transform.SetParent(_shellsRoot);
+            if (_customShellSourceByInstance.TryGetValue(shell, out GameObject sourcePrefab))
+            {
+                GetOrCreatePrefabPool(sourcePrefab, _customShellPools).Enqueue(shell);
+            }
+            else
+            {
+                _shellPool.Enqueue(shell);
+            }
+
+            _shellGenerations[shell] = _shellGenerations.TryGetValue(shell, out int generation) ? generation + 1 : 1;
+        }
+
+        private void UpdateShellSleepTimers()
+        {
+            float deltaTime = Time.deltaTime;
+            for (int i = _shellSleepTimers.Count - 1; i >= 0; i--)
+            {
+                ShellSleepTimer timer = _shellSleepTimers[i];
+                bool isValid = timer.Shell != null && timer.Shell.activeInHierarchy &&
+                               _shellGenerations.TryGetValue(timer.Shell, out int currentGeneration) &&
+                               currentGeneration == timer.Generation;
+                if (!isValid)
+                {
+                    int lastInvalid = _shellSleepTimers.Count - 1;
+                    _shellSleepTimers[i] = _shellSleepTimers[lastInvalid];
+                    _shellSleepTimers.RemoveAt(lastInvalid);
+                    continue;
+                }
+
+                timer.DespawnRemaining -= deltaTime;
+                if (timer.DespawnRemaining <= 0f)
+                {
+                    RecycleShell(timer.Shell);
+                    int lastExpired = _shellSleepTimers.Count - 1;
+                    _shellSleepTimers[i] = _shellSleepTimers[lastExpired];
+                    _shellSleepTimers.RemoveAt(lastExpired);
+                    continue;
+                }
+
+                if (!timer.IsSleeping)
+                {
+                    timer.SleepRemaining -= deltaTime;
+                    if (timer.SleepRemaining <= 0f)
+                    {
+                        Rigidbody rb = timer.Shell.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            if (!rb.isKinematic)
+                            {
+                                rb.linearVelocity = Vector3.zero;
+                                rb.angularVelocity = Vector3.zero;
+                            }
+                            // Chuyển sang isKinematic để triệt tiêu tải CPU của Physics engine trước khi thu hồi
+                            rb.isKinematic = true;
+                        }
+                        timer.IsSleeping = true;
+                    }
+                }
+
+                _shellSleepTimers[i] = timer;
             }
         }
 
@@ -407,19 +678,24 @@ namespace Hellfire.Combat
 
         public void SpawnBulletDecal(Vector3 pos, Vector3 normal, Transform hitTransform = null, GameObject customPrefab = null)
         {
-            // Ring Buffer tối đa 150 vết đạn vĩnh viễn trên bản đồ
-            while (_activeDecals.Count >= MAX_ACTIVE_DECALS)
+            // Ring Buffer tối đa 150 vết đạn đang hiển thị đồng thời
+            while (_activeDecalCount >= MAX_ACTIVE_DECALS && _activeDecals.Count > 0)
             {
-                var oldest = _activeDecals.Dequeue();
-                if (oldest != null)
+                DecalRingEntry oldest = _activeDecals.Dequeue();
+                if (oldest.Decal != null && oldest.Decal.activeSelf &&
+                    _decalGenerations.TryGetValue(oldest.Decal, out int oldestGen) &&
+                    oldestGen == oldest.Generation)
                 {
-                    oldest.SetActive(false);
-                    oldest.transform.SetParent(_decalsRoot);
-                    _decalPool.Enqueue(oldest);
+                    RecycleDecal(oldest.Decal);
                 }
             }
 
-            GameObject decal = (_decalPool.Count > 0) ? _decalPool.Dequeue() : CreateNewDecal();
+            Queue<GameObject> decalPool = customPrefab != null
+                ? GetOrCreatePrefabPool(customPrefab, _customDecalPools)
+                : _decalPool;
+            GameObject decal = customPrefab != null
+                ? GetPrefabObject(customPrefab, decalPool, _customDecalSourceByInstance)
+                : (decalPool.Count > 0 ? decalPool.Dequeue() : CreateNewDecal());
             if (decal == null) return;
 
             // Offset normal 0.0025m để chống triệt để Z-fighting
@@ -436,8 +712,79 @@ namespace Hellfire.Combat
                 decal.transform.SetParent(_decalsRoot, true);
             }
 
+            int nextGeneration = _decalGenerations.TryGetValue(decal, out int currentGeneration)
+                ? currentGeneration + 1
+                : 1;
+            _decalGenerations[decal] = nextGeneration;
+
             decal.SetActive(true);
-            _activeDecals.Enqueue(decal);
+            _activeDecalCount++;
+            _activeDecals.Enqueue(new DecalRingEntry
+            {
+                Decal = decal,
+                Generation = nextGeneration
+            });
+
+            if (_bulletHoleLifeTime > 0f)
+            {
+                _decalLifeTimers.Add(new DecalLifeTimer
+                {
+                    Decal = decal,
+                    Generation = nextGeneration,
+                    Remaining = _bulletHoleLifeTime
+                });
+            }
+        }
+
+        private void RecycleDecal(GameObject decal)
+        {
+            if (decal == null || !decal.activeSelf) return;
+
+            decal.SetActive(false);
+            decal.transform.SetParent(_decalsRoot, true);
+            if (_activeDecalCount > 0) _activeDecalCount--;
+
+            if (_customDecalSourceByInstance.TryGetValue(decal, out GameObject sourcePrefab))
+            {
+                GetOrCreatePrefabPool(sourcePrefab, _customDecalPools).Enqueue(decal);
+            }
+            else
+            {
+                _decalPool.Enqueue(decal);
+            }
+
+            _decalGenerations[decal] = _decalGenerations.TryGetValue(decal, out int generation) ? generation + 1 : 1;
+        }
+
+        private void UpdateDecalLifeTimers()
+        {
+            float deltaTime = Time.deltaTime;
+            for (int i = _decalLifeTimers.Count - 1; i >= 0; i--)
+            {
+                DecalLifeTimer timer = _decalLifeTimers[i];
+                bool isValid = timer.Decal != null && timer.Decal.activeInHierarchy &&
+                               _decalGenerations.TryGetValue(timer.Decal, out int currentGeneration) &&
+                               currentGeneration == timer.Generation;
+                if (!isValid)
+                {
+                    int lastInvalid = _decalLifeTimers.Count - 1;
+                    _decalLifeTimers[i] = _decalLifeTimers[lastInvalid];
+                    _decalLifeTimers.RemoveAt(lastInvalid);
+                    continue;
+                }
+
+                timer.Remaining -= deltaTime;
+                if (timer.Remaining <= 0f)
+                {
+                    RecycleDecal(timer.Decal);
+                    int lastExpired = _decalLifeTimers.Count - 1;
+                    _decalLifeTimers[i] = _decalLifeTimers[lastExpired];
+                    _decalLifeTimers.RemoveAt(lastExpired);
+                    continue;
+                }
+
+                _decalLifeTimers[i] = timer;
+            }
         }
 
         // ================= 5. IMPACT POOL (SPARKS & FLESH) =================
@@ -478,8 +825,13 @@ namespace Hellfire.Combat
         {
             if (customPrefab != null)
             {
-                var custom = Instantiate(customPrefab, pos, Quaternion.LookRotation(normal));
-                Destroy(custom, 1.0f);
+                Queue<GameObject> customPool = GetOrCreatePrefabPool(customPrefab, _customImpactPools);
+                GameObject custom = GetPrefabObject(customPrefab, customPool, _customImpactSourceByInstance);
+                custom.transform.SetParent(_poolRoot, true);
+                custom.transform.position = pos;
+                custom.transform.rotation = Quaternion.LookRotation(normal);
+                custom.SetActive(true);
+                _activeTimedObjects.Add(new TimedPooledObject { Object = custom, Remaining = 1.0f, Pool = customPool });
                 return;
             }
 
@@ -491,18 +843,7 @@ namespace Hellfire.Combat
             impactObj.transform.rotation = Quaternion.LookRotation(normal);
             impactObj.SetActive(true);
 
-            StartCoroutine(RecycleImpactRoutine(impactObj, targetPool, 0.15f));
-        }
-
-        private IEnumerator RecycleImpactRoutine(GameObject impactObj, Queue<GameObject> pool, float delay)
-        {
-            yield return new WaitForSeconds(delay);
-            if (impactObj != null)
-            {
-                impactObj.SetActive(false);
-                impactObj.transform.SetParent(_poolRoot);
-                pool.Enqueue(impactObj);
-            }
+            _activeTimedObjects.Add(new TimedPooledObject { Object = impactObj, Remaining = 0.15f, Pool = targetPool });
         }
     }
 }

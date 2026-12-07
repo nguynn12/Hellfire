@@ -19,6 +19,9 @@ namespace Hellfire.Combat
         private bool _hasArrived;
         private TrailRenderer _trail;
         private MeshRenderer _meshRenderer;
+        private readonly Gradient _trailGradient = new Gradient();
+        private readonly GradientColorKey[] _trailColorKeys = new GradientColorKey[2];
+        private readonly GradientAlphaKey[] _trailAlphaKeys = new GradientAlphaKey[2];
 
         /// <summary>
         /// Khởi tạo đường bay của viên đạn từ đầu nòng đến điểm trúng đích.
@@ -106,20 +109,12 @@ namespace Hellfire.Combat
                 _trail.sharedMaterial = mat;
             }
 
-            var gradient = new Gradient();
-            gradient.SetKeys(
-                new GradientColorKey[]
-                {
-                    new GradientColorKey(startCol, 0.0f),
-                    new GradientColorKey(endCol, 1.0f)
-                },
-                new GradientAlphaKey[]
-                {
-                    new GradientAlphaKey(1.0f, 0.0f),
-                    new GradientAlphaKey(0.0f, 1.0f)
-                }
-            );
-            _trail.colorGradient = gradient;
+            _trailColorKeys[0] = new GradientColorKey(startCol, 0.0f);
+            _trailColorKeys[1] = new GradientColorKey(endCol, 1.0f);
+            _trailAlphaKeys[0] = new GradientAlphaKey(1.0f, 0.0f);
+            _trailAlphaKeys[1] = new GradientAlphaKey(0.0f, 1.0f);
+            _trailGradient.SetKeys(_trailColorKeys, _trailAlphaKeys);
+            _trail.colorGradient = _trailGradient;
         }
 
         private void Update()

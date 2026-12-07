@@ -28,12 +28,20 @@ namespace Hellfire.UI
         {
             if (_myEs == null) _myEs = GetComponent<EventSystem>();
             if (_myInputModule == null) _myInputModule = GetComponent<BaseInputModule>();
+            SceneManager.sceneLoaded -= HandleSceneLoaded;
+            SceneManager.sceneLoaded += HandleSceneLoaded;
             EnsureSingleEventSystem();
         }
 
-        private void Update()
+        private void OnDisable()
+        {
+            SceneManager.sceneLoaded -= HandleSceneLoaded;
+        }
+
+        private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             EnsureSingleEventSystem();
+            CleanupDuplicateEventSystems();
         }
 
         private void EnsureSingleEventSystem()
@@ -78,7 +86,6 @@ namespace Hellfire.UI
         private static void OnSceneLoadedRuntime()
         {
             CleanupDuplicateEventSystems();
-            SceneManager.sceneLoaded += (scene, mode) => CleanupDuplicateEventSystems();
         }
 
         /// <summary>

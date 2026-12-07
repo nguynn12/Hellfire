@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using Hellfire.Combat;
+using Hellfire.Interact;
 using Hellfire.Networking;
 using Hellfire.Player;
 using Hellfire.UI;
@@ -25,8 +26,8 @@ namespace Hellfire.Items
     }
 
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(Collider))]
-    public class InteractiveShrine : NetworkBehaviour
+    [RequireComponent(typeof(BoxCollider))]
+    public class InteractiveShrine : NetworkBehaviour, IInteractable
     {
         [Header("Shrine Identity")]
         [Tooltip("Mã ID duy nhất của tế đàn trên bản đồ")]
@@ -72,14 +73,15 @@ namespace Hellfire.Items
         public const int UpgradeCost = 2;
         public const int RerollCost = 1;
 
-        private bool _isUsedByLocalPlayer = false;
-        private bool _isLocalPlayerInRange = false;
-        private List<UpgradeOptionData> _cachedOptions;
+        // Chuỗi gợi ý tương tác hằng số (Zero-GC khi trả về trong GetInteractPrompt)
+        private const string PROMPT_WEAPON_WORKBENCH = "[E] Bàn Cường Hóa Vũ Khí";
+        private const string PROMPT_STATS_ALTAR = "[E] Cầu Nguyện Tế Đàn";
 
-        private Collider[] _cachedColliders;
-        private Camera _cachedMainCamera;
-        private GameObject _cachedLocalPlayerObj;
-        private GUIStyle _cachedPromptStyle;
+        private bool _isUsedByLocalPlayer = false;
+        private List<UpgradeOptionData> _cachedOptions;
+        private readonly Dictionary<ulong, List<UpgradeOptionData>> _serverOptionsByClient = new Dictionary<ulong, List<UpgradeOptionData>>();
+        private List<UpgradeOptionData> _fallbackLabelsSource;
+        private readonly string[] _fallbackOptionLabels = new string[3];
         private GUIStyle _cachedFallbackPanelStyle;
 
         public int ShrineId => _shrineId;
@@ -94,8 +96,8 @@ namespace Hellfire.Items
 
         private void Reset()
         {
-            var col = GetComponent<Collider>();
-            if (col != null) col.isTrigger = true;
+            var col = GetComponent<BoxCollider>();
+            if (col != null) col.isTrigger = false;
 
             if (_promptText == null) _promptText = GetComponentInChildren<TextMeshPro>();
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
@@ -103,8 +105,6 @@ namespace Hellfire.Items
 
         private void Awake()
         {
-            _cachedColliders = GetComponents<Collider>();
-
             if (_promptText == null) _promptText = GetComponentInChildren<TextMeshPro>();
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
             if (_glowController == null) _glowController = GetComponentInChildren<GlowLightController>();
@@ -145,10 +145,10 @@ namespace Hellfire.Items
                 GenerateOptions();
             }
 
-            // Đảm bảo có UI modal trong scene nếu chưa có
-            if (ShrineChoiceModalUI.Instance == null)
+            // Đảm bảo có UI modal trong scene (ưu tiên UIHudRoot sẵn có)
+            if (UIHudRoot.Instance == null && ShrineChoiceModalUI.Instance == null)
             {
-                var existingUI = FindAnyObjectByType<ShrineChoiceModalUI>();
+                var existingUI = FindAnyObjectByType<ShrineChoiceModalUI>(FindObjectsInactive.Include);
                 if (existingUI == null)
                 {
                     var uiObj = new GameObject("ShrineChoiceModalUI");
@@ -255,6 +255,14 @@ namespace Hellfire.Items
             StartCoroutine(CheckLocalUsageDelayed());
         }
 
+        public override void OnNetworkDespawn()
+        {
+            if (IsServer)
+            {
+                _serverOptionsByClient.Clear();
+            }
+        }
+
         private IEnumerator CheckLocalUsageDelayed()
         {
             yield return new WaitForSeconds(0.5f);
@@ -270,104 +278,48 @@ namespace Hellfire.Items
             }
         }
 
-        private void Update()
-        {
-            if (_isUsedByLocalPlayer)
-            {
-                if (_promptText != null && _promptText.gameObject.activeSelf)
-                {
-                    _promptText.gameObject.SetActive(false);
-                }
-                return;
-            }
+        // ================= IINTERACTABLE (TƯƠNG TÁC BẰNG TÂM NGẮM FPS RAYCAST) =================
 
-            CheckLocalPlayerInteraction();
+        public string GetInteractPrompt()
+        {
+            return _shrineType == ShrineType.WeaponModifierShrine
+                ? PROMPT_WEAPON_WORKBENCH
+                : PROMPT_STATS_ALTAR;
         }
 
-        private void CheckLocalPlayerInteraction()
+        public bool CanInteract(GameObject interactor)
         {
-            if (_cachedLocalPlayerObj == null)
+            if (_isUsedByLocalPlayer) return false;
+            if (UIHudRoot.IsAnyModalOpen) return false;
+            if (ShrineChoiceModalUI.ConsumedInteractThisFrame) return false;
+            return interactor != null;
+        }
+
+        public void Interact(GameObject interactor)
+        {
+            if (!CanInteract(interactor)) return;
+            OpenChoiceUI();
+        }
+
+        private void Update()
+        {
+            // Chỉ xử lý phím tắt 1, 2, 3, ESC khi giao diện Fallback IMGUI đang bật
+            if (!_showFallbackChoiceGUI || Keyboard.current == null) return;
+
+            if (Keyboard.current.digit1Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(0); }
+            else if (Keyboard.current.digit2Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(1); }
+            else if (Keyboard.current.digit3Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(2); }
+            else if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (PlayerMovement.LocalInstance != null)
+                _showFallbackChoiceGUI = false;
+                if (UIHudRoot.Instance != null)
                 {
-                    _cachedLocalPlayerObj = PlayerMovement.LocalInstance.gameObject;
-                }
-                else if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null && NetworkManager.Singleton.LocalClient.PlayerObject != null)
-                {
-                    _cachedLocalPlayerObj = NetworkManager.Singleton.LocalClient.PlayerObject.gameObject;
+                    UIHudRoot.Instance.OnModalClosed(false);
                 }
                 else
                 {
-                    var playerMove = FindAnyObjectByType<PlayerMovement>();
-                    if (playerMove != null) _cachedLocalPlayerObj = playerMove.gameObject;
-                }
-            }
-
-            if (_cachedLocalPlayerObj == null) return;
-
-            // Dùng mảng colliders đã cache thay vì gọi GetComponents mỗi frame
-            if (_cachedColliders == null || _cachedColliders.Length == 0)
-            {
-                _cachedColliders = GetComponents<Collider>();
-            }
-
-            Vector3 playerPos = _cachedLocalPlayerObj.transform.position;
-            float dist = float.MaxValue;
-            if (_cachedColliders != null && _cachedColliders.Length > 0)
-            {
-                for (int i = 0; i < _cachedColliders.Length; i++)
-                {
-                    var col = _cachedColliders[i];
-                    if (col != null && col.enabled)
-                    {
-                        float d = Vector3.Distance(col.ClosestPoint(playerPos), playerPos);
-                        if (d < dist) dist = d;
-                    }
-                }
-            }
-            else
-            {
-                dist = Vector3.Distance(transform.position, playerPos);
-            }
-
-            // Nếu người chơi ở trong bán kính tương tác hoặc đang chạm vào collider
-            _isLocalPlayerInRange = (dist <= _interactionDistance || dist <= 0.05f);
-
-            if (_promptText != null)
-            {
-                _promptText.gameObject.SetActive(_isLocalPlayerInRange);
-                if (_isLocalPlayerInRange)
-                {
-                    _promptText.text = _shrineType == ShrineType.WeaponModifierShrine
-                        ? "[E] Mở Bàn Cường Hóa"
-                        : "[E] Cầu Nguyện Tế Đàn";
-
-                    // Dùng camera đã cache thay vì quét Camera.main mỗi frame
-                    if (_cachedMainCamera == null) _cachedMainCamera = Camera.main;
-                    if (_cachedMainCamera != null && _promptText.GetComponentInParent<Canvas>() == null)
-                    {
-                        _promptText.transform.rotation = Quaternion.LookRotation(_promptText.transform.position - _cachedMainCamera.transform.position);
-                    }
-                }
-            }
-
-            // Người chơi nhấn phím E khi ở gần tế đàn
-            if (_isLocalPlayerInRange && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                OpenChoiceUI();
-            }
-
-            // Xử lý phím tắt 1, 2, 3 khi mở giao diện Fallback
-            if (_showFallbackChoiceGUI && Keyboard.current != null)
-            {
-                if (Keyboard.current.digit1Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(0); }
-                else if (Keyboard.current.digit2Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(1); }
-                else if (Keyboard.current.digit3Key.wasPressedThisFrame) { _showFallbackChoiceGUI = false; OnOptionSelectedLocally(2); }
-                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
-                {
-                    _showFallbackChoiceGUI = false;
                     var pm = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance : FindAnyObjectByType<PlayerMovement>();
-                    if (pm != null) pm.SetCursorLock(true);
+                    if (pm != null) pm.SetCursorLock(false);
                 }
             }
         }
@@ -377,36 +329,12 @@ namespace Hellfire.Items
         private void OnGUI()
         {
             if (_isUsedByLocalPlayer) return;
+            if (UIHudRoot.IsAnyModalOpen) return;
 
-            // 1. Luôn hiển thị gợi ý tương tác [E] giữa màn hình (dùng style đã cache)
-            if (_isLocalPlayerInRange && !_showFallbackChoiceGUI && (ShrineChoiceModalUI.Instance == null || !ShrineChoiceModalUI.Instance.IsOpen))
-            {
-                if (_cachedPromptStyle == null)
-                {
-                    _cachedPromptStyle = new GUIStyle(GUI.skin.box)
-                    {
-                        fontSize = 22,
-                        fontStyle = FontStyle.Bold,
-                        alignment = TextAnchor.MiddleCenter,
-                        normal = { textColor = Color.yellow }
-                    };
-                }
-
-                float w = 340f;
-                float h = 50f;
-                float x = (Screen.width - w) / 2f;
-                float y = Screen.height * 0.65f;
-
-                string promptText = _shrineType == ShrineType.WeaponModifierShrine
-                    ? "[E] Mở Bàn Cường Hóa"
-                    : "[E] Cầu Nguyện Tế Đàn";
-
-                GUI.Box(new Rect(x, y, w, h), promptText, _cachedPromptStyle);
-            }
-
-            // 2. Giao diện Fallback 3 thẻ bài nếu Canvas UI chưa sẵn sàng
+            // Giao diện Fallback 3 thẻ bài nếu Canvas UI chưa sẵn sàng
             if (_showFallbackChoiceGUI && _cachedOptions != null && _cachedOptions.Count >= 3)
             {
+                CacheFallbackOptionLabels();
                 if (_cachedFallbackPanelStyle == null)
                 {
                     _cachedFallbackPanelStyle = new GUIStyle(GUI.skin.box)
@@ -431,17 +359,34 @@ namespace Hellfire.Items
 
                 for (int i = 0; i < 3; i++)
                 {
-                    var opt = _cachedOptions[i];
                     Rect btnRect = new Rect(startX + i * (cardW + 10f), cardY, cardW, cardH);
-                    string starText = opt.GetStarIcons();
-                    string label = $"{starText} ({opt.GetTierName()})\n\n{opt.Title}\n\n{opt.Description}\n\n(Bấm để chọn)";
-                    if (GUI.Button(btnRect, label))
+                    if (GUI.Button(btnRect, _fallbackOptionLabels[i]))
                     {
                         _showFallbackChoiceGUI = false;
                         OnOptionSelectedLocally(i);
                     }
                 }
             }
+        }
+
+        private void CacheFallbackOptionLabels()
+        {
+            if (ReferenceEquals(_fallbackLabelsSource, _cachedOptions)) return;
+
+            for (int i = 0; i < _fallbackOptionLabels.Length; i++)
+            {
+                if (i < _cachedOptions.Count)
+                {
+                    var option = _cachedOptions[i];
+                    _fallbackOptionLabels[i] = $"{option.GetStarIcons()} ({option.GetTierName()})\n\n{option.Title}\n\n{option.Description}\n\n(Bấm để chọn)";
+                }
+                else
+                {
+                    _fallbackOptionLabels[i] = string.Empty;
+                }
+            }
+
+            _fallbackLabelsSource = _cachedOptions;
         }
 
         private void OpenChoiceUI()
@@ -457,36 +402,51 @@ namespace Hellfire.Items
                 ? $"Mỗi lần nâng cấp tốn {UpgradeCost} Pha Lê • Làm mới tốn {RerollCost} Pha Lê"
                 : $"Mỗi lần ban phước tốn {UpgradeCost} Pha Lê • Làm mới tốn {RerollCost} Pha Lê";
 
+            if (UIHudRoot.Instance != null && !UIHudRoot.Instance.CanOpenChoiceModal())
+            {
+                return;
+            }
+
             bool uiOpened = false;
 
-            // 1. Đảm bảo ShrineChoiceModalUI luôn tồn tại trong Scene
-            if (ShrineChoiceModalUI.Instance == null)
+            // 1. Lấy modal tương ứng từ UIHudRoot (ưu tiên Master Prefab UI_HUD), chỉ fallback khi scene chưa có UI_HUD
+            ShrineChoiceModalUI targetModal = UIHudRoot.Instance != null
+                ? UIHudRoot.Instance.GetChoiceModal(_shrineType)
+                : ShrineChoiceModalUI.Instance;
+
+            if (targetModal == null)
             {
-                var modal = FindAnyObjectByType<ShrineChoiceModalUI>();
-                if (modal == null)
+                targetModal = FindAnyObjectByType<ShrineChoiceModalUI>(FindObjectsInactive.Include);
+                if (targetModal != null && !targetModal.gameObject.activeSelf)
                 {
-                    string modalResPath = _shrineType == ShrineType.WeaponModifierShrine
-                        ? "UI/WeaponWorkbenchModal"
-                        : "UI/ShrineChoiceModal";
-                    var modalPrefab = Resources.Load<GameObject>(modalResPath) ?? Resources.Load<GameObject>("UI/ShrineChoiceModal");
-                    if (modalPrefab != null)
-                    {
-                        Instantiate(modalPrefab);
-                    }
-                    else
-                    {
-                        var go = new GameObject("ShrineChoiceModalUI");
-                        go.AddComponent<ShrineChoiceModalUI>();
-                    }
+                    targetModal.gameObject.SetActive(true);
                 }
             }
 
-            if (ShrineChoiceModalUI.Instance != null)
+            if (targetModal == null)
             {
-                ShrineChoiceModalUI.Instance.Open(
-                    title, 
-                    subtitle, 
-                    _cachedOptions, 
+                string modalResPath = _shrineType == ShrineType.WeaponModifierShrine
+                    ? "UI/WeaponWorkbenchModal"
+                    : "UI/ShrineChoiceModal";
+                var modalPrefab = Resources.Load<GameObject>(modalResPath) ?? Resources.Load<GameObject>("UI/ShrineChoiceModal");
+                if (modalPrefab != null)
+                {
+                    var inst = Instantiate(modalPrefab);
+                    targetModal = inst.GetComponent<ShrineChoiceModalUI>();
+                }
+                else
+                {
+                    var go = new GameObject("ShrineChoiceModalUI");
+                    targetModal = go.AddComponent<ShrineChoiceModalUI>();
+                }
+            }
+
+            if (targetModal != null)
+            {
+                targetModal.Open(
+                    title,
+                    subtitle,
+                    _cachedOptions,
                     OnOptionSelectedLocally,
                     _shrineType,
                     UpgradeCost,
@@ -494,7 +454,7 @@ namespace Hellfire.Items
                     OnRerollLocally,
                     OnCloseLocally
                 );
-                uiOpened = ShrineChoiceModalUI.Instance.IsOpen;
+                uiOpened = targetModal.IsOpen;
             }
 
             // 2. Dự phòng an toàn tuyệt đối nếu Canvas bị ẩn
@@ -541,7 +501,7 @@ namespace Hellfire.Items
                     return;
                 }
 
-                GenerateOptions(true);
+                GenerateOptions(true, UnityEngine.Random.Range(1, int.MaxValue));
                 if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
                 {
                     ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
@@ -577,29 +537,30 @@ namespace Hellfire.Items
             var selectedOpt = _cachedOptions[choiceIndex];
 
             string successMsg = "";
+            bool success = false;
             switch (selectedOpt.Category)
             {
                 case UpgradeCategory.BodyStat:
                     if (selectedOpt.Id == "hp")
                     {
-                        playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
+                        success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
                         successMsg = $"+{selectedOpt.PrimaryValue} Máu Tối Đa!";
                     }
                     else if (selectedOpt.Id == "armor")
                     {
-                        playerStats.TryApplyBodyBuff(0f, selectedOpt.PrimaryValue, 0f);
+                        success = playerStats.TryApplyBodyBuff(0f, selectedOpt.PrimaryValue, 0f);
                         successMsg = $"+{selectedOpt.PrimaryValue} Giáp Thân Thể!";
                     }
                     else if (selectedOpt.Id == "speed")
                     {
-                        playerStats.TryApplyBodyBuff(0f, 0f, selectedOpt.PrimaryValue);
+                        success = playerStats.TryApplyBodyBuff(0f, 0f, selectedOpt.PrimaryValue);
                         successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tốc Độ Di Chuyển!";
                     }
                     else if (selectedOpt.Id == "full_heal")
                     {
-                        playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
+                        success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
                         var health = playerMove.GetComponent<Health>();
-                        if (health != null) health.Heal(100f);
+                        if (success && health != null) health.Heal(100f);
                         successMsg = $"Hồi Đầy Máu & +{selectedOpt.PrimaryValue} Máu Tối Đa!";
                     }
                     break;
@@ -634,13 +595,21 @@ namespace Hellfire.Items
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusDamagePercent: 0.15f, bonusApsPercent: 0.08f, bonusArmorPen: 5f);
                         }
 
+                        success = true;
                         successMsg = $"Đã cường hóa vũ khí: {selectedOpt.Title}!";
                     }
                     break;
             }
 
+            if (!success)
+            {
+                playerStats.AddCrystals(_shrineType, UpgradeCost);
+                Debug.LogWarning("[InteractiveShrine] Không thể áp dụng lựa chọn nâng cấp; đã hoàn lại Pha Lê.");
+                return;
+            }
+
             // Sinh ngay 3 thẻ mới để người chơi có thể tiếp tục nâng cấp nếu còn Pha Lê
-            GenerateOptions(true);
+            GenerateOptions(true, UnityEngine.Random.Range(1, int.MaxValue));
             if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
             {
                 ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
@@ -679,6 +648,7 @@ namespace Hellfire.Items
         {
             ulong senderClientId = rpcParams.Receive.SenderClientId;
             if (!NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client) || client.PlayerObject == null) return;
+            if (!IsPlayerWithinInteractionRange(client.PlayerObject.gameObject)) return;
 
             var stats = client.PlayerObject.GetComponent<PlayerStats>();
             if (stats != null && stats.TryClaimFirstOpenReward(_shrineId, _shrineType, _firstOpenBountyAmount))
@@ -698,10 +668,24 @@ namespace Hellfire.Items
         {
             _localBountyClaimed = true;
 
-            string crystalName = type == ShrineType.WeaponModifierShrine ? "Pha Lê Xanh" : "Pha Lê Đỏ";
-            string stationName = type == ShrineType.WeaponModifierShrine ? "Bàn Cường Hóa" : "Tế Đàn";
-            string toastMsg = $"+{amount} {crystalName} (Khai mở {stationName} lần đầu!)";
-            Color toastColor = type == ShrineType.WeaponModifierShrine ? new Color(0.15f, 1f, 0.35f) : new Color(1f, 0.25f, 0.25f);
+            string stationName = type == ShrineType.WeaponModifierShrine
+                ? "Bàn Cường Hóa"
+                : (type == ShrineType.HybridShrine ? "Tế Đàn Hỗn Hợp" : "Tế Đàn");
+            string toastMsg;
+            Color toastColor;
+            if (type == ShrineType.HybridShrine)
+            {
+                int red = amount / 2;
+                int green = amount - red;
+                toastMsg = $"+{red} Pha Lê Đỏ, +{green} Pha Lê Xanh (Khai mở {stationName} lần đầu!)";
+                toastColor = new Color(0.15f, 0.9f, 0.85f);
+            }
+            else
+            {
+                string crystalName = type == ShrineType.WeaponModifierShrine ? "Pha Lê Xanh" : "Pha Lê Đỏ";
+                toastMsg = $"+{amount} {crystalName} (Khai mở {stationName} lần đầu!)";
+                toastColor = type == ShrineType.WeaponModifierShrine ? new Color(0.15f, 1f, 0.35f) : new Color(1f, 0.25f, 0.25f);
+            }
 
             Debug.Log($"<color=#00FF88>[FirstOpenBounty] {toastMsg}</color>");
 
@@ -734,8 +718,7 @@ namespace Hellfire.Items
             GameObject playerObj = client.PlayerObject.gameObject;
 
             // 1. Kiểm tra cự ly an toàn (< 3m)
-            float dist = Vector3.Distance(transform.position, playerObj.transform.position);
-            if (dist > _interactionDistance + 1.5f)
+            if (!IsPlayerWithinInteractionRange(playerObj))
             {
                 NotifyFeedbackClientRpc("Bạn ở quá xa tế đàn!", false, GetTargetClientRpcParams(senderClientId));
                 return;
@@ -749,6 +732,9 @@ namespace Hellfire.Items
                 return;
             }
 
+            List<UpgradeOptionData> playerOptions = GetServerOptions(senderClientId);
+            if (playerOptions == null || playerOptions.Count == 0) return;
+
             // 2. Kiểm tra và tiêu hao Pha Lê tương ứng
             if (!playerStats.TrySpendCrystals(_shrineType, UpgradeCost))
             {
@@ -756,14 +742,13 @@ namespace Hellfire.Items
                 return;
             }
 
-            // 3. Thực thi áp dụng nâng cấp dựa trên lựa chọn (0, 1 hoặc 2)
-            if (_cachedOptions == null || _cachedOptions.Count == 0)
+            // 3. Thực thi lựa chọn trong danh sách riêng của người gửi RPC.
+            if (choiceIndex < 0 || choiceIndex >= playerOptions.Count)
             {
-                GenerateOptions();
+                playerStats.AddCrystals(_shrineType, UpgradeCost);
+                return;
             }
-
-            choiceIndex = Mathf.Clamp(choiceIndex, 0, _cachedOptions.Count - 1);
-            var selectedOpt = _cachedOptions[choiceIndex];
+            var selectedOpt = playerOptions[choiceIndex];
 
             string successMsg = "";
             bool success = false;
@@ -790,7 +775,7 @@ namespace Hellfire.Items
                     {
                         success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
                         var health = playerObj.GetComponent<Health>();
-                        if (health != null) health.Heal(100f);
+                        if (success && health != null) health.Heal(100f);
                         successMsg = $"Hồi Đầy Máu & +{selectedOpt.PrimaryValue} Máu Tối Đa!";
                     }
                     break;
@@ -856,14 +841,18 @@ namespace Hellfire.Items
             {
                 playerStats.RecordShrineUsed(_shrineId);
                 NotifyFeedbackClientRpc(successMsg, true, GetTargetClientRpcParams(senderClientId));
-
-                // Đổi 3 thẻ mới và gửi về cho Client tiếp tục chọn
-                GenerateOptions(true);
-                RefreshClientChoicesClientRpc(GetTargetClientRpcParams(senderClientId));
             }
             else
             {
+                playerStats.AddCrystals(_shrineType, UpgradeCost);
                 NotifyFeedbackClientRpc("Chỉ số của bạn đã đạt mức tối đa (Max Cap)!", false, GetTargetClientRpcParams(senderClientId));
+            }
+
+            if (success)
+            {
+                int rerollSeed = UnityEngine.Random.Range(1, int.MaxValue);
+                _serverOptionsByClient[senderClientId] = GenerateOptionsForSeed(rerollSeed);
+                RefreshClientChoicesClientRpc(rerollSeed, GetTargetClientRpcParams(senderClientId));
             }
         }
 
@@ -873,6 +862,8 @@ namespace Hellfire.Items
             ulong senderClientId = rpcParams.Receive.SenderClientId;
             if (!NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client) || client.PlayerObject == null) return;
             GameObject playerObj = client.PlayerObject.gameObject;
+            if (!IsPlayerWithinInteractionRange(playerObj)) return;
+
             var playerStats = playerObj.GetComponent<PlayerStats>();
             if (playerStats == null) return;
 
@@ -882,24 +873,51 @@ namespace Hellfire.Items
                 return;
             }
 
-            GenerateOptions(true);
-            RefreshClientChoicesClientRpc(GetTargetClientRpcParams(senderClientId));
+            int rerollSeed = UnityEngine.Random.Range(1, int.MaxValue);
+            _serverOptionsByClient[senderClientId] = GenerateOptionsForSeed(rerollSeed);
+            RefreshClientChoicesClientRpc(rerollSeed, GetTargetClientRpcParams(senderClientId));
         }
 
         [ClientRpc]
-        private void RefreshClientChoicesClientRpc(ClientRpcParams rpcParams = default)
+        private void RefreshClientChoicesClientRpc(int rerollSeed, ClientRpcParams rpcParams = default)
         {
-            GenerateOptions(true);
+            GenerateOptions(true, rerollSeed);
             if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
             {
                 ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
             }
         }
 
-        private void GenerateOptions(bool randomize = false)
+        private List<UpgradeOptionData> GetServerOptions(ulong clientId)
+        {
+            if (!_serverOptionsByClient.TryGetValue(clientId, out var options))
+            {
+                options = GenerateOptionsForSeed(_shrineId * 7919 + 17);
+                _serverOptionsByClient[clientId] = options;
+            }
+
+            return options;
+        }
+
+        private List<UpgradeOptionData> GenerateOptionsForSeed(int seed)
+        {
+            List<UpgradeOptionData> previousOptions = _cachedOptions;
+            GenerateOptions(true, seed);
+            List<UpgradeOptionData> generatedOptions = _cachedOptions;
+            _cachedOptions = previousOptions;
+            return generatedOptions;
+        }
+
+        private bool IsPlayerWithinInteractionRange(GameObject playerObj)
+        {
+            if (playerObj == null) return false;
+            return Vector3.Distance(transform.position, playerObj.transform.position) <= _interactionDistance + 1.5f;
+        }
+
+        private void GenerateOptions(bool randomize = false, int seed = 0)
         {
             _cachedOptions = new List<UpgradeOptionData>();
-            var rng = randomize ? new System.Random() : new System.Random(_shrineId * 7919 + 17);
+            var rng = new System.Random(randomize ? seed : _shrineId * 7919 + 17);
 
             if (_shrineType == ShrineType.BodyShrine)
             {

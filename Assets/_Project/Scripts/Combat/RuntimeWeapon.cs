@@ -43,6 +43,7 @@ namespace Hellfire.Combat
         /// </summary>
         public bool ConsumeAmmo(int amount = 1)
         {
+            if (amount <= 0) return false;
             if (_currentAmmo >= amount)
             {
                 _currentAmmo -= amount;

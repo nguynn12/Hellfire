@@ -46,9 +46,8 @@ namespace Hellfire.Combat
             int hitCount = Physics.RaycastNonAlloc(origin, spreadDir, ZeroGcHitscanBuffer.HitBuffer, maxRange, mask, QueryTriggerInteraction.Ignore);
             Vector3 endPoint = origin + spreadDir * maxRange;
 
-            if (hitCount > 0)
+            if (ZeroGcHitscanBuffer.TryGetClosestHit(hitCount, out RaycastHit hit))
             {
-                RaycastHit hit = ZeroGcHitscanBuffer.HitBuffer[0];
                 endPoint = hit.point;
 
                 HandleHitImpact(hit);
