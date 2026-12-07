@@ -12,12 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: SMG_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng m\xE1y (SMG)"
+  _weaponName: SMG
   _weaponId: smg
   _weaponIcon: {fileID: 0}
   _weaponType: 0
   _baseDamage: 8
-  _attackRateAPS: 4
+  _attackRateAPS: 12.5
   _armorPenetration: 0
   _critChance: 0.1
   _critDamageMultiplier: 1.5
@@ -29,6 +29,7 @@ MonoBehaviour:
   _pelletCount: 1
   _spread: 0.035
   _isAutomatic: 1
+  _allowHoldToFire: 1
   _magSize: 30
   _reloadTime: 1.5
   _meleeRange: 2.5
@@ -69,8 +70,10 @@ MonoBehaviour:
   _killSlowMoScale: 0.25
   _killSlowMoDuration: 0.3
   _enemyDeathImpulse: 10.0
-  _fireSound: {fileID: 0}
+  _fireSound: {fileID: 8300000, guid: d14cc7eee551c9e49b6a98b9547e2bba, type: 3}
   _fireSounds: []
-  _reloadSound: {fileID: 0}
+  _fireVolume: 0.85
+  _firePitchVariation: {x: 0.95, y: 1.05}
+  _reloadSound: {fileID: 8300000, guid: b20c7a9d39fa35445834c17b2f67dae4, type: 3}
   _emptySound: {fileID: 0}
   _meleeSwingSound: {fileID: 0}

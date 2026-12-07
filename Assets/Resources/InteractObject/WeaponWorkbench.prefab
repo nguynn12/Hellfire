@@ -10,7 +10,6 @@ GameObject:
   m_Component:
   - component: {fileID: 4000000000000001}
   - component: {fileID: 6500000000000001}
-  - component: {fileID: 6500000000000002}
   - component: {fileID: 1140000000000001}
   - component: {fileID: 1140000000000002}
   m_Layer: 0
@@ -52,32 +51,11 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 1
+  m_IsTrigger: 0
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
   m_Size: {x: 2.237364, y: 1.609021, z: 1.9429085}
-  m_Center: {x: 0.018464208, y: 0.8014519, z: -0.97145426}
---- !u!65 &6500000000000002
-BoxCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1000000000000001}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 1
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Size: {x: 5.237364, y: 3.109021, z: 4.9429083}
   m_Center: {x: 0.018464208, y: 0.8014519, z: -0.97145426}
 --- !u!114 &1140000000000001
 MonoBehaviour:
@@ -100,7 +78,7 @@ MonoBehaviour:
   SynchronizeTransform: 1
   m_InScenePlaced: 0
   ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
+  SceneMigrationSynchronization: 1
   SpawnWithObservers: 1
   DontDestroyWithOwner: 0
   AutoObjectParentSync: 1

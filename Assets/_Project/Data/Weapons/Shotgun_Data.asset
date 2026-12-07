@@ -17,7 +17,7 @@ MonoBehaviour:
   _weaponIcon: {fileID: 0}
   _weaponType: 0
   _baseDamage: 6
-  _attackRateAPS: 4
+  _attackRateAPS: 1.11
   _armorPenetration: 0
   _critChance: 0.1
   _critDamageMultiplier: 1.5
@@ -29,6 +29,7 @@ MonoBehaviour:
   _pelletCount: 8
   _spread: 0.08
   _isAutomatic: 0
+  _allowHoldToFire: 1
   _magSize: 6
   _reloadTime: 2.2
   _meleeRange: 2.5
@@ -69,8 +70,10 @@ MonoBehaviour:
   _killSlowMoScale: 0.25
   _killSlowMoDuration: 0.3
   _enemyDeathImpulse: 25.0
-  _fireSound: {fileID: 0}
+  _fireSound: {fileID: 8300000, guid: 78ba789ad898b1a4190dde130a370a2c, type: 3}
   _fireSounds: []
-  _reloadSound: {fileID: 0}
+  _fireVolume: 0.95
+  _firePitchVariation: {x: 0.95, y: 1.05}
+  _reloadSound: {fileID: 8300000, guid: 8972c065874019e4c97191c630971ce9, type: 3}
   _emptySound: {fileID: 0}
   _meleeSwingSound: {fileID: 0}

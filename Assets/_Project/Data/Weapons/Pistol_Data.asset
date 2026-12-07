@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: Pistol_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng l\u1EE5c (Pistol)"
+  _weaponName: Pistol
   _weaponId: pistol
   _weaponIcon: {fileID: 0}
   _weaponType: 0
@@ -29,6 +29,7 @@ MonoBehaviour:
   _pelletCount: 1
   _spread: 0.012
   _isAutomatic: 0
+  _allowHoldToFire: 1
   _magSize: 12
   _maxReserveAmmo: 120
   _reloadTime: 1.2
@@ -70,8 +71,10 @@ MonoBehaviour:
   _killSlowMoScale: 0.25
   _killSlowMoDuration: 0.3
   _enemyDeathImpulse: 12.0
-  _fireSound: {fileID: 0}
+  _fireSound: {fileID: 8300000, guid: a4a0b4838bc85074e9018b84f928ec55, type: 3}
   _fireSounds: []
-  _reloadSound: {fileID: 0}
+  _fireVolume: 0.9
+  _firePitchVariation: {x: 0.95, y: 1.05}
+  _reloadSound: {fileID: 8300000, guid: 5355177941f471b4fb586e331a1cc276, type: 3}
   _emptySound: {fileID: 0}
   _meleeSwingSound: {fileID: 0}

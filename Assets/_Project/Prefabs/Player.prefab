@@ -376,6 +376,9 @@ GameObject:
   - component: {fileID: 8184653799288585890}
   - component: {fileID: 5011223344556677881}
   - component: {fileID: 5011223344556677882}
+  - component: {fileID: 9012345678901234567}
+  - component: {fileID: 9105000000000005001}
+  - component: {fileID: 9105000000000005002}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -529,6 +532,11 @@ MonoBehaviour:
   _pitchClampMax: 85
   _playerBodyLayerName: PlayerBody
   _viewmodelLayerName: Viewmodel
+  _playerStamina: {fileID: 9105000000000005001}
+  _useStaminaForSprint: 1
+  _sprintStaminaCostPerSec: 22
+  _useStaminaForJump: 1
+  _jumpStaminaCost: 12
 --- !u!114 &8148796173920827955
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -575,21 +583,27 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponController
   ShowTopMostFoldoutHeaderGroup: 1
-  _currentWeapon: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
-  _availableWeapons:
+  _weaponCatalog:
   - {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
   - {fileID: 11400000, guid: b64ece583e317f6478ceaf94718915a1, type: 2}
   - {fileID: 11400000, guid: 46356dd8fbaaa034c900df6be4e77b6a, type: 2}
   - {fileID: 11400000, guid: 4c9280da51c842340ad9576dbe64bec3, type: 2}
+  _currentWeapon: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
+  _availableWeapons:
+  - {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
   _starterPistolData: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
   _itemPickupPrefab: {fileID: 8398073981190273733, guid: a7138b1a526a44b43bd912596d7d4090, type: 3}
+  _startWithTwoWeaponsForTest: 1
+  _secondaryTestWeapon: {fileID: 0}
   _playerCamera: {fileID: 0}
   _weaponHolder: {fileID: 5381150835459529816}
   _worldWeaponHolder: {fileID: 0}
   _weaponMuzzlePoint: {fileID: 4060250362422431700}
   _playerHealth: {fileID: 0}
-  _audioSource: {fileID: 0}
+  _audioSource: {fileID: 8184653799288585890}
+  _remoteAudioSource: {fileID: 0}
   _tracerDuration: 0.05
+  _enableFirePushback: 0
   _defaultCameraFov: 90
 --- !u!82 &8184653799288585890
 AudioSource:
@@ -603,7 +617,7 @@ AudioSource:
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
   m_Resource: {fileID: 0}
-  m_PlayOnAwake: 1
+  m_PlayOnAwake: 0
   m_Volume: 1
   m_Pitch: 1
   Loop: 0
@@ -714,6 +728,36 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerBuffManager
   ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &9012345678901234567
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2b0643dbf0fd495e82357fa9d7622833, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerRosterIdentity
+  ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &9105000000000005001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 766f60889b974ef5af862798e03ea3ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerStamina
+  ShowTopMostFoldoutHeaderGroup: 1
+  _baseMaxStamina: 100
+  _regenPerSecond: 18
+  _regenDelay: 1.2
+  _exhaustedRecoveryThreshold: 0.2
 --- !u!1 &6457979424595455948
 GameObject:
   m_ObjectHideFlags: 0
@@ -883,3 +927,20 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 3561115342869051095, guid: 85281da10ca610246be2780eb809a963, type: 3}
   m_PrefabInstance: {fileID: 663005202859702531}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &9105000000000005002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c8a4f12e7b54d90a2f1c6e8b9d40215, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerInteractor
+  _interactRange: 3
+  _interactLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967099
+  _interactKey: 101
