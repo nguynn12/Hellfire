@@ -2008,7 +2008,7 @@ namespace Hellfire.Combat
 
 
 
-        private void CancelReload()
+        public void CancelReload()
         {
             bool wasReloading = _isReloading || (_activeWeapon != null && _activeWeapon.IsReloading);
 

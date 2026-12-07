@@ -81,7 +81,22 @@ namespace Hellfire.Player
         private Vector3 _pushbackVelocity;
         private bool _isCursorLocked = true;
         private int _pendingCursorRelockFrames = 0;
+        private bool _isOnlineMode = true;
         private PlayerBuffManager _buffManager;
+
+        public bool IsOnlineMode
+        {
+            get => _isOnlineMode;
+            set
+            {
+                _isOnlineMode = value;
+                GameModeHelper.ForceOfflineMode = !_isOnlineMode;
+                if (Application.isPlaying)
+                {
+                    ApplyModeSettings();
+                }
+            }
+        }
 
         private void Reset()
         {
