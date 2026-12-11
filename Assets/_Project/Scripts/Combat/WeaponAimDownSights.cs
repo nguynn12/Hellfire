@@ -5,12 +5,14 @@
 // Môi trường thực thi: Client-side Cosmetic & Camera Controller.
 
 using Hellfire.Player;
+using Hellfire.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Hellfire.Combat
 {
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(-25)]
     public class WeaponAimDownSights : MonoBehaviour
     {
         [Header("ADS Aim Positions")]
@@ -37,10 +39,6 @@ namespace Hellfire.Combat
         [Tooltip("Chế độ ngắm: False = Giữ chuột phải (Hold), True = Bấm chuyển đổi (Toggle)")]
         [SerializeField] private bool _toggleMode = false;
 
-        [Header("Spread Reduction")]
-        [Tooltip("Tỷ lệ thu hẹp độ lệch đạn (Spread) khi ngắm bắn (50% mặc định)")]
-        [SerializeField] private float _adsSpreadMultiplier = 0.5f;
-
         [Header("References")]
         [SerializeField] private Camera _playerCamera;
         [SerializeField] private WeaponController _weaponController;
@@ -58,9 +56,17 @@ namespace Hellfire.Combat
         private float _defaultFOV = 90.0f;
         private bool _isAimInputActive;
         private bool _wasAimingBeforeReload;
+        private Vector3 _defaultAdsPosition;
+        private Vector3 _defaultAdsRotation;
+        private float _defaultAdsFov;
+        private float _defaultAdsSpeed;
 
         private void Awake()
         {
+            _defaultAdsPosition = _adsPosition;
+            _defaultAdsRotation = _adsRotation;
+            _defaultAdsFov = _adsFOV;
+            _defaultAdsSpeed = _adsTransitionSpeed;
             AutoResolveReferences();
         }
 
@@ -92,19 +98,11 @@ namespace Hellfire.Combat
             CurrentAimRotation = Quaternion.Euler(_hipRotation);
         }
 
-        private void Start()
-        {
-            if (_playerCamera != null)
-            {
-                _defaultFOV = GameSettings.FieldOfView > 0 ? GameSettings.FieldOfView : _playerCamera.fieldOfView;
-                GameSettings.OnFOVChanged += HandleBaseFOVChanged;
-            }
-
-            UpdateWeaponSpecificADSSettings();
-        }
-
         private void OnEnable()
         {
+            _defaultFOV = GameSettings.FieldOfView;
+            GameSettings.OnFOVChanged += HandleBaseFOVChanged;
+            UpdateWeaponSpecificADSSettings();
             if (_weaponController != null)
             {
                 _weaponController.OnReloadStateChanged += HandleReloadStateChanged;
@@ -127,6 +125,10 @@ namespace Hellfire.Combat
             RestoreCameraFOV();
             IsAiming = false;
             AimProgress = 0f;
+            _isAimInputActive = false;
+            _wasAimingBeforeReload = false;
+            CurrentAimPosition = _hipPosition;
+            CurrentAimRotation = Quaternion.Euler(_hipRotation);
         }
 
         private void OnDestroy()
@@ -166,25 +168,11 @@ namespace Hellfire.Combat
 
         private void UpdateWeaponSpecificADSSettings()
         {
-            if (_weaponController == null || _weaponController.CurrentWeaponData == null) return;
-
-            var data = _weaponController.CurrentWeaponData;
-            if (data.AdsPosition != Vector3.zero)
-            {
-                _adsPosition = data.AdsPosition;
-            }
-            if (data.AdsRotation != Vector3.zero)
-            {
-                _adsRotation = data.AdsRotation;
-            }
-            if (data.AdsFOV > 10f)
-            {
-                _adsFOV = data.AdsFOV;
-            }
-            if (data.AdsSpeed > 0.1f)
-            {
-                _adsTransitionSpeed = data.AdsSpeed;
-            }
+            var data = _weaponController != null ? _weaponController.CurrentWeaponData : null;
+            _adsPosition = data != null ? data.AdsPosition : _defaultAdsPosition;
+            _adsRotation = data != null ? data.AdsRotation : _defaultAdsRotation;
+            _adsFOV = data != null && data.AdsFOV > 10f ? data.AdsFOV : _defaultAdsFov;
+            _adsTransitionSpeed = data != null && data.AdsSpeed > .1f ? data.AdsSpeed : _defaultAdsSpeed;
         }
 
         private void Update()
@@ -195,32 +183,25 @@ namespace Hellfire.Combat
 
         private void HandleAimInput()
         {
-            // Kiểm tra xem chuột có bị khóa và player có quyền điều khiển cục bộ không
-            if (_playerMovement != null && !GameModeHelper.CanLocalControl(_playerMovement))
+            var mouse = Mouse.current;
+            if (mouse == null || GameplayHUD.BlocksGameplayInput ||
+                (_playerMovement != null && !GameModeHelper.CanLocalControl(_playerMovement)) ||
+                (_weaponController != null && _weaponController.IsReloading))
             {
                 _isAimInputActive = false;
                 return;
             }
-
-            // Không cho phép ngắm khi đang nạp đạn
-            if (_weaponController != null && _weaponController.IsReloading)
-            {
-                _isAimInputActive = false;
-                return;
-            }
-
-            if (Mouse.current == null) return;
 
             if (_toggleMode)
             {
-                if (Mouse.current.rightButton.wasPressedThisFrame)
+                if (mouse.rightButton.wasPressedThisFrame)
                 {
                     _isAimInputActive = !_isAimInputActive;
                 }
             }
             else
             {
-                _isAimInputActive = Mouse.current.rightButton.isPressed;
+                _isAimInputActive = mouse.rightButton.isPressed;
             }
         }
 

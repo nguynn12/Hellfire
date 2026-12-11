@@ -17,6 +17,8 @@ namespace Hellfire.Combat
     [DisallowMultipleComponent]
     public class WeaponController : NetworkBehaviour
     {
+        private const float AimedSpreadMultiplier = 0.5f;
+
         [Header("Weapon Configuration")]
         [SerializeField] private WeaponData _currentWeapon;
         [SerializeField] private List<WeaponData> _availableWeapons = new List<WeaponData>();
@@ -374,12 +376,13 @@ namespace Hellfire.Combat
 
             Vector3 cameraPos = _playerCamera.transform.position;
             Vector3 cameraForward = _playerCamera.transform.forward;
+            bool shotAimed = IsAimingDownSights;
             int seed = UnityEngine.Random.Range(0, 100000);
 
             // Vẽ tracer đạn cosmetic cục bộ cho người bắn
             int pellets = _currentWeapon.PelletCount;
             float range = _currentWeapon.Range;
-            float effectiveSpread = IsAimingDownSights ? _currentWeapon.Spread * 0.5f : _currentWeapon.Spread;
+            float effectiveSpread = GetShotSpread(_currentWeapon, shotAimed);
             for (int i = 0; i < pellets; i++)
             {
                 Vector3 shootDir = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
@@ -391,11 +394,11 @@ namespace Hellfire.Combat
             // Gửi ServerRpc yêu cầu Server xác thực độc lập hoặc chạy cục bộ khi Offline
             if (GameModeHelper.IsOffline)
             {
-                ExecuteHitscanFireLogic(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                ExecuteHitscanFireLogic(cameraPos, cameraForward, seed, _currentWeaponIndex, shotAimed);
             }
             else
             {
-                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex, shotAimed);
             }
 
             // Khi đạn hiện tại về 0: Tự động bắt đầu nạp đạn ngay lập tức
@@ -406,9 +409,9 @@ namespace Hellfire.Combat
         }
 
         [ServerRpc]
-        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex, bool shotAimed)
         {
-            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
+            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex, shotAimed);
         }
 
         [ClientRpc(Delivery = RpcDelivery.Unreliable)]
@@ -421,7 +424,8 @@ namespace Hellfire.Combat
                 _bodyAnimation?.PlayAttack();
         }
 
-        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex,
+            bool shotAimed = false)
         {
             RuntimeWeapon rw = GetRuntimeWeaponByIndex(weaponIndex);
             if (rw == null) return;
@@ -453,10 +457,11 @@ namespace Hellfire.Combat
             float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;
             int pellets = weaponToUse.PelletCount;
             float range = weaponToUse.Range;
+            float effectiveSpread = GetShotSpread(weaponToUse, shotAimed);
 
             for (int i = 0; i < pellets; i++)
             {
-                Vector3 shootDir = CalculateSpreadDirection(baseDirection, weaponToUse.Spread, seed + i);
+                Vector3 shootDir = CalculateSpreadDirection(baseDirection, effectiveSpread, seed + i);
 
                 if (Physics.Raycast(clientOrigin, shootDir, out var hit, range,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
@@ -618,7 +623,10 @@ namespace Hellfire.Combat
             return _playerCamera != null ? _playerCamera.transform.position + _playerCamera.transform.forward * 0.5f : transform.position;
         }
 
-        private Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
+        private static float GetShotSpread(WeaponData weapon, bool shotAimed) =>
+            weapon.Spread * (shotAimed ? AimedSpreadMultiplier : 1f);
+
+        private static Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
         {
             if (spread <= 0.001f) return baseDirection.normalized;
 

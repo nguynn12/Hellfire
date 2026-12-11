@@ -554,7 +554,6 @@ MonoBehaviour:
   _adsFOV: 65
   _adsTransitionSpeed: 12
   _toggleMode: 0
-  _adsSpreadMultiplier: 0.5
   _playerCamera: {fileID: 3014334902503446652}
   _weaponController: {fileID: 2106653183121588945}
   _playerMovement: {fileID: 7372475869257330306}
