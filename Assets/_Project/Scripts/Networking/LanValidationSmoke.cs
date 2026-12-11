@@ -47,7 +47,7 @@ namespace Hellfire.Networking
                 if (!Fill("JoinIpInput", "not-an-ip") || !Click("JoinConnectBtn"))
                 { Fail("invalid IP submission"); yield break; }
                 if (NetworkManager.Singleton.IsListening ||
-                    GameObject.Find("StatusText")?.GetComponent<TMP_Text>()?.text != "Địa chỉ IP không hợp lệ.")
+                    GameObject.Find("StatusText")?.GetComponent<TMP_Text>()?.text != "Enter a valid IPv4 address.")
                 { Fail("invalid IP did not show validation feedback"); yield break; }
                 Debug.Log(Tag + " LAN_INVALID_IP");
                 if (!Fill("JoinIpInput", string.Empty) || !Click("JoinConnectBtn") || NetworkManager.Singleton.IsListening)

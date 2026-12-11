@@ -49,10 +49,10 @@ namespace Hellfire.UI
                 overlay.offsetMin = overlay.offsetMax = Vector2.zero;
             }
             InfernalTheme.Meter(_healthSlider, InfernalTheme.Blood, "Boss");
-            InfernalTheme.Place(_bossNameText.transform, new Vector2(.5f, .5f), 0, 13, 550, 35);
-            InfernalTheme.Place(_healthSlider.transform, new Vector2(.5f, .5f), 0, -16, 520, 31);
-            InfernalTheme.Type(_bossNameText, 25, InfernalTheme.Gold, true);
-            InfernalTheme.Type(_healthValueText, 17, InfernalTheme.Bone);
+            InfernalTheme.Place(_bossNameText.transform, new Vector2(.5f, .5f), 0, 6, 600, 44);
+            InfernalTheme.Place(_healthSlider.transform, new Vector2(.5f, .5f), 0, -23, 608, 26);
+            InfernalTheme.Type(_bossNameText, 29, InfernalTheme.Gold, true);
+            InfernalTheme.Type(_healthValueText, 18, InfernalTheme.Bone, true);
             InfernalTheme.Type(_phase2BannerText, 38, InfernalTheme.Ember, true);
         }
 
@@ -273,7 +273,7 @@ namespace Hellfire.UI
                 nRect.anchoredPosition = new Vector2(0f, -10f);
                 nRect.sizeDelta = new Vector2(400f, 28f);
                 _bossNameText = nameObj.GetComponent<TextMeshProUGUI>();
-                _bossNameText.text = "CHÚA TỂ ĐỊA NGỤC"; // Tên theo mục 16.6
+                _bossNameText.text = "Hellfire Lord"; // Tên theo mục 16.6
                 _bossNameText.fontSize = 20;
                 _bossNameText.fontStyle = FontStyles.Bold;
                 _bossNameText.alignment = TextAlignmentOptions.Center;

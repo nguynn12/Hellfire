@@ -649,7 +649,7 @@ namespace Hellfire.Networking
                     bool expected = i == 0 ? !original : original;
                     string profile = expected ? "Mobile" : "PC";
                     if (GameSettings.UsesPerformanceProfile != expected || PlayerPrefs.GetString("GraphicsProfile") != profile ||
-                        label.text.Contains("HIỆU NĂNG") != expected)
+                        label.text.Contains("Performance") != expected)
                     { Fail("graphics profile switch and persistence"); yield break; }
                     yield return new WaitForSecondsRealtime(.25f);
                     label.ForceMeshUpdate();
@@ -681,7 +681,7 @@ namespace Hellfire.Networking
             {
                 vfx.onClick.Invoke();
                 var expected = (EnvironmentVfxQuality)(((int)originalVfx + i + 1) % 3);
-                string label = expected == EnvironmentVfxQuality.High ? "CAO" : expected == EnvironmentVfxQuality.Low ? "THẤP" : "TẮT";
+                string label = expected.ToString();
                 vfxConnected &= GameSettings.EnvironmentVfx == expected && PlayerPrefs.GetInt("EnvironmentVfxQuality") == (int)expected &&
                     vfxText.text.EndsWith(label, StringComparison.Ordinal);
             }
@@ -696,7 +696,7 @@ namespace Hellfire.Networking
             bool connected = vfxConnected && Mathf.Approximately(GameSettings.FieldOfView, fov.value) &&
                 Mathf.Approximately(AudioListener.volume, volume.value) &&
                 GameSettings.ReduceScreenShake == shake.isOn && shake.isOn != originalShake &&
-                state?.text == (shake.isOn ? "BẬT" : "TẮT");
+                state?.text == (shake.isOn ? "On" : "Off");
             fov.value = originalFov;
             volume.value = originalVolume;
             shake.isOn = originalShake;
@@ -751,7 +751,7 @@ namespace Hellfire.Networking
         {
             if (!string.IsNullOrEmpty(_captureDirectory))
             {
-                yield return WaitFor(() => GameObject.Find("DownedOverlay")?.GetComponentInChildren<TMP_Text>()?.text.StartsWith("GỤC") == true,
+                yield return WaitFor(() => GameObject.Find("DownedOverlay")?.GetComponentInChildren<TMP_Text>()?.text.StartsWith("Downed") == true,
                     "teammate downed HUD");
                 if (_finished) yield break;
                 yield return Capture("TeammateDowned");

@@ -112,7 +112,7 @@ namespace Hellfire.UI
                 _readyButtonText = _readyButton.GetComponentInChildren<TextMeshProUGUI>();
             }
 
-            // Tự động tìm hoặc tạo nút Sao chép IP (Mục 16.10)
+            // Tự động tìm hoặc tạo nút Copy Address (Mục 16.10)
             if (_copyIpButton == null) _copyIpButton = FindComponentInHierarchy<Button>(root, "CopyIpButton");
             if (_copyIpButton == null && _connectionInfoText != null)
             {
@@ -135,7 +135,7 @@ namespace Hellfire.UI
                 var textObj = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
                 textObj.transform.SetParent(copyObj.transform, false);
                 var tmp = textObj.GetComponent<TextMeshProUGUI>();
-                tmp.text = "Sao chép IP";
+                tmp.text = "Copy Address";
                 tmp.fontSize = 12;
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
@@ -251,7 +251,7 @@ namespace Hellfire.UI
             {
                 string title = GameManager.Instance?.RoomDisplayName.Value.ToString();
                 _roomTitleText.richText = false;
-                _roomTitleText.text = string.IsNullOrEmpty(title) ? "Phòng thám hiểm" : title;
+                _roomTitleText.text = string.IsNullOrEmpty(title) ? "Expedition Lobby" : InfernalTheme.DisplayName(title);
             }
 
             // Hiển thị IP LAN của Host kèm nút sao chép (Mục 16.10)
@@ -264,7 +264,7 @@ namespace Hellfire.UI
                 string ipDisplay = $"IP LAN: {_primaryHostIp}:{port}";
                 if (ipList.Count > 1)
                 {
-                    ipDisplay += $" (Phụ: {string.Join(", ", ipList.GetRange(1, Mathf.Min(2, ipList.Count - 1)))})";
+                    ipDisplay += $" (also {string.Join(", ", ipList.GetRange(1, Mathf.Min(2, ipList.Count - 1)))})";
                 }
 
                 if (_connectionInfoText != null)
@@ -281,7 +281,7 @@ namespace Hellfire.UI
             {
                 if (_connectionInfoText != null)
                 {
-                    _connectionInfoText.text = "Đã kết nối với Host";
+                    _connectionInfoText.text = "Connected to Host";
                 }
 
                 if (_copyIpButton != null)
@@ -329,7 +329,7 @@ namespace Hellfire.UI
                 _startGameButton.interactable = true;
                 if (_startGameButtonText != null)
                 {
-                    _startGameButtonText.text = "BẮT ĐẦU GAME (CHƠI ĐƠN)";
+                    _startGameButtonText.text = "Start Solo Game";
                 }
                 return;
             }
@@ -352,8 +352,8 @@ namespace Hellfire.UI
             if (_startGameButtonText != null)
             {
                 _startGameButtonText.text = allOthersReady
-                    ? "BẮT ĐẦU GAME (HOST)"
-                    : "CHỜ SẴN SÀNG";
+                    ? "Start Game"
+                    : "Waiting for Players";
             }
         }
 
@@ -370,7 +370,7 @@ namespace Hellfire.UI
 
             if (_readyButtonText != null)
             {
-                _readyButtonText.text = isReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG";
+                _readyButtonText.text = isReady ? "Cancel Ready" : "Ready";
             }
 
             var btnImg = _readyButton.GetComponent<Image>();
@@ -394,7 +394,7 @@ namespace Hellfire.UI
 
             if (_playerCountText != null)
             {
-                _playerCountText.text = $"Người chơi: {connectedCount}/{maxPlayers}";
+                _playerCountText.text = $"Players {connectedCount}/{maxPlayers}";
             }
 
             for (int i = 0; i < _playerSlotTexts.Count; i++)
@@ -413,31 +413,31 @@ namespace Hellfire.UI
                         int colorIndex = identity.ColorIndex.Value;
                         int number = PlayerPalette.GetPlayerNumber(colorIndex);
                         string hex = PlayerPalette.GetColorHex(colorIndex);
-                        string playerName = identity.PlayerName.Value.ToString().Replace("<", "‹").Replace(">", "›");
+                        string playerName = InfernalTheme.DisplayName(identity.PlayerName.Value.ToString());
                         bool isReady = identity.IsReady.Value;
 
                         string statusTag = isSlotHost
-                            ? "<color=#CBB183>[Chủ phòng]</color>"
-                            : (isReady ? "<color=#CBB183>[Sẵn sàng]</color>" : "<color=#E59659>[Chưa sẵn sàng]</color>");
+                            ? "<color=#CBB183>[Host]</color>"
+                            : (isReady ? "<color=#CBB183>[Ready]</color>" : "<color=#E59659>[Not Ready]</color>");
 
-                        string youTag = isLocal ? " (Bạn)" : "";
+                        string youTag = isLocal ? " (You)" : "";
 
                         // Format chuẩn: Slot N: [Số] Tên [Trạng thái] (Mục 16.1)
-                        _playerSlotTexts[i].text = $"{i + 1:00}   <color={hex}><b>[{number}] {playerName}</b></color> {statusTag}{youTag}";
+                        _playerSlotTexts[i].text = $"<color={hex}>[{number}]</color>   <b>{playerName}</b>   {statusTag}{youTag}";
                         _playerSlotTexts[i].color = Color.white;
                     }
                     else
                     {
-                        string roleTag = isSlotHost ? " [Chủ phòng]" : "";
-                        string youTag = isLocal ? " (Bạn)" : "";
-                        _playerSlotTexts[i].text = $"{i + 1:00}   Player #{id}{roleTag}{youTag} <color=#E59659>[Đang kết nối...]</color>";
+                        string roleTag = isSlotHost ? " [Host]" : "";
+                        string youTag = isLocal ? " (You)" : "";
+                        _playerSlotTexts[i].text = $"{i + 1:00}   Player #{id}{roleTag}{youTag} <color=#E59659>[Connecting]</color>";
                         _playerSlotTexts[i].color = isLocal ? Color.green : Color.white;
                     }
                 }
                 else
                 {
-                    _playerSlotTexts[i].text = $"{i + 1:00}   Còn trống";
-                    _playerSlotTexts[i].color = Color.gray;
+                    _playerSlotTexts[i].text = $"{i + 1:00}   Open Slot";
+                    _playerSlotTexts[i].color = InfernalTheme.Muted;
                 }
             }
         }
@@ -460,7 +460,7 @@ namespace Hellfire.UI
 
             if (_connectionInfoText != null)
             {
-                _connectionInfoText.text = $"<color=#CBB183>Đã sao chép: {fullIp}</color>";
+                _connectionInfoText.text = $"<color=#CBB183>Copied {fullIp}</color>";
             }
         }
 
