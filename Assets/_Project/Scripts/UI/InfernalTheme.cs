@@ -225,6 +225,9 @@ namespace Hellfire.UI
             foreach (var input in root.GetComponentsInChildren<TMP_InputField>(true))
             {
                 StyleSelectable(input, "Panel");
+                input.selectionColor = new Color32(125, 77, 48, 242);
+                input.customCaretColor = true;
+                input.caretColor = Bone;
                 Type(input.textComponent, 22, Bone);
                 if (input.placeholder is TMP_Text placeholder) Type(placeholder, 22, Gold);
                 if (input.textViewport != null)
