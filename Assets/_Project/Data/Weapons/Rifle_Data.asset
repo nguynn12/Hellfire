@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: Rifle_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng tr\u01B0\u1EDDng (Rifle)"
+  _weaponName: "Obsidian Fang"
   _weaponId: rifle
   _weaponIcon: {fileID: 0}
   _baseDamage: 35

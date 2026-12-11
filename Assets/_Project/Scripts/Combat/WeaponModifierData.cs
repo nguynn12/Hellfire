@@ -15,9 +15,9 @@ namespace Hellfire.Combat
     {
         [Header("Modifier Identity")]
         [SerializeField] private string _modifierId = "mod_power";
-        [SerializeField] private string _displayName = "Ngọc Cường Hóa";
+        [SerializeField] private string _displayName = "Weapon Rune";
         [TextArea(2, 4)]
-        [SerializeField] private string _description = "+15% Sát thương cho tất cả vũ khí";
+        [SerializeField] private string _description = "+15% damage with all weapons";
         [SerializeField] private Sprite _icon;
 
         [Header("Stat Adjustments (Tỉ lệ phần trăm hoặc giá trị cộng thẳng)")]

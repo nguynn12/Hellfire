@@ -15,10 +15,10 @@ namespace Hellfire.Player
         public const int MaxPlayers = 4;
 
         // Bảng màu Okabe-Ito chính thức theo mục 16.1:
-        // Index 0: Số 1 - Xanh da trời (#56B4E9)
+        // Index 0: Số 1 - Blue (#56B4E9)
         // Index 1: Số 2 - Cam (#E69F00)
-        // Index 2: Số 3 - Xanh lục (#009E73)
-        // Index 3: Số 4 - Tím hồng (#CC79A7)
+        // Index 2: Số 3 - Green (#009E73)
+        // Index 3: Số 4 - Magenta (#CC79A7)
         public static readonly Color SkyBlue = new Color(0.337f, 0.706f, 0.914f, 1f); // #56B4E9
         public static readonly Color Orange = new Color(0.902f, 0.624f, 0.000f, 1f);  // #E69F00
         public static readonly Color Green = new Color(0.000f, 0.620f, 0.451f, 1f);   // #009E73
@@ -47,10 +47,10 @@ namespace Hellfire.Player
 
         private static readonly string[] ColorNamesVi = new string[MaxPlayers]
         {
-            "Xanh da trời",
+            "Blue",
             "Cam",
-            "Xanh lục",
-            "Tím hồng"
+            "Green",
+            "Magenta"
         };
 
         /// <summary>

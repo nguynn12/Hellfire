@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: Shotgun_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: Shotgun
+  _weaponName: "Bonecrusher"
   _weaponId: shotgun
   _weaponIcon: {fileID: 0}
   _baseDamage: 6

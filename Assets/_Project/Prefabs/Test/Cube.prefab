@@ -306,7 +306,7 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   _shrineId: 1
   _shrineType: 0
-  _shrineName: "T\u1EBF \u0110\xE0n Ban Ph\u01B0\u1EDBc"
+  _shrineName: "Blessing Shrine"
   _interactionDistance: 3
   _promptText: {fileID: 0}
   _flameVisual: {fileID: 7731009329798769964, guid: 61562017cd1522a45a1e127943ee4f3a, type: 3}

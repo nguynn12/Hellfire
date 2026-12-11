@@ -19,7 +19,7 @@ namespace Hellfire.Combat
     public class WeaponData : ScriptableObject
     {
         [Header("General Info")]
-        [SerializeField] private string _weaponName = "Súng lục (Pistol)";
+        [SerializeField] private string _weaponName = "Hell's Whisper";
         [SerializeField] private string _weaponId = "pistol";
         [SerializeField] private Sprite _weaponIcon;
         [SerializeField] private WeaponType _weaponType = WeaponType.RangedGun;

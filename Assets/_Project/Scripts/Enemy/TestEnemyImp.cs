@@ -17,7 +17,7 @@ namespace Hellfire.Enemy
     {
         [Header("Imp Configuration (Mục 6.2)")]
         [SerializeField] private float _maxHealth = 30f;
-        [SerializeField] private string _enemyName = "Quỷ nhỏ (Imp)";
+        [SerializeField] private string _enemyName = "Imp";
 
         [Header("References")]
         [SerializeField] private Health _health;
@@ -151,7 +151,7 @@ namespace Hellfire.Enemy
 
             if (_overheadNameText != null)
             {
-                _overheadNameText.text = "[ĐÃ CHẾT]";
+                _overheadNameText.text = "Dead";
                 _overheadNameText.color = Color.gray;
             }
 

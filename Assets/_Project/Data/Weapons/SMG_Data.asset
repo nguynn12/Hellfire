@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: SMG_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng m\xE1y (SMG)"
+  _weaponName: "The Iron Shredder"
   _weaponId: smg
   _weaponIcon: {fileID: 0}
   _baseDamage: 8

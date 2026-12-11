@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ec1db806fa440c18f50512dbe8cd2ce, type: 3}
   m_Name: Crypt
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.RoomThemeData
-  _themeName: Hầm mộ
+  _themeName: "Crypt"
   _floorColor: {r: 0.15, g: 0.16, b: 0.17, a: 1}
   _wallColor: {r: 0.24, g: 0.25, b: 0.27, a: 1}
   _obstacles:

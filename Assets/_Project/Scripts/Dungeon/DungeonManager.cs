@@ -506,7 +506,7 @@ namespace Hellfire.Dungeon
             promptObj.transform.SetParent(root.transform, false);
             promptObj.transform.localPosition = new Vector3(0f, 1.9f, 0f);
             var promptTmp = promptObj.AddComponent<TMPro.TextMeshPro>();
-            promptTmp.text = "[E] Mở Cửa Hàng (Shop)";
+            promptTmp.text = "Open Shop [E]";
             promptTmp.fontSize = 4f;
             promptTmp.alignment = TMPro.TextAlignmentOptions.Center;
             promptTmp.color = new Color(1f, 0.85f, 0.2f);

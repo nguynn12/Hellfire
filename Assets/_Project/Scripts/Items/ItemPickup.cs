@@ -1,5 +1,5 @@
 // Script: ItemPickup.cs
-// Mục đích: Vật phẩm rơi trên sàn đấu (Bùa lợi hoặc Vũ khí) mà người chơi có thể nhặt (Mục 6.1, 6.2 & 6.3).
+// Mục đích: Item rơi trên sàn đấu (Bùa lợi hoặc Vũ khí) mà người chơi có thể nhặt (Mục 6.1, 6.2 & 6.3).
 // Môi trường thực thi: Cả hai (Server quản lý nhặt và áp dụng, Client hiển thị hoạt ảnh & nhãn tên).
 
 using System.Collections.Generic;
@@ -185,7 +185,7 @@ namespace Hellfire.Items
         private void UpdateVisuals()
         {
             Color displayColor = Color.white;
-            string displayName = "Vật phẩm";
+            string displayName = "Item";
 
             ItemPickupType activeType = GameModeHelper.IsOffline ? _pickupType : (ItemPickupType)_netPickupType.Value;
 
@@ -197,7 +197,7 @@ namespace Hellfire.Items
             else if (activeType == ItemPickupType.Weapon && _weaponData != null)
             {
                 displayColor = new Color(1f, 0.6f, 0.1f); // Màu cam vũ khí
-                displayName = $"{_weaponData.WeaponName}\n<size=70%>Sát thương: {_weaponData.BaseDamage} | Băng: {_weaponData.MagSize}</size>";
+                displayName = $"{_weaponData.WeaponName}\n<size=70%>Damage {_weaponData.BaseDamage} | Magazine{_weaponData.MagSize}</size>";
             }
 
             if (_meshRenderer != null)
