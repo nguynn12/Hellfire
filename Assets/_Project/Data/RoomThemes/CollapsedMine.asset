@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ec1db806fa440c18f50512dbe8cd2ce, type: 3}
   m_Name: CollapsedMine
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.RoomThemeData
-  _themeName: Mỏ đổ nát
+  _themeName: "Collapsed Mine"
   _floorColor: {r: 0.18, g: 0.14, b: 0.1, a: 1}
   _wallColor: {r: 0.28, g: 0.23, b: 0.17, a: 1}
   _obstacles:

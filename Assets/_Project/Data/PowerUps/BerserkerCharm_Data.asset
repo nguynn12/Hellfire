@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: BerserkerCharm_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Items.PowerUpData
   _powerUpType: 2
-  _powerUpName: "B\xF9a Cu\u1ED3ng N\u1ED9"
-  _description: "+30% s\xE1t th\u01B0\u01A1ng s\xFAng g\xE2y ra"
+  _powerUpName: "Berserker Charm"
+  _description: "+30% weapon damage"
   _icon: {fileID: 0}
   _pickupColor: {r: 1, g: 0.2, b: 0.2, a: 1}
   _value: 0.3

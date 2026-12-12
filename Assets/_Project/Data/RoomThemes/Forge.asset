@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ec1db806fa440c18f50512dbe8cd2ce, type: 3}
   m_Name: Forge
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.RoomThemeData
-  _themeName: Lò rèn
+  _themeName: "Forge"
   _floorColor: {r: 0.16, g: 0.105, b: 0.08, a: 1}
   _wallColor: {r: 0.25, g: 0.15, b: 0.12, a: 1}
   _obstacles:

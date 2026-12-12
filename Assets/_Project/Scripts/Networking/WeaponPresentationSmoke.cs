@@ -62,6 +62,14 @@ namespace Hellfire.Networking
                     if (_finished) yield break;
                     yield return new WaitForSecondsRealtime(.22f);
                     yield return Capture(id + "-Idle");
+                    var arms = camera.transform.Find("Explorer FPS Arms");
+                    var skin = arms == null ? null : arms.GetComponentInChildren<SkinnedMeshRenderer>();
+                    if (skin == null || !skin.isVisible || skin.bones.Length != 10 || presenter.ArmsAnchor == null)
+                    { Fail(id + " requires the visible Explorer FPS skin"); yield break; }
+                    var rightWrist = arms.Find("upper_arm.R/forearm.R/hand.R");
+                    var leftWrist = arms.Find("upper_arm.L/forearm.L/hand.L");
+                    var rightAtGrip = presenter.ArmsAnchor.InverseTransformPoint(rightWrist.position);
+                    var leftAtGrip = presenter.ArmsAnchor.InverseTransformPoint(leftWrist.position);
                     Vector3 idleStart = presenter.CurrentPose.Position;
                     float idleTravel = 0f;
                     for (int sample = 0; sample < 5; sample++)
@@ -149,7 +157,7 @@ namespace Hellfire.Networking
                         if (weapon.CurrentWeaponData != data || audio.EquipPlays != beforeEquipAudio + 2 ||
                             audio.FirePlays != beforeFireAudio + 1 || weapon.CurrentAmmo != unequippedAmmo)
                         { Fail(id + " fire or switch during reload"); yield break; }
-                        float peak = 0f;
+                        float peak = 0f, mainDrift = 0f, supportTravel = 0f;
                         for (int frame = 0; frame < 7; frame++)
                         {
                             float sample = .08f + .125f * frame;
@@ -157,6 +165,9 @@ namespace Hellfire.Networking
                             if (_finished) yield break;
                             peak = Mathf.Max(peak, index == 0 && ritual.IsPresenting ? ritual.SampledProgress :
                                 presenter.ReloadPose.Position.magnitude);
+                            var space = presenter.ArmsAnchor;
+                            mainDrift = Mathf.Max(mainDrift, Vector3.Distance(rightWrist.position, space.TransformPoint(rightAtGrip)));
+                            supportTravel = Mathf.Max(supportTravel, Vector3.Distance(leftWrist.position, space.TransformPoint(leftAtGrip)));
                             if (!captureReload) continue;
                             yield return new WaitForEndOfFrame();
                             var snapshot = ScreenCapture.CaptureScreenshotAsTexture();
@@ -168,6 +179,9 @@ namespace Hellfire.Networking
                         if (peak < .025f || reloads != beforeReloads + 1 || audio.ReloadPlays != beforeReloadAudio + 1 ||
                             audio.HandlingSource.isPlaying || ammoText?.text != $"{data.MagSize} / {data.MagSize}")
                         { Fail(id + " reload presentation peak"); yield break; }
+                        if (mainDrift > .012f || supportTravel < .06f)
+                        { Fail($"{id} grip main drift={mainDrift:F4} support motion={supportTravel:F4}"); yield break; }
+                        Debug.Log($"{Tag} FPS_SKELETAL {id} bones={skin.bones.Length} mainDrift={mainDrift:F4}m supportTravel={supportTravel:F4}m");
                         for (int frame = 0; frame < frames.Count; frame++)
                             SaveScreenshot($"{id}-Reload-{frame:00}", frames[frame]);
                     }
@@ -225,7 +239,7 @@ namespace Hellfire.Networking
             yield return new WaitForSecondsRealtime(.3f);
             int accepted = countAccepted() - shots;
             if (accepted < 4 || accepted != ammo - weapon.CurrentAmmo || accepted != audio.FirePlays - plays ||
-                !Mathf.Approximately(weapon.PresentationAudioSource.volume, .49f) || weapon.PresentationAudioSource.isPlaying)
+                !Mathf.Approximately(weapon.PresentationAudioSource.volume, .46f) || weapon.PresentationAudioSource.isPlaying)
             { Fail("SMG burst audio duplicates or lingering voice"); yield break; }
             Debug.Log($"{Tag} AUDIO_BURST accepted={accepted} plays={audio.FirePlays - plays} gain={weapon.PresentationAudioSource.volume:F2}");
             yield return Press(keys, Key.R);

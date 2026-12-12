@@ -80,9 +80,9 @@ MonoBehaviour:
     Intensity: 0.4
     DirectLightingStrength: 0.25
     Radius: 0.3
-    Samples: 1
-    BlurQuality: 0
-    Falloff: 100
+    Samples: 2
+    BlurQuality: 1
+    Falloff: 28
     SampleCount: -1
   m_BlueNoise256Textures:
   - {fileID: 2800000, guid: 36f118343fc974119bee3d09e2111500, type: 3}

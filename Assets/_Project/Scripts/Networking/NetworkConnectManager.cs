@@ -230,7 +230,7 @@ namespace Hellfire.Networking
             if (nm == null)
             {
                 response.Approved = false;
-                response.Reason = "NetworkManager không hợp lệ.";
+                response.Reason = "Network service unavailable.";
                 return;
             }
 
@@ -238,7 +238,7 @@ namespace Hellfire.Networking
             if (currentConnected >= _maxPlayers)
             {
                 response.Approved = false;
-                response.Reason = $"Phòng đã đầy (tối đa {_maxPlayers} người).";
+                response.Reason = $"This game is full (maximum {_maxPlayers} players).";
                 Debug.LogWarning($"[NetworkConnectManager] Từ chối kết nối Client {request.ClientNetworkId} vì phòng đã đủ {_maxPlayers} người.");
                 return;
             }
@@ -270,7 +270,7 @@ namespace Hellfire.Networking
             Debug.Log($"[NetworkConnectManager] Server đã dừng. (WasHost: {wasHost})");
             if (!_isShuttingDownIntentionally)
             {
-                ReturnToMenu("Mất kết nối với máy chủ.");
+                ReturnToMenu("Lost connection to the host.");
             }
         }
 
@@ -316,7 +316,7 @@ namespace Hellfire.Networking
                 {
                     string reason = !string.IsNullOrEmpty(nm.DisconnectReason)
                         ? nm.DisconnectReason
-                        : "Mất kết nối với chủ phòng.";
+                        : "Lost connection to the host.";
 
                     ReturnToMenu(reason);
                 }
@@ -342,7 +342,7 @@ namespace Hellfire.Networking
             {
                 Debug.LogWarning($"[NetworkConnectManager] Đã quá {_connectTimeoutSeconds}s chưa kết nối được tới Host!");
                 _connectTimeoutCoroutine = null;
-                ReturnToMenu($"Không thể kết nối tới phòng sau {_connectTimeoutSeconds:F0} giây. Vui lòng kiểm tra địa chỉ IP và thử lại.");
+                ReturnToMenu($"Connection timed out after {_connectTimeoutSeconds:F0}s. Check the host address and try again.");
             }
         }
     }

@@ -194,133 +194,43 @@ namespace Hellfire.UI
 
             if (canvas == null) return;
 
-            // 1. Tạo Root Panel tối mờ nền
-            _panelRoot = new GameObject("ShrineChoiceModalPanel");
-            _panelRoot.transform.SetParent(canvas.transform, false);
-            var rootRect = _panelRoot.AddComponent<RectTransform>();
-            rootRect.anchorMin = Vector2.zero;
-            rootRect.anchorMax = Vector2.one;
-            rootRect.sizeDelta = Vector2.zero;
+            var panel = InfernalTheme.Modal(canvas.transform, "ShrineChoiceModalPanel", 1216, 655);
+            _panelRoot = panel.gameObject;
+            InfernalTheme.Ornament(panel, "Sigil", new Vector2(.5f, .5f), 0, 256, 42, 42);
+            _headerTitleText = (TextMeshProUGUI)InfernalTheme.Label(panel, "HeaderTitle", "", 0, 186, 970, 76, 55);
+            InfernalTheme.Display(_headerTitleText);
+            _headerSubtitleText = (TextMeshProUGUI)InfernalTheme.Label(panel, "HeaderSubtitle", "", 0, 121, 946, 47, 24);
+            _headerSubtitleText.color = InfernalTheme.Muted;
+            InfernalTheme.Rule(panel, 0, 88, 1032);
 
-            var bgImg = _panelRoot.AddComponent<Image>();
-            bgImg.color = new Color(0.02f, 0.02f, 0.05f, 0.85f);
-
-            // 2. Tiêu đề
-            var headerObj = new GameObject("HeaderTitle");
-            headerObj.transform.SetParent(_panelRoot.transform, false);
-            var headerRect = headerObj.AddComponent<RectTransform>();
-            headerRect.anchorMin = new Vector2(0.5f, 0.85f);
-            headerRect.anchorMax = new Vector2(0.5f, 0.85f);
-            headerRect.sizeDelta = new Vector2(800f, 60f);
-            _headerTitleText = headerObj.AddComponent<TextMeshProUGUI>();
-            _headerTitleText.text = "BAN PHƯỚC TẾ ĐÀN";
-            _headerTitleText.fontSize = 32f;
-            _headerTitleText.fontStyle = FontStyles.Bold;
-            _headerTitleText.alignment = TextAlignmentOptions.Center;
-            _headerTitleText.color = new Color(1f, 0.85f, 0.3f);
-
-            var subObj = new GameObject("HeaderSubtitle");
-            subObj.transform.SetParent(_panelRoot.transform, false);
-            var subRect = subObj.AddComponent<RectTransform>();
-            subRect.anchorMin = new Vector2(0.5f, 0.78f);
-            subRect.anchorMax = new Vector2(0.5f, 0.78f);
-            subRect.sizeDelta = new Vector2(800f, 40f);
-            _headerSubtitleText = subObj.AddComponent<TextMeshProUGUI>();
-            _headerSubtitleText.text = "Chọn 1 trong 3 nâng cấp vĩnh viễn (Phím [1], [2], [3] hoặc Click)";
-            _headerSubtitleText.fontSize = 18f;
-            _headerSubtitleText.alignment = TextAlignmentOptions.Center;
-            _headerSubtitleText.color = new Color(0.8f, 0.8f, 0.8f);
-
-            // 3. Container chứa 3 thẻ
-            var cardsContainer = new GameObject("CardsContainer");
-            cardsContainer.transform.SetParent(_panelRoot.transform, false);
-            var cardsRect = cardsContainer.AddComponent<RectTransform>();
-            cardsRect.anchorMin = new Vector2(0.5f, 0.45f);
-            cardsRect.anchorMax = new Vector2(0.5f, 0.45f);
-            cardsRect.sizeDelta = new Vector2(950f, 320f);
-
-            float cardWidth = 280f;
-            float spacing = 35f;
-            float startX = -((cardWidth * 3 + spacing * 2) / 2f) + cardWidth / 2f;
-
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < _cardContainers.Length; i++)
             {
-                var cardObj = new GameObject($"ChoiceCard_{i + 1}");
-                cardObj.transform.SetParent(cardsContainer.transform, false);
-                var cRect = cardObj.AddComponent<RectTransform>();
-                cRect.sizeDelta = new Vector2(cardWidth, 300f);
-                cRect.anchoredPosition = new Vector2(startX + i * (cardWidth + spacing), 0f);
-
-                var cardBg = cardObj.AddComponent<Image>();
-                cardBg.color = new Color(0.12f, 0.14f, 0.22f, 0.95f);
-
-                var btn = cardObj.AddComponent<Button>();
-                cardObj.AddComponent<UIButtonFeedback>();
-                var colors = btn.colors;
-                colors.highlightedColor = new Color(0.2f, 0.35f, 0.55f, 1f);
-                colors.pressedColor = new Color(0.1f, 0.5f, 0.8f, 1f);
-                btn.colors = colors;
-
-                // Badge
-                var badgeObj = new GameObject("Badge");
-                badgeObj.transform.SetParent(cardObj.transform, false);
-                var bRect = badgeObj.AddComponent<RectTransform>();
-                bRect.anchorMin = new Vector2(0.5f, 0.9f);
-                bRect.anchorMax = new Vector2(0.5f, 0.9f);
-                bRect.sizeDelta = new Vector2(240f, 30f);
-                var bTmp = badgeObj.AddComponent<TextMeshProUGUI>();
-                bTmp.text = $"[LỰA CHỌN {i + 1}]";
-                bTmp.fontSize = 14f;
-                bTmp.alignment = TextAlignmentOptions.Center;
-                bTmp.color = new Color(0.4f, 0.8f, 1f);
-
-                // Title
-                var titleObj = new GameObject("Title");
-                titleObj.transform.SetParent(cardObj.transform, false);
-                var tRect = titleObj.AddComponent<RectTransform>();
-                tRect.anchorMin = new Vector2(0.5f, 0.68f);
-                tRect.anchorMax = new Vector2(0.5f, 0.68f);
-                tRect.sizeDelta = new Vector2(250f, 60f);
-                var tTmp = titleObj.AddComponent<TextMeshProUGUI>();
-                tTmp.text = "Tên Nâng Cấp";
-                tTmp.fontSize = 18f;
-                tTmp.fontStyle = FontStyles.Bold;
-                tTmp.alignment = TextAlignmentOptions.Center;
-                tTmp.color = Color.white;
-
-                // Desc
-                var descObj = new GameObject("Description");
-                descObj.transform.SetParent(cardObj.transform, false);
-                var dRect = descObj.AddComponent<RectTransform>();
-                dRect.anchorMin = new Vector2(0.5f, 0.35f);
-                dRect.anchorMax = new Vector2(0.5f, 0.35f);
-                dRect.sizeDelta = new Vector2(240f, 100f);
-                var dTmp = descObj.AddComponent<TextMeshProUGUI>();
-                dTmp.text = "+ Chỉ số chi tiết";
-                dTmp.fontSize = 15f;
-                dTmp.alignment = TextAlignmentOptions.Center;
-                dTmp.color = new Color(0.9f, 0.9f, 0.9f);
-
-                // Button Prompt
-                var promptObj = new GameObject("KeyPrompt");
-                promptObj.transform.SetParent(cardObj.transform, false);
-                var pRect = promptObj.AddComponent<RectTransform>();
-                pRect.anchorMin = new Vector2(0.5f, 0.1f);
-                pRect.anchorMax = new Vector2(0.5f, 0.1f);
-                pRect.sizeDelta = new Vector2(200f, 30f);
-                var pTmp = promptObj.AddComponent<TextMeshProUGUI>();
-                pTmp.text = $"Bấm [{i + 1}] để chọn";
-                pTmp.fontSize = 14f;
-                pTmp.alignment = TextAlignmentOptions.Center;
-                pTmp.color = new Color(1f, 0.85f, 0.3f);
-
-                _cardContainers[i] = cardObj;
-                _cardBadges[i] = bTmp;
-                _cardTitles[i] = tTmp;
-                _cardDescriptions[i] = dTmp;
-                _cardButtons[i] = btn;
+                var card = InfernalTheme.Surface(panel, $"ChoiceCard_{i + 1}", Color.white);
+                InfernalTheme.Place(card.transform, new Vector2(.5f, .5f), (i - 1) * 354, -91, 328, 302);
+                card.raycastTarget = true;
+                var button = card.gameObject.AddComponent<Button>();
+                button.targetGraphic = card;
+                InfernalTheme.CardButton(button);
+                card.pixelsPerUnitMultiplier = 2.4f;
+                _cardContainers[i] = card.gameObject;
+                _cardButtons[i] = button;
+                _cardBadges[i] = (TextMeshProUGUI)InfernalTheme.Label(card.transform, "Badge",
+                    "", 0, 112, 284, 30, 19);
+                _cardBadges[i].color = InfernalTheme.Gold;
+                _cardTitles[i] = (TextMeshProUGUI)InfernalTheme.Label(card.transform, "Title",
+                    "", 0, 58, 268, 69, 27);
+                InfernalTheme.Type(_cardTitles[i], 27, InfernalTheme.Bone, true);
+                InfernalTheme.Rule(card.transform, 0, 12, 240);
+                _cardDescriptions[i] = (TextMeshProUGUI)InfernalTheme.Label(card.transform, "Description",
+                    "", 0, -38, 266, 89, 21);
+                _cardDescriptions[i].color = InfernalTheme.Muted;
+                var prompt = InfernalTheme.Label(card.transform, "KeyPrompt",
+                    $"Choose [{i + 1}]", 0, -111, 240, 40, 22);
+                InfernalTheme.Type(prompt, 22, InfernalTheme.Gold, true);
             }
 
+            var close = InfernalTheme.ActionButton(panel, "ShrineCloseButton", "Close [Esc]", 0, -278, 232, 48);
+            close.onClick.AddListener(CloseModal);
             _panelRoot.SetActive(false);
         }
     }

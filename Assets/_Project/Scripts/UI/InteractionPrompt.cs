@@ -73,7 +73,7 @@ namespace Hellfire.UI
             _fill.fillAmount = 0f;
 
             var key = InfernalTheme.Label(_panel, "HoldKey", "E", 0, 0, 64, 58, 35);
-            InfernalTheme.Display(key);
+            InfernalTheme.Type(key, 35, InfernalTheme.Bone, true);
             InfernalTheme.Panel(_panel, 256, 50, 0, -62);
             _caption = InfernalTheme.Label(_panel, "InteractionCaption", "", 0, -62, 236, 34, 24);
             InfernalTheme.Type(_caption, 24, InfernalTheme.Bone, true);
@@ -162,7 +162,7 @@ namespace Hellfire.UI
                 ClearTarget();
                 _worldTarget = world;
                 _reviveTarget = teammate;
-                if (teammate != null) _caption.text = "Hồi sinh";
+                if (teammate != null) _caption.text = "Revive";
                 else if (world != null) _caption.text = ((IWorldInteraction)world).Prompt;
             }
 

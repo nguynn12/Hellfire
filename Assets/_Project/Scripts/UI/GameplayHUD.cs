@@ -26,6 +26,8 @@ namespace Hellfire.UI
         [Header("Combat Feedback: Damage Vignette & Direction (Mục 16.7)")]
         [SerializeField] private Image _damageVignetteImage;
         [SerializeField] private RectTransform _damageIndicatorArrow;
+        private Sprite _damageVignetteSprite;
+        private Texture2D _damageVignetteMask;
 
         [Header("Combat Feedback Audio (Mục 16.7)")]
         [SerializeField] private AudioSource _combatAudioSource;
@@ -81,6 +83,8 @@ namespace Hellfire.UI
         private TextMeshProUGUI _staminaText;
         private RectTransform _staminaFill;
         private int _lastStaminaPercent = -1;
+        private int _lastDownedSeconds = -1;
+        private int _lastShieldTenths = -1;
 
         [Header("Dungeon Map (Mục 16.8)")]
         [SerializeField] private DungeonMapUI _dungeonMapUI;
@@ -90,6 +94,9 @@ namespace Hellfire.UI
         [SerializeField] private TextMeshProUGUI _gameOverStatsText;
 
         private bool _isPaused;
+        private GameObject _pauseBox;
+        private GameObject _pauseSettings;
+        private Button _pauseSettingsButton;
         private static GameplayHUD _activeHud;
         internal static Canvas InteractionCanvas => _activeHud == null ? null : _activeHud.GetComponentInParent<Canvas>();
         public static bool HandlesPause => _activeHud != null;
@@ -120,7 +127,7 @@ namespace Hellfire.UI
             if (!visible || percent == _lastStaminaPercent) return;
             _lastStaminaPercent = percent;
             _staminaFill.anchorMax = new Vector2(Mathf.Lerp(.09f, 1f, percent / 100f), .5f);
-            _staminaText.SetText("Thể lực {0:0}%", percent);
+            _staminaText.SetText("Stamina {0:0}%", percent);
         }
 
         private void BuildStatusLabels(Transform root)
@@ -129,14 +136,14 @@ namespace Hellfire.UI
             if (_armorText == null)
             {
                 _armorText = (TextMeshProUGUI)InfernalTheme.Label(root, "ArmorText", "", 0, 0, 200, 32, 22);
-                InfernalTheme.Place(_armorText.transform, left, 212, 204, 260, 32);
+                InfernalTheme.Place(_armorText.transform, left, 194, 164, 290, 30);
                 _armorText.gameObject.SetActive(false);
             }
 
             if (_shieldIndicatorPanel == null)
             {
                 _shieldTimerText = (TextMeshProUGUI)InfernalTheme.Label(root, "ShieldTimerText", "", 0, 0, 240, 32, 22);
-                InfernalTheme.Place(_shieldTimerText.transform, left, 212, 239, 340, 36);
+                InfernalTheme.Place(_shieldTimerText.transform, left, 194, 197, 314, 31);
                 _shieldIndicatorPanel = _shieldTimerText.gameObject;
             }
 
@@ -150,9 +157,9 @@ namespace Hellfire.UI
             if (health == null || _staminaText == null) return;
             var centre = new Vector2(.5f, .5f);
             _staminaText.transform.SetParent(health, false);
-            InfernalTheme.Place(_staminaText.transform, centre, 0, -23, 170, 24);
+            InfernalTheme.Place(_staminaText.transform, centre, 0, -19, 224, 29);
             InfernalTheme.Type(_staminaText, 19, InfernalTheme.Gold);
-            var track = InfernalTheme.Ornament(health, "Meter", centre, 0, -48, 270, 16);
+            var track = InfernalTheme.Ornament(health, "Meter", centre, 0, -41, 254, 15);
             track.preserveAspect = false;
             InfernalTheme.Paint(track.transform, "Meter", Color.white);
             var fill = new GameObject("StaminaFill", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
@@ -179,13 +186,20 @@ namespace Hellfire.UI
             BuildStatusLabels(root);
             InfernalLayouts.Gameplay(root);
             BuildStaminaMeter();
+            _pauseBox = InfernalTheme.Find(root, "PauseBox")?.gameObject;
+            if (_pauseBox != null)
+            {
+                _pauseSettingsButton = InfernalTheme.ActionButton(_pauseBox.transform, "PauseSettingsButton",
+                    "Settings", 0, -58, 352, 54);
+                _pauseSettingsButton.onClick.AddListener(OpenPauseSettings);
+            }
             RegisterButtonListeners();
             AttachButtonFeedbacks();
 
             if (_pauseMenuPanel != null) _pauseMenuPanel.SetActive(false);
             if (_hitmarkerImage != null) _hitmarkerImage.gameObject.SetActive(false);
             if (_killConfirmText != null) _killConfirmText.gameObject.SetActive(false);
-            if (_damageVignetteImage != null) _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
+            PrepareDamageVignette();
             if (_damageIndicatorArrow != null) _damageIndicatorArrow.gameObject.SetActive(false);
             if (_downedOverlayPanel != null) _downedOverlayPanel.SetActive(false);
             if (_revivePromptPanel != null) _revivePromptPanel.SetActive(false);
@@ -258,10 +272,10 @@ namespace Hellfire.UI
             if (canvas != null)
             {
                 if (_victoryOverlayPanel == null)
-                    _victoryOverlayPanel = CreateOutcomePanel(root, "Victory", "CHIẾN THẮNG",
+                    _victoryOverlayPanel = CreateOutcomePanel(root, "Victory", "Victory",
                         out _victoryReturnButton, out _victoryWaitingText);
                 if (_gameOverOverlayPanel == null)
-                    _gameOverOverlayPanel = CreateOutcomePanel(root, "GameOver", "THẤT BẠI",
+                    _gameOverOverlayPanel = CreateOutcomePanel(root, "GameOver", "Game Over",
                         out _gameOverReturnButton, out _gameOverWaitingText);
             }
 
@@ -461,8 +475,8 @@ namespace Hellfire.UI
             buttonImage.color = new Color(.53f, .25f, .12f);
             returnButton = buttonObject.GetComponent<Button>();
             returnButton.targetGraphic = buttonImage;
-            AddOutcomeLabel(buttonObject.transform, "Label", "Về sảnh", new Vector2(.5f, .5f), new Vector2(250f, 50f), 25f);
-            waitingText = AddOutcomeLabel(panel.transform, prefix + "WaitingText", "Đang chờ chủ phòng về sảnh",
+            AddOutcomeLabel(buttonObject.transform, "Label", "Return to Lobby", new Vector2(.5f, .5f), new Vector2(250f, 50f), 25f);
+            waitingText = AddOutcomeLabel(panel.transform, prefix + "WaitingText", "Waiting for the host",
                 new Vector2(.5f, .19f), new Vector2(360f, 50f), 22f);
             panel.SetActive(false);
             return panel;
@@ -501,7 +515,7 @@ namespace Hellfire.UI
             rect.sizeDelta = new Vector2(250f, 40f);
 
             var tmp = obj.AddComponent<TextMeshProUGUI>();
-            tmp.text = "Linh hồn: 0";
+            tmp.text = "Souls 0";
             tmp.fontSize = 22f;
             tmp.color = new Color(0.4f, 0.9f, 1f);
             tmp.alignment = TextAlignmentOptions.TopRight;
@@ -545,7 +559,8 @@ namespace Hellfire.UI
             UpdateLowHealthPulse();
 
             // Cập nhật bộ đếm thời gian gục (Downed)
-            if (_localPlayerHealth != null && _localPlayerHealth.IsDowned.Value)
+            if (_localPlayerHealth != null && _localPlayerHealth.IsDowned.Value &&
+                (GameManager.Instance == null || GameManager.Instance.CurrentState.Value == GameState.Playing))
             {
                 if (_downedOverlayPanel != null && !_downedOverlayPanel.activeSelf)
                 {
@@ -554,7 +569,11 @@ namespace Hellfire.UI
                 if (_downedTimerText != null)
                 {
                     int secondsLeft = Mathf.CeilToInt(_localPlayerHealth.DownedTimer.Value);
-                    _downedTimerText.text = $"BẠN ĐANG GỤC! CHỜ CỨU... ({secondsLeft}s)";
+                    if (secondsLeft != _lastDownedSeconds)
+                    {
+                        _lastDownedSeconds = secondsLeft;
+                        _downedTimerText.SetText("Downed | {0:0}s to revive", secondsLeft);
+                    }
                 }
             }
             else
@@ -563,6 +582,7 @@ namespace Hellfire.UI
                 {
                     _downedOverlayPanel.SetActive(false);
                 }
+                _lastDownedSeconds = -1;
             }
 
             // Cập nhật Khiên tạm thời (Guardian Shield - 8s)
@@ -574,7 +594,12 @@ namespace Hellfire.UI
                 }
                 if (_shieldTimerText != null)
                 {
-                    _shieldTimerText.text = $"KHIÊN BẢO VỆ: {_localBuffManager.ShieldTimeRemaining:F1}s";
+                    int tenths = Mathf.RoundToInt(_localBuffManager.ShieldTimeRemaining * 10f);
+                    if (tenths != _lastShieldTenths)
+                    {
+                        _lastShieldTenths = tenths;
+                        _shieldTimerText.SetText("Shield {0:1}s", tenths * .1f);
+                    }
                 }
             }
             else
@@ -583,12 +608,18 @@ namespace Hellfire.UI
                 {
                     _shieldIndicatorPanel.SetActive(false);
                 }
+                _lastShieldTenths = -1;
             }
 
             // Phím ESC mở Pause Menu (Mục 7)
             if (UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
+                if (_isPaused && _pauseSettings != null && _pauseSettings.activeSelf)
+                {
+                    ClosePauseSettings();
+                    return;
+                }
                 if (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen)
                 {
                     ShopModalUI.Instance.CloseModal();
@@ -681,7 +712,7 @@ namespace Hellfire.UI
         {
             if (_soulsText != null)
             {
-                _soulsText.text = $"Linh hồn: {currentSouls}";
+                _soulsText.text = $"Souls {currentSouls}";
             }
         }
 
@@ -691,16 +722,16 @@ namespace Hellfire.UI
             switch (type)
             {
                 case PowerUpType.MaxHealthUp:
-                    msg = $"<color=#00FF88>+ {value} MÁU TỐI ĐA & HỒI ĐẦY MÁU!</color>";
+                    msg = $"<color=#00FF88>+{value} Max Health and full heal</color>";
                     break;
                 case PowerUpType.SwiftBoots:
-                    msg = $"<color=#00FFFF>+ {(value * 100):0}% TỐC ĐỘ DI CHUYỂN!</color>";
+                    msg = $"<color=#00FFFF>+{(value * 100):0}% Move Speed</color>";
                     break;
                 case PowerUpType.BerserkerCharm:
-                    msg = $"<color=#FF4444>+ {(value * 100):0}% SÁT THƯƠNG SÚNG!</color>";
+                    msg = $"<color=#FF4444>+{(value * 100):0}% Weapon Damage</color>";
                     break;
                 case PowerUpType.GuardianShield:
-                    msg = "<color=#FFFF00>KHIÊN BẢO VỆ KÍCH HOẠT (8 GIÂY BẤT TỬ)!</color>";
+                    msg = "<color=#FFFF00>Guardian Shield: 8s of immunity</color>";
                     break;
             }
 
@@ -795,11 +826,13 @@ namespace Hellfire.UI
 
         private void UpdateFloorLabel(int previous, int current)
         {
-            if (_floorText != null) _floorText.text = $"Tầng {current}";
+            if (_floorText != null) _floorText.text = $"Floor {current}";
         }
 
         private void OnDestroy()
         {
+            if (_damageVignetteSprite != null) Destroy(_damageVignetteSprite);
+            if (_damageVignetteMask != null) Destroy(_damageVignetteMask);
             if (_activeHud == this) _activeHud = null;
             if (_floorGameManager != null) _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
             if (_localPlayerHealth != null)
@@ -853,11 +886,11 @@ namespace Hellfire.UI
         private static void UpdateOutcomeStats(TextMeshProUGUI duration, PlayerMatchStats[] stats, int mins, int secs)
         {
             if (duration == null) return;
-            duration.text = $"THỜI GIAN  {mins:00}:{secs:00}";
+            duration.text = $"Time {mins:00}:{secs:00}";
 
             var panel = duration.transform.parent;
             if (InfernalTheme.Find(panel, "ResultHeading0") != null) return;
-            string[] headings = { "NGƯỜI CHƠI", "HẠ GỤC", "SÁT THƯƠNG", "CỨU", "LẦN GỤC" };
+            string[] headings = { "Player", "Kills", "Damage", "Revives", "Downs" };
             float[] x = { -293f, -100f, 64f, 218f, 347f };
             float[] w = { 260f, 110f, 150f, 90f, 130f };
             for (int column = 0; column < headings.Length; column++)
@@ -875,7 +908,7 @@ namespace Hellfire.UI
                 InfernalTheme.Place(stripe.transform, new Vector2(.5f, .5f), 0, y, 864, 32);
                 stripe.color = new Color(.87f, .74f, .58f, row % 2 == 0 ? .09f : .045f);
                 stripe.raycastTarget = false;
-                string[] cells = { $"[P{player.ColorIndex + 1}] {player.PlayerName}", player.Kills.ToString(),
+                string[] cells = { $"[P{player.ColorIndex + 1}] {InfernalTheme.DisplayName(player.PlayerName.ToString())}", player.Kills.ToString(),
                     Mathf.RoundToInt(player.DamageDealt).ToString(), player.Revives.ToString(), player.TimesDowned.ToString() };
                 for (int column = 0; column < cells.Length; column++)
                 {
@@ -891,7 +924,7 @@ namespace Hellfire.UI
         {
             if (_armorText != null)
             {
-                _armorText.text = $"GIÁP: {Mathf.RoundToInt(armor)} / {Mathf.RoundToInt(PlayerStats.MaxArmorCap)}";
+                _armorText.text = $"Armor {Mathf.RoundToInt(armor)} / {Mathf.RoundToInt(PlayerStats.MaxArmorCap)}";
                 _armorText.gameObject.SetActive(armor > 0f);
             }
         }
@@ -948,7 +981,7 @@ namespace Hellfire.UI
                 _reloadPromptText.gameObject.SetActive(isReloading);
                 if (isReloading)
                 {
-                    _reloadPromptText.text = "ĐANG NẠP ĐẠN...";
+                    _reloadPromptText.text = "Reloading...";
                 }
             }
         }
@@ -1028,6 +1061,39 @@ namespace Hellfire.UI
 
         private Coroutine _damageVignetteCoroutine;
 
+        private void PrepareDamageVignette()
+        {
+            if (_damageVignetteImage == null) return;
+            const int size = 64;
+            _damageVignetteMask = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                { name = "Damage edge mask", wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = Mathf.Abs(2f * x / (size - 1) - 1f);
+                float v = Mathf.Abs(2f * y / (size - 1) - 1f);
+                float edge = Mathf.InverseLerp(.60f, 1f, Mathf.Max(u, v));
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * edge * edge));
+            }
+            _damageVignetteMask.SetPixels32(pixels);
+            _damageVignetteMask.Apply(false, true);
+            _damageVignetteSprite = Sprite.Create(_damageVignetteMask, new Rect(0, 0, size, size), Vector2.one * .5f);
+            _damageVignetteImage.sprite = _damageVignetteSprite;
+            _damageVignetteImage.type = Image.Type.Simple;
+            _damageVignetteImage.preserveAspect = false;
+            _damageVignetteImage.raycastTarget = false;
+            SetDamageVignette(0f);
+        }
+
+        private void SetDamageVignette(float alpha)
+        {
+            if (_damageVignetteImage == null) return;
+            _damageVignetteImage.enabled = alpha > 0f;
+            if (alpha > 0f)
+                _damageVignetteImage.color = new Color(.8f, .085f, .035f, alpha);
+        }
+
         private void HandlePlayerAttacked(float damage, Vector3 attackerPos)
         {
             if (_damageVignetteCoroutine != null)
@@ -1039,7 +1105,7 @@ namespace Hellfire.UI
 
         private IEnumerator DamageVignetteRoutine(float damage, Vector3 attackerPos)
         {
-            float maxAlpha = Mathf.Clamp(damage / 35f, 0.25f, 0.8f);
+            float maxAlpha = Mathf.Clamp(damage / 65f, .13f, .48f);
 
             // Mũi tên chỉ hướng kẻ tấn công (Mục 16.7)
             if (_damageIndicatorArrow != null && attackerPos != Vector3.zero)
@@ -1064,17 +1130,11 @@ namespace Hellfire.UI
             {
                 elapsed += Time.deltaTime;
                 float alpha = Mathf.Lerp(maxAlpha, 0f, elapsed / duration);
-                if (_damageVignetteImage != null)
-                {
-                    _damageVignetteImage.color = new Color(0.85f, 0.05f, 0.05f, alpha);
-                }
+                SetDamageVignette(alpha);
                 yield return null;
             }
 
-            if (_damageVignetteImage != null)
-            {
-                _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-            }
+            SetDamageVignette(0f);
 
             if (_damageIndicatorArrow != null)
             {
@@ -1091,10 +1151,7 @@ namespace Hellfire.UI
             // Nhịp máu thấp < 30% (~1.2 lần/giây) theo mục 16.7; tắt khi gục hoặc chết
             if (_localPlayerHealth.IsDowned.Value || _localPlayerHealth.IsDead.Value)
             {
-                if (_damageVignetteImage != null && _damageVignetteCoroutine == null)
-                {
-                    _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-                }
+                SetDamageVignette(0f);
                 return;
             }
 
@@ -1103,11 +1160,8 @@ namespace Hellfire.UI
 
             if (ratio < 0.3f && ratio > 0f)
             {
-                float pulse = Mathf.PingPong(Time.time * 2.4f, 0.35f) + 0.15f; // Tần số 1.2Hz
-                if (_damageVignetteImage != null)
-                {
-                    _damageVignetteImage.color = new Color(0.8f, 0f, 0f, pulse);
-                }
+                float pulse = Mathf.PingPong(Time.time * .34f, .14f) + .06f;
+                SetDamageVignette(pulse);
 
                 // Phát âm thanh tim đập ~1.2 lần/giây (Mục 16.7)
                 if (Time.time - _lastHeartbeatTime >= 0.833f)
@@ -1116,10 +1170,7 @@ namespace Hellfire.UI
                     PlayCombatSound(_heartbeatSound, 0.45f);
                 }
             }
-            else if (_damageVignetteImage != null && _damageVignetteCoroutine == null)
-            {
-                _damageVignetteImage.color = new Color(1f, 0f, 0f, 0f);
-            }
+            else SetDamageVignette(0f);
         }
 
         private void AttachButtonFeedbacks()
@@ -1166,6 +1217,24 @@ namespace Hellfire.UI
             Cursor.visible = BlocksGameplayInput;
         }
 
+        private void OpenPauseSettings()
+        {
+            if (!_isPaused || _pauseBox == null || _pauseMenuPanel == null) return;
+            if (_pauseSettings == null)
+                _pauseSettings = InfernalSettingsPanel.Create(_pauseMenuPanel.transform, ClosePauseSettings);
+            _pauseBox.SetActive(false);
+            _pauseSettings.SetActive(true);
+            InfernalTheme.Focus(InfernalTheme.Find(_pauseSettings.transform, "SettingsBackBtn")?.GetComponent<Button>());
+        }
+
+        private void ClosePauseSettings()
+        {
+            if (_pauseSettings == null) return;
+            _pauseSettings.SetActive(false);
+            _pauseBox.SetActive(true);
+            InfernalTheme.Focus(_pauseSettingsButton);
+        }
+
         public void LeaveGame()
         {
             Cursor.lockState = CursorLockMode.None;
@@ -1181,7 +1250,10 @@ namespace Hellfire.UI
         {
             if (_playerInfoInitialized || _playerInfoText == null || NetworkManager.Singleton?.LocalClient?.PlayerObject == null) return;
             var network = NetworkManager.Singleton;
-            _playerInfoText.text = $"ID: #{network.LocalClientId} {(network.IsServer ? "[Host]" : "[Client]")}";
+            var identity = network.LocalClient.PlayerObject.GetComponent<PlayerIdentity>();
+            if (identity == null) return;
+            var name = InfernalTheme.DisplayName(identity.PlayerName.Value.ToString());
+            _playerInfoText.text = name + (network.IsServer ? "  |  Host" : "");
             _playerInfoInitialized = true;
         }
 

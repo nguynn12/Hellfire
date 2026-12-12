@@ -4,10 +4,11 @@
 // Môi trường thực thi: Cả hai (Client dự đoán & phát hiệu ứng, Server xác thực & trừ máu).
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
+using Hellfire.Dungeon;
 using Hellfire.Networking;
 using Hellfire.Player;
+using Hellfire.Presentation;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -17,6 +18,8 @@ namespace Hellfire.Combat
     [DisallowMultipleComponent]
     public class WeaponController : NetworkBehaviour
     {
+        private const float AimedSpreadMultiplier = 0.5f;
+
         [Header("Weapon Configuration")]
         [SerializeField] private WeaponData _currentWeapon;
         [SerializeField] private List<WeaponData> _availableWeapons = new List<WeaponData>();
@@ -24,6 +27,7 @@ namespace Hellfire.Combat
         [Header("References")]
         [SerializeField] private Camera _playerCamera;
         [SerializeField] private Transform _weaponMuzzlePoint;
+        private WeaponViewmodelPresenter _viewmodelPresenter;
         [SerializeField] private Health _playerHealth;
         [SerializeField] private AudioSource _audioSource;
 
@@ -73,8 +77,9 @@ namespace Hellfire.Combat
         private float _activeReloadDuration;
         private int _currentWeaponIndex = 0;
 
-        private static Material _cachedFxMaterial;
         private PlayerBuffManager _buffManager;
+        private CharacterAnimationPresentation _bodyAnimation;
+        private PlayerWorldPresentation _worldPresentation;
 
         // Events for UI HUD
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
@@ -104,6 +109,8 @@ namespace Hellfire.Combat
         private void Awake()
         {
             AutoResolveReferences();
+            _bodyAnimation = GetComponent<CharacterAnimationPresentation>();
+            _worldPresentation = GetComponent<PlayerWorldPresentation>();
         }
 
         private void AutoResolveReferences()
@@ -117,6 +124,7 @@ namespace Hellfire.Combat
                 _audioSource.spatialBlend = 0f;
             }
 
+            _viewmodelPresenter = GetComponentInChildren<WeaponViewmodelPresenter>(true);
             if (_weaponMuzzlePoint == null)
             {
                 var viewmodel = transform.Find("CameraPivot/PlayerCamera/WeaponViewmodel/GunMesh");
@@ -155,6 +163,7 @@ namespace Hellfire.Combat
 
             if (IsOwner)
             {
+                CombatEffects.WarmPool();
                 NotifyWeaponUI();
             }
         }
@@ -370,28 +379,29 @@ namespace Hellfire.Combat
 
             Vector3 cameraPos = _playerCamera.transform.position;
             Vector3 cameraForward = _playerCamera.transform.forward;
+            bool shotAimed = IsAimingDownSights;
             int seed = UnityEngine.Random.Range(0, 100000);
 
-            // Vẽ tracer đạn cosmetic cục bộ cho người bắn
-            int pellets = _currentWeapon.PelletCount;
-            float range = _currentWeapon.Range;
-            float effectiveSpread = IsAimingDownSights ? _currentWeapon.Spread * 0.5f : _currentWeapon.Spread;
-            for (int i = 0; i < pellets; i++)
+#if HELLFIRE_PHASE1_SMOKE
+            if (Environment.GetEnvironmentVariable("HF_GUNPLAY_SHOT_TRACE") == "1")
             {
-                Vector3 shootDir = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
-                Vector3 endPoint = Physics.Raycast(cameraPos, shootDir, out var hit, range,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.point : cameraPos + shootDir * range;
-                DrawCosmeticTracer(GetMuzzlePosition(), endPoint);
+                float effectiveSpread = GetShotSpread(_currentWeapon, shotAimed);
+                for (int i = 0; i < _currentWeapon.PelletCount; i++)
+                {
+                    Vector3 direction = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
+                    TraceShot("predict", seed, i, shotAimed, effectiveSpread, cameraPos, direction);
+                }
             }
+#endif
 
             // Gửi ServerRpc yêu cầu Server xác thực độc lập hoặc chạy cục bộ khi Offline
             if (GameModeHelper.IsOffline)
             {
-                ExecuteHitscanFireLogic(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                ExecuteHitscanFireLogic(cameraPos, cameraForward, seed, _currentWeaponIndex, shotAimed);
             }
             else
             {
-                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex, shotAimed);
             }
 
             // Khi đạn hiện tại về 0: Tự động bắt đầu nạp đạn ngay lập tức
@@ -402,12 +412,23 @@ namespace Hellfire.Combat
         }
 
         [ServerRpc]
-        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex, bool shotAimed)
         {
-            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
+            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex, shotAimed);
         }
 
-        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void PlayBodyFireClientRpc(byte slot)
+        {
+            if (IsOwner) return;
+            if (_worldPresentation != null && _worldPresentation.HasRig)
+                _worldPresentation.PlayAcceptedShot(slot);
+            else
+                _bodyAnimation?.PlayAttack();
+        }
+
+        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex,
+            bool shotAimed = false)
         {
             RuntimeWeapon rw = GetRuntimeWeaponByIndex(weaponIndex);
             if (rw == null) return;
@@ -431,17 +452,30 @@ namespace Hellfire.Combat
                 return;
             }
 
+            if (IsServer && IsSpawned && ((_worldPresentation != null && _worldPresentation.HasRig) ||
+                (_bodyAnimation != null && _bodyAnimation.HasBoundRig)))
+                PlayBodyFireClientRpc(PlayerWorldPresentation.WeaponSlot(weaponToUse.WeaponId));
+
             // Tính sát thương kết hợp Nâng Cấp Toàn Cục và Bùa Cuồng Nộ nếu có
             float armorPen = weaponToUse.ArmorPenetration + GlobalArmorPenetrationNet.Value;
             int pellets = weaponToUse.PelletCount;
             float range = weaponToUse.Range;
+            float effectiveSpread = GetShotSpread(weaponToUse, shotAimed);
 
+            Vector3 tracerEnd = clientOrigin + baseDirection * range;
+            int impactBudget = pellets > 1 ? 2 : 1;
             for (int i = 0; i < pellets; i++)
             {
-                Vector3 shootDir = CalculateSpreadDirection(baseDirection, weaponToUse.Spread, seed + i);
-
-                if (Physics.Raycast(clientOrigin, shootDir, out var hit, range,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                Vector3 shootDir = CalculateSpreadDirection(baseDirection, effectiveSpread, seed + i);
+                bool didHit = Physics.Raycast(clientOrigin, shootDir, out var hit, range,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                if (i == 0)
+                    tracerEnd = didHit ? hit.point : clientOrigin + shootDir * range;
+#if HELLFIRE_PHASE1_SMOKE
+                if (Environment.GetEnvironmentVariable("HF_GUNPLAY_SHOT_TRACE") == "1")
+                    TraceShot("authority", seed, i, shotAimed, effectiveSpread, clientOrigin, shootDir);
+#endif
+                if (didHit)
                 {
                     // 1. Kiểm tra Friendly Fire (đồng đội)
                     if (hit.collider.CompareTag("Player") || hit.collider.GetComponentInParent<PlayerMovement>() != null)
@@ -449,10 +483,7 @@ namespace Hellfire.Combat
                         var hitHealth = hit.collider.GetComponentInParent<Health>();
                         if (hitHealth != null && hitHealth.NetworkObjectId != NetworkObjectId)
                         {
-                            if (GameModeHelper.IsOffline)
-                                SpawnImpactEffectInternal(hit.point, hit.normal, true);
-                            else
-                                SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
+                            PublishImpact(hit, CombatSurface.Kind.Flesh, ref impactBudget);
                             continue;
                         }
                     }
@@ -479,20 +510,20 @@ namespace Hellfire.Combat
                     if (hitbox != null)
                     {
                         var payload = new DamagePayload(attackDamage, armorPen, hitbox.Type, OwnerClientId);
+#if HELLFIRE_PHASE1_SMOKE
+                        var audit = DamageApplicationSmoke.Begin(hitbox.Damageable as Health, OwnerClientId,
+                            seed, i, weaponToUse.WeaponId);
+#endif
                         hitbox.ForwardDamage(payload);
 
                         rw.NotifyHit(payload, hitbox.Damageable, _globalModifiers);
+#if HELLFIRE_PHASE1_SMOKE
+                        audit?.Record();
+#endif
 
-                        if (GameModeHelper.IsOffline)
-                        {
-                            OnHitTargetConfirmed?.Invoke(hitbox.Type == HitboxType.Head);
-                            SpawnImpactEffectInternal(hit.point, hit.normal, true);
-                        }
-                        else
-                        {
-                            NotifyHitConfirmClientRpc(hitbox.Type == HitboxType.Head);
-                            SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
-                        }
+                        if (GameModeHelper.IsOffline) OnHitTargetConfirmed?.Invoke(hitbox.Type == HitboxType.Head);
+                        else NotifyHitConfirmClientRpc(hitbox.Type == HitboxType.Head);
+                        PublishImpact(hit, CombatSurface.Kind.Flesh, ref impactBudget);
                     }
                     else
                     {
@@ -500,31 +531,32 @@ namespace Hellfire.Combat
                         if (damageable != null && !damageable.IsPlayerTarget)
                         {
                             var payload = new DamagePayload(attackDamage, armorPen, HitboxType.Torso, OwnerClientId);
+#if HELLFIRE_PHASE1_SMOKE
+                            var audit = DamageApplicationSmoke.Begin(damageable as Health, OwnerClientId,
+                                seed, i, weaponToUse.WeaponId);
+#endif
                             damageable.TakeDamage(payload);
 
                             rw.NotifyHit(payload, damageable, _globalModifiers);
+#if HELLFIRE_PHASE1_SMOKE
+                            audit?.Record();
+#endif
 
-                            if (GameModeHelper.IsOffline)
-                            {
-                                OnHitTargetConfirmed?.Invoke(false);
-                                SpawnImpactEffectInternal(hit.point, hit.normal, true);
-                            }
-                            else
-                            {
-                                NotifyHitConfirmClientRpc(false);
-                                SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
-                            }
+                            if (GameModeHelper.IsOffline) OnHitTargetConfirmed?.Invoke(false);
+                            else NotifyHitConfirmClientRpc(false);
+                            PublishImpact(hit, CombatSurface.Kind.Flesh, ref impactBudget);
                         }
                         else
                         {
-                            if (GameModeHelper.IsOffline)
-                                SpawnImpactEffectInternal(hit.point, hit.normal, false);
-                            else
-                                SpawnImpactEffectClientRpc(hit.point, hit.normal, false);
+                            PublishImpact(hit, CombatSurface.Resolve(hit.collider), ref impactBudget);
                         }
                     }
                 }
             }
+
+            byte slot = PlayerWorldPresentation.WeaponSlot(weaponToUse.WeaponId);
+            if (GameModeHelper.IsOffline) ShowAcceptedTracer(slot, clientOrigin, baseDirection, tracerEnd);
+            else AcceptedTracerClientRpc(slot, clientOrigin, baseDirection, tracerEnd);
         }
 
         private RuntimeWeapon GetRuntimeWeaponByIndex(int index)
@@ -591,16 +623,10 @@ namespace Hellfire.Combat
             }
         }
 
-        private Vector3 GetMuzzlePosition()
-        {
-            if (_weaponMuzzlePoint != null)
-            {
-                return _weaponMuzzlePoint.position;
-            }
-            return _playerCamera != null ? _playerCamera.transform.position + _playerCamera.transform.forward * 0.5f : transform.position;
-        }
+        private static float GetShotSpread(WeaponData weapon, bool shotAimed) =>
+            weapon.Spread * (shotAimed ? AimedSpreadMultiplier : 1f);
 
-        private Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
+        private static Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
         {
             if (spread <= 0.001f) return baseDirection.normalized;
 
@@ -616,28 +642,30 @@ namespace Hellfire.Combat
             return (baseDirection + offset).normalized;
         }
 
-        private void DrawCosmeticTracer(Vector3 start, Vector3 end)
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void AcceptedTracerClientRpc(byte slot, Vector3 origin, Vector3 direction, Vector3 end)
         {
-            StartCoroutine(TracerRoutine(start, end));
+            if (IsOwner) ShowAcceptedTracer(slot, origin, direction, end);
         }
 
-        private IEnumerator TracerRoutine(Vector3 start, Vector3 end)
+        private void ShowAcceptedTracer(byte slot, Vector3 origin, Vector3 direction, Vector3 end)
         {
-            var tracerObj = new GameObject("Tracer");
-            var line = tracerObj.AddComponent<LineRenderer>();
-            line.startWidth = 0.04f;
-            line.endWidth = 0.01f;
-            line.positionCount = 2;
-            line.SetPosition(0, start);
-            line.SetPosition(1, end);
-
-            line.material = GetOrCreateFxMaterial();
-            line.startColor = new Color(1f, 0.9f, 0.4f, 0.9f);
-            line.endColor = new Color(1f, 0.4f, 0.1f, 0.1f);
-
-            yield return new WaitForSeconds(_tracerDuration);
-            Destroy(tracerObj);
+            Vector3 start = origin + direction * .22f;
+            if (_viewmodelPresenter == null && _weaponMuzzlePoint != null &&
+                (_weaponMuzzlePoint.position - origin).sqrMagnitude < 2f)
+                start = _weaponMuzzlePoint.position;
+            if (_viewmodelPresenter != null && _viewmodelPresenter.TryGetMuzzle(slot, out var muzzle))
+                start = muzzle;
+            CombatEffects.DrawTracer(start, end, _tracerDuration, slot);
         }
+
+#if HELLFIRE_PHASE1_SMOKE
+        private static void TraceShot(string phase, int seed, int pellet, bool aimed, float spread,
+            Vector3 origin, Vector3 direction)
+        {
+            Debug.Log(FormattableString.Invariant($"[SHOT_TRACE] {phase} seed={seed} pellet={pellet} aimed={(aimed ? 1 : 0)} spread={spread:F6} origin={origin.x:F6},{origin.y:F6},{origin.z:F6} dir={direction.x:F6},{direction.y:F6},{direction.z:F6}"));
+        }
+#endif
 
         [ClientRpc]
         private void NotifyHitConfirmClientRpc(bool isHeadshot)
@@ -648,9 +676,12 @@ namespace Hellfire.Combat
             }
         }
 
-        private void SpawnImpactEffectInternal(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
+        private void PublishImpact(RaycastHit hit, CombatSurface.Kind surface, ref int budget)
         {
-            StartCoroutine(ImpactEffectRoutine(hitPoint, hitNormal, isFlesh));
+            if (budget <= 0) return;
+            budget--;
+            if (GameModeHelper.IsOffline) CombatEffects.Impact(hit.point, hit.normal, surface);
+            else SpawnImpactEffectClientRpc(hit.point, hit.normal, (byte)surface);
         }
 
         [ClientRpc]
@@ -662,40 +693,9 @@ namespace Hellfire.Combat
             }
         }
 
-        [ClientRpc]
-        private void SpawnImpactEffectClientRpc(Vector3 hitPoint, Vector3 hitNormal, bool isFlesh)
-        {
-            SpawnImpactEffectInternal(hitPoint, hitNormal, isFlesh);
-        }
-
-        private IEnumerator ImpactEffectRoutine(Vector3 pos, Vector3 normal, bool isFlesh)
-        {
-            var spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            spark.transform.position = pos;
-            spark.transform.localScale = Vector3.one * 0.08f;
-            var col = spark.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-
-            var rend = spark.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                rend.sharedMaterial = GetOrCreateFxMaterial();
-                rend.material.color = isFlesh ? new Color(0.9f, 0.1f, 0.1f, 1f) : new Color(1f, 0.8f, 0.2f, 1f);
-            }
-
-            yield return new WaitForSeconds(0.15f);
-            Destroy(spark);
-        }
-
-        private static Material GetOrCreateFxMaterial()
-        {
-            if (_cachedFxMaterial == null)
-            {
-                var s = Shader.Find("Sprites/Default");
-                if (s != null) _cachedFxMaterial = new Material(s);
-            }
-            return _cachedFxMaterial;
-        }
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void SpawnImpactEffectClientRpc(Vector3 hitPoint, Vector3 hitNormal, byte surface) =>
+            CombatEffects.Impact(hitPoint, hitNormal, (CombatSurface.Kind)surface);
 
         private void NotifyWeaponUI()
         {

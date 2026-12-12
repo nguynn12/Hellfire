@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: SMG_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng m\xE1y (SMG)"
+  _weaponName: "The Iron Shredder"
   _weaponId: smg
   _weaponIcon: {fileID: 0}
   _baseDamage: 8
@@ -26,7 +26,7 @@ MonoBehaviour:
   _isAutomatic: 1
   _magSize: 30
   _reloadTime: 1.5
-  _adsPosition: {x: 0, y: 0.075, z: 0.41}
+  _adsPosition: {x: 0, y: 0.13, z: 0.41}
   _viewmodelPrefab: {fileID: 1615717377440837701, guid: d485bc49fe13c4809a15151b98d162e5, type: 3}
   _worldModelPrefab: {fileID: 0}
   _fireSound: {fileID: 8300000, guid: c4f2abd169ce5f09a7fcc8c5903e2b6c, type: 3}
