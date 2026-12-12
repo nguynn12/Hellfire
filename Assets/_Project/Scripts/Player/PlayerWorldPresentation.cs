@@ -205,7 +205,9 @@ namespace Hellfire.Player
                 _gun.SetPositionAndRotation(_socket.position,
                     transform.rotation * Quaternion.Euler(_pitch + 7f - _aim * 8f - kick * 6f + reloadPose * 12f,
                                                          reloadPose * -16f, reloadPose * 27f));
-                if (!reloading) SupportWeapon(weapon.Support.position);
+                // Ease off the foregrip while the support hand reaches for the magazine.
+                float supportWeight = 1f - Mathf.SmoothStep(0f, 1f, reloadPose);
+                if (supportWeight > .001f) SupportWeapon(weapon.Support.position, supportWeight);
             }
 
             if (Time.time < _flashUntil && _skin.isVisible)
@@ -241,13 +243,13 @@ namespace Hellfire.Player
             _skin.SetPropertyBlock(_badge, 1);
         }
 
-        private void SupportWeapon(Vector3 target)
+        private void SupportWeapon(Vector3 target, float weight)
         {
             Vector3 shoulder = _leftUpper.position;
             Vector3 elbow = _leftForearm.position;
             Vector3 hand = _leftHand.position;
             Quaternion handPose = _leftHand.rotation;
-            Vector3 goal = Vector3.Lerp(hand, target, .9f) - shoulder;
+            Vector3 goal = Vector3.Lerp(hand, target, weight) - shoulder;
             float length = goal.magnitude;
             if (length < .025f) return;
 
@@ -255,7 +257,12 @@ namespace Hellfire.Player
             float lower = Vector3.Distance(elbow, hand);
             float distance = Mathf.Clamp(length, Mathf.Abs(upper - lower) + .003f, upper + lower - .003f);
             Vector3 direction = goal / length;
-            Vector3 bend = Vector3.ProjectOnPlane(elbow - shoulder, direction).normalized;
+            Vector3 bend = Vector3.ProjectOnPlane(elbow - shoulder, direction);
+            if (bend.sqrMagnitude < .00001f)
+                bend = Vector3.ProjectOnPlane(-transform.up, direction);
+            if (bend.sqrMagnitude < .00001f)
+                bend = Vector3.ProjectOnPlane(-transform.right, direction);
+            bend.Normalize();
             float along = (upper * upper - lower * lower + distance * distance) / (2f * distance);
             Vector3 joint = shoulder + direction * along + bend * Mathf.Sqrt(Mathf.Max(0f, upper * upper - along * along));
             _leftUpper.rotation = Quaternion.FromToRotation(elbow - shoulder, joint - shoulder) * _leftUpper.rotation;

@@ -1,5 +1,5 @@
 // Script: BossHealthBarUI.cs
-// Mục đích: Thanh máu boss giữa trên màn hình khi GameState == BossFight, vạch đánh dấu 50%, banner "PHA 2" khi chuyển pha (Mục 16.6 đặc tả kỹ thuật).
+// Mục đích: Thanh máu boss giữa trên màn hình khi GameState == BossFight, vạch đánh dấu 50%, banner "PHASE 2" khi chuyển pha (Mục 16.6 đặc tả kỹ thuật).
 // Môi trường thực thi: Client-only.
 
 using System.Collections;
@@ -206,7 +206,7 @@ namespace Hellfire.UI
         }
 
         /// <summary>
-        /// Kích hoạt biểu ngữ "PHA 2" và hiệu ứng rung (Mục 16.6 đặc tả kỹ thuật).
+        /// Kích hoạt biểu ngữ "PHASE 2" và hiệu ứng rung (Mục 16.6 đặc tả kỹ thuật).
         /// </summary>
         public void ShowPhase2Banner()
         {
@@ -372,7 +372,7 @@ namespace Hellfire.UI
                 tRect.offsetMin = Vector2.zero;
                 tRect.offsetMax = Vector2.zero;
                 _phase2BannerText = textObj.GetComponent<TextMeshProUGUI>();
-                _phase2BannerText.text = "PHA 2";
+                _phase2BannerText.text = "PHASE 2";
                 _phase2BannerText.fontSize = 54;
                 _phase2BannerText.fontStyle = FontStyles.Bold;
                 _phase2BannerText.alignment = TextAlignmentOptions.Center;
