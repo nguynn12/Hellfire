@@ -18,7 +18,8 @@ namespace Hellfire.Combat
             public Color Tint;
         }
         private ParticleSystem _sparks, _dust;
-        private Material _material;
+        private Material _material, _moteMaterial;
+        private Texture2D _moteTexture;
         private int _nextTracer;
         private int _activeTracers;
 
@@ -90,26 +91,27 @@ namespace Hellfire.Combat
             WarmPool();
             if (_instance == null) return;
             Vector3 tangent = Vector3.Cross(direction, Vector3.up).normalized;
-            (int count, float reach, float size, Color hue) = weaponId switch
+            (int count, float width, float reach, Color hue) = weaponId switch
             {
-                "smg" => (3, 5.4f, .019f, new Color(1f, .73f, .37f, .74f)),
-                "shotgun" => (6, 6.3f, .035f, new Color(1f, .57f, .27f, .83f)),
-                "rifle" => (4, 8.5f, .024f, new Color(1f, .82f, .52f, .82f)),
-                _ => (3, 6.8f, .023f, new Color(1f, .54f, .32f, .81f))
+                "smg" => (3, .026f, .068f, new Color(1f, .73f, .37f, .76f)),
+                "shotgun" => (6, .042f, .081f, new Color(1f, .57f, .27f, .87f)),
+                "rifle" => (4, .029f, .115f, new Color(1f, .82f, .52f, .87f)),
+                _ => (3, .031f, .084f, new Color(1f, .54f, .32f, .82f))
             };
             var flash = new ParticleSystem.EmitParams
             {
-                position = origin,
                 startColor = hue,
-                startSize = size,
-                startLifetime = .045f
+                startLifetime = .046f,
+                velocity = direction * .65f
             };
             for (int i = 0; i < count; i++)
             {
-                float spread = (i - (count - 1) * .5f) / count;
-                flash.velocity = direction * reach + tangent * (spread * reach * .72f)
-                    + Vector3.up * ((i % 2 == 0 ? -.18f : .22f) * reach);
-                _instance._sparks.Emit(flash, 1);
+                float trail = i / (count - 1f);
+                float fan = i == 0 ? 0f : (i % 2 == 0 ? -.4f : .4f) * width * (1f - trail * .5f);
+                flash.position = origin + direction * Mathf.Lerp(.012f, reach, trail) + tangent * fan;
+                flash.startSize = width * Mathf.Lerp(1f, .36f, trail);
+                flash.rotation = i % 2 == 0 ? 15f : -20f;
+                _instance._dust.Emit(flash, 1);
             }
         }
 
@@ -156,8 +158,30 @@ namespace Hellfire.Combat
             }
 
             _sparks = CreateParticles("Combat Sparks", 72, ParticleSystemRenderMode.Stretch);
-            _dust = CreateParticles("Impact Dust", 24, ParticleSystemRenderMode.Billboard);
+            _dust = CreateParticles("Impact Dust and Muzzle", 24, ParticleSystemRenderMode.Billboard);
+            _moteTexture = CreateMoteTexture();
+            _moteMaterial = new Material(shader) { name = "Soft Combat Motes", mainTexture = _moteTexture };
+            _dust.GetComponent<ParticleSystemRenderer>().sharedMaterial = _moteMaterial;
             enabled = false;
+        }
+
+        private static Texture2D CreateMoteTexture()
+        {
+            const int size = 24;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "Combat Mote", wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float horizontal = Mathf.Abs((x + .5f) / size * 2f - 1f);
+                float vertical = Mathf.Abs((y + .5f) / size * 2f - 1f);
+                float distance = horizontal + vertical;
+                byte alpha = (byte)Mathf.RoundToInt(255f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.23f, .95f, distance))));
+                pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
         }
 
         private ParticleSystem CreateParticles(string label, int capacity, ParticleSystemRenderMode mode)
@@ -186,8 +210,8 @@ namespace Hellfire.Combat
             var renderer = burst.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial = _material;
             renderer.renderMode = mode;
-            renderer.velocityScale = .15f;
-            renderer.lengthScale = 2f;
+            renderer.velocityScale = .04f;
+            renderer.lengthScale = 1.7f;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             burst.SetActive(true);
@@ -231,6 +255,8 @@ namespace Hellfire.Combat
         private void OnDestroy()
         {
             if (_material != null) Destroy(_material);
+            if (_moteMaterial != null) Destroy(_moteMaterial);
+            if (_moteTexture != null) Destroy(_moteTexture);
             if (_instance == this) _instance = null;
         }
     }
