@@ -42,8 +42,11 @@ namespace Hellfire.Dungeon
         public static void Vault(Transform parent, Vector3 centre, Vector2 size, float wallHeight, Material material, bool corridor)
         {
             bool alongX = size.x >= size.y;
-            int columns = Mathf.CeilToInt(size.x / .24f);
-            int rows = Mathf.CeilToInt(size.y / .24f);
+            // Ribs run across the vault. Keep their longitudinal sampling and use fewer samples across the smooth curve.
+            const float ribSpacing = .24f;
+            const float curveSpacing = .56f;
+            int columns = Mathf.CeilToInt(size.x / (alongX ? ribSpacing : curveSpacing));
+            int rows = Mathf.CeilToInt(size.y / (alongX ? curveSpacing : ribSpacing));
             var vertices = new Vector3[(columns + 1) * (rows + 1)];
             var uv = new Vector2[vertices.Length];
             var indices = new int[columns * rows * 6];
