@@ -17,6 +17,7 @@ namespace Hellfire.Combat
         private Health _health;
         private WeaponAimDownSights _ads;
         private HellsWhisperReloadPresenter _pistolPresenter;
+        private FpsArmsPresenter _arms;
         private Renderer _placeholder;
         private GameObject _model;
         private Vector3 _muzzle;
@@ -36,6 +37,8 @@ namespace Hellfire.Combat
         internal float FireResponse { get; private set; }
         internal ViewmodelPose ReloadPose => _reloadPose;
         internal ViewmodelPose CurrentPose { get; private set; }
+        internal Transform ArmsAnchor => _model != null ? _model.transform :
+            PresentedWeapon?.WeaponId == "pistol" ? _pistolPresenter?.PresentationPivot : null;
 
         private void Awake()
         {
@@ -45,6 +48,7 @@ namespace Hellfire.Combat
             _health = GetComponentInParent<Health>();
             _ads = GetComponent<WeaponAimDownSights>();
             _pistolPresenter = GetComponent<HellsWhisperReloadPresenter>();
+            _arms = GetComponent<FpsArmsPresenter>();
             _placeholder = transform.Find("GunMesh")?.GetComponent<Renderer>();
         }
 
@@ -149,7 +153,9 @@ namespace Hellfire.Combat
 
             var reloadTarget = reloading ? WeaponPresentationMotion.Reload(target.WeaponId, _controller.ReloadProgress) : default;
             _reloadPose = reloading ? reloadTarget : ViewmodelPose.Blend(_reloadPose, default, 1f - Mathf.Exp(-24f * dt));
-            CurrentPose = pose + _reloadPose;
+            float hipLift = _arms != null ? _arms.HipLift(PresentedWeapon?.WeaponId) : 0f;
+            // Keep the glove and receiver visible at hip height. The calibrated ADS pose is unchanged.
+            CurrentPose = pose + _reloadPose + new ViewmodelPose(Vector3.up * (hipLift * relaxed * relaxed), Vector3.zero);
             if (_model != null) ApplyPose(_model.transform, Vector3.zero, CurrentPose);
         }
 
