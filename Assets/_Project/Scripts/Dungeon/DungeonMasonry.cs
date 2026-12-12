@@ -24,6 +24,69 @@ namespace Hellfire.Dungeon
             Surface(parent, "MasonryFloor", material, vertices, uv, new[] { 0, 3, 1, 1, 3, 2 }, ShadowCastingMode.Off);
         }
 
+        public static void FocalFloor(Transform parent, Transform walkableFloor, Material field,
+            Material accent, Vector2 focalHalf, bool alongX)
+        {
+            if (field == null || accent == null)
+            {
+                Floor(parent, walkableFloor, accent != null ? accent : field);
+                return;
+            }
+
+            walkableFloor.GetComponent<Renderer>().enabled = false;
+            Vector3 size = walkableFloor.localScale;
+            Vector3 center = walkableFloor.localPosition + Vector3.up * (size.y * .5f + .002f);
+            float halfX = size.x * .5f, halfZ = size.z * .5f;
+            float insetX = Mathf.Min(focalHalf.x, halfX - .22f), insetZ = Mathf.Min(focalHalf.y, halfZ - .22f);
+            var x = new[] { -halfX, -insetX, insetX, halfX };
+            var z = new[] { -halfZ, -insetZ, insetZ, halfZ };
+            // One surface, with a dry masonry field and the existing floor material in the focal zone.
+            var vertices = new Vector3[36];
+            var uv = new Vector2[36];
+            var border = new int[48];
+            var focal = new int[6];
+            int outside = 0, index = 0;
+            for (int row = 0; row < 3; row++)
+            for (int column = 0; column < 3; column++)
+            {
+                bool middle = row == 1 && column == 1;
+                int first = index;
+                vertices[index++] = center + new Vector3(x[column], 0f, z[row]);
+                vertices[index++] = center + new Vector3(x[column + 1], 0f, z[row]);
+                vertices[index++] = center + new Vector3(x[column + 1], 0f, z[row + 1]);
+                vertices[index++] = center + new Vector3(x[column], 0f, z[row + 1]);
+                for (int i = first; i < index; i++)
+                {
+                    var world = parent.TransformPoint(vertices[i]);
+                    uv[i] = middle && alongX ? new Vector2(world.z / 5.6f, -world.x / 4.2f) :
+                        new Vector2(world.x / 5.6f, world.z / 4.2f);
+                }
+                var triangles = middle ? focal : border;
+                int t = middle ? 0 : outside;
+                triangles[t] = first;
+                triangles[t + 1] = first + 3;
+                triangles[t + 2] = first + 1;
+                triangles[t + 3] = first + 1;
+                triangles[t + 4] = first + 3;
+                triangles[t + 5] = first + 2;
+                if (!middle) outside += 6;
+            }
+
+            var obj = new GameObject("MasonryFocalFloor");
+            obj.transform.SetParent(parent, false);
+            var mesh = new Mesh { name = "MasonryFocalFloor", vertices = vertices, uv = uv, subMeshCount = 2 };
+            mesh.SetTriangles(border, 0, false);
+            mesh.SetTriangles(focal, 1);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.UploadMeshData(true);
+            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = obj.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { field, accent };
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            obj.AddComponent<GeneratedDungeonMesh>().Mesh = mesh;
+        }
+
         public static float VaultHeight(float wallHeight, Vector2 size, float x, float z, bool corridor)
         {
             float xCurve = Curve(x, size.x);

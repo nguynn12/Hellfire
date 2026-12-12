@@ -26,8 +26,18 @@ namespace Hellfire.Items
         [SerializeField] private PowerUpData _powerUpData;
         [SerializeField] private WeaponData _weaponData;
 
+        [System.Serializable]
+        private struct WeaponDisplay
+        {
+            public WeaponData Weapon;
+            public Mesh Mesh;
+            public Material Material;
+            public Quaternion Rotation;
+        }
+
         [Header("Visuals & UI")]
         [SerializeField] private MeshRenderer _meshRenderer;
+        [SerializeField] private WeaponDisplay[] _weaponDisplays = System.Array.Empty<WeaponDisplay>();
         [SerializeField] private Light _pointLight;
         [SerializeField] private TextMeshPro _nameLabel;
         [SerializeField] private float _spinSpeed = 90f;
@@ -39,6 +49,13 @@ namespace Hellfire.Items
         [SerializeField] private AudioClip _pickupSound;
 
         private MaterialPropertyBlock _itemPropBlock;
+        private MeshFilter _meshFilter;
+        private Mesh _indicatorMesh;
+        private Material _indicatorMaterial;
+        private Vector3 _indicatorPosition, _indicatorScale;
+        private Quaternion _indicatorRotation;
+        private float _indicatorLightIntensity, _indicatorLabelSize;
+        private Vector3 _indicatorLightPosition;
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
         private static readonly int LegacyColorPropId = Shader.PropertyToID("_Color");
 
@@ -68,8 +85,23 @@ namespace Hellfire.Items
             _initialPosition = transform.position;
             _pickupTrigger = GetComponent<SphereCollider>();
             if (_meshRenderer == null) _meshRenderer = GetComponentInChildren<MeshRenderer>();
+            if (_meshRenderer != null && _meshRenderer.TryGetComponent(out _meshFilter))
+            {
+                _indicatorMesh = _meshFilter.sharedMesh;
+                _indicatorMaterial = _meshRenderer.sharedMaterial;
+                var visual = _meshFilter.transform;
+                _indicatorPosition = visual.localPosition;
+                _indicatorScale = visual.localScale;
+                _indicatorRotation = visual.localRotation;
+            }
             if (_pointLight == null) _pointLight = GetComponentInChildren<Light>();
+            if (_pointLight != null)
+            {
+                _indicatorLightIntensity = _pointLight.intensity;
+                _indicatorLightPosition = _pointLight.transform.localPosition;
+            }
             if (_nameLabel == null) _nameLabel = GetComponentInChildren<TextMeshPro>();
+            if (_nameLabel != null) _indicatorLabelSize = _nameLabel.fontSize;
             if (_audioSource == null) _audioSource = GetComponent<AudioSource>();
         }
 
@@ -197,28 +229,66 @@ namespace Hellfire.Items
             else if (activeType == ItemPickupType.Weapon && _weaponData != null)
             {
                 displayColor = new Color(1f, 0.6f, 0.1f); // Màu cam vũ khí
-                displayName = $"{_weaponData.WeaponName}\n<size=70%>Damage {_weaponData.BaseDamage} | Magazine{_weaponData.MagSize}</size>";
+                displayName = $"{_weaponData.WeaponName}\n<size=70%>Damage {_weaponData.BaseDamage} | Magazine {_weaponData.MagSize}</size>";
             }
 
+            bool hasModel = _meshRenderer != null &&
+                ApplyWeaponDisplay(activeType == ItemPickupType.Weapon ? _weaponData : null);
             if (_meshRenderer != null)
             {
-                if (_itemPropBlock == null) _itemPropBlock = new MaterialPropertyBlock();
-                _meshRenderer.GetPropertyBlock(_itemPropBlock);
-                _itemPropBlock.SetColor(BaseColorPropId, displayColor);
-                _itemPropBlock.SetColor(LegacyColorPropId, displayColor);
-                _meshRenderer.SetPropertyBlock(_itemPropBlock);
+                if (hasModel) _meshRenderer.SetPropertyBlock(null);
+                else
+                {
+                    _itemPropBlock ??= new MaterialPropertyBlock();
+                    _meshRenderer.GetPropertyBlock(_itemPropBlock);
+                    _itemPropBlock.SetColor(BaseColorPropId, displayColor);
+                    _itemPropBlock.SetColor(LegacyColorPropId, displayColor);
+                    _meshRenderer.SetPropertyBlock(_itemPropBlock);
+                }
             }
 
             if (_pointLight != null)
             {
-                _pointLight.color = displayColor;
+                _pointLight.color = Color.Lerp(displayColor, new Color(1f, .95f, .82f), .35f);
+                _pointLight.intensity = _indicatorLightIntensity * (hasModel ? .42f : 1f);
+                _pointLight.transform.localPosition = _indicatorLightPosition +
+                    (hasModel ? Vector3.up * .32f : Vector3.zero);
             }
 
             if (_nameLabel != null)
             {
                 _nameLabel.text = displayName;
                 _nameLabel.color = displayColor;
+                _nameLabel.fontSize = _indicatorLabelSize * (hasModel ? .80f : 1f);
             }
+        }
+
+        private bool ApplyWeaponDisplay(WeaponData item)
+        {
+            if (_meshFilter == null) return false;
+            var visual = _meshFilter.transform;
+            foreach (var display in _weaponDisplays)
+            {
+                if (item == null || item != display.Weapon || display.Mesh == null || display.Material == null) continue;
+                var bounds = display.Mesh.bounds;
+                float extent = Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z));
+                if (extent <= .0001f) continue;
+                float scale = .62f / extent;
+                Quaternion rotation = Quaternion.Euler(-17f, 28f, -11f) * display.Rotation;
+                // The indicator's collider and bob still belong to the pickup root.
+                visual.SetLocalPositionAndRotation(_indicatorPosition + Vector3.up * .12f -
+                    rotation * (bounds.center * scale), rotation);
+                visual.localScale = Vector3.one * scale;
+                _meshFilter.sharedMesh = display.Mesh;
+                _meshRenderer.sharedMaterial = display.Material;
+                return true;
+            }
+
+            visual.SetLocalPositionAndRotation(_indicatorPosition, _indicatorRotation);
+            visual.localScale = _indicatorScale;
+            _meshFilter.sharedMesh = _indicatorMesh;
+            _meshRenderer.sharedMaterial = _indicatorMaterial;
+            return false;
         }
 
         private void Update()

@@ -13,6 +13,7 @@ namespace Hellfire.Dungeon
         public GameObject AmbientVfx;
         public Material Floor;
         public Material Ceiling;
+        public DungeonDressingProfile Dressing;
         public Color CorridorLight;
         public Vector3 WallSize;
         public Vector3 DoorSize;

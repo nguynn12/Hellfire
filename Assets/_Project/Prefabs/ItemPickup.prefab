@@ -210,6 +210,23 @@ MonoBehaviour:
   _powerUpData: {fileID: 0}
   _weaponData: {fileID: 0}
   _meshRenderer: {fileID: 359327047661756515}
+  _weaponDisplays:
+  - Weapon: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
+    Mesh: {fileID: -5668984478841134232, guid: fa97d6f046c8740a991de39f6ce57f7e, type: 3}
+    Material: {fileID: 2100000, guid: 70e188c692fa4bc5974e53ea947e1606, type: 2}
+    Rotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071067}
+  - Weapon: {fileID: 11400000, guid: 4c9280da51c842340ad9576dbe64bec3, type: 2}
+    Mesh: {fileID: -5668984478841134232, guid: 0c519dd53d72542e89c2e5651f4bc033, type: 3}
+    Material: {fileID: 2100000, guid: 6c646c86345eb4cd0977247c99b4f216, type: 2}
+    Rotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071067}
+  - Weapon: {fileID: 11400000, guid: b64ece583e317f6478ceaf94718915a1, type: 2}
+    Mesh: {fileID: -5668984478841134232, guid: c2cc9d2cdeba44c0bbc5a3941ad1d247, type: 3}
+    Material: {fileID: 2100000, guid: b11f18593209a4f5e962587c769093af, type: 2}
+    Rotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071067}
+  - Weapon: {fileID: 11400000, guid: 46356dd8fbaaa034c900df6be4e77b6a, type: 2}
+    Mesh: {fileID: -5668984478841134232, guid: beef89afc160542da9f18edc70566aa3, type: 3}
+    Material: {fileID: 2100000, guid: 952c2f9161fdb4925b4bcd263243e85a, type: 2}
+    Rotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071067}
   _pointLight: {fileID: 7149614859346141999}
   _nameLabel: {fileID: 5408290809715821413}
   _spinSpeed: 90

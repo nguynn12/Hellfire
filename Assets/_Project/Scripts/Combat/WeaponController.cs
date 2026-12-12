@@ -510,9 +510,16 @@ namespace Hellfire.Combat
                     if (hitbox != null)
                     {
                         var payload = new DamagePayload(attackDamage, armorPen, hitbox.Type, OwnerClientId);
+#if HELLFIRE_PHASE1_SMOKE
+                        var audit = DamageApplicationSmoke.Begin(hitbox.Damageable as Health, OwnerClientId,
+                            seed, i, weaponToUse.WeaponId);
+#endif
                         hitbox.ForwardDamage(payload);
 
                         rw.NotifyHit(payload, hitbox.Damageable, _globalModifiers);
+#if HELLFIRE_PHASE1_SMOKE
+                        audit?.Record();
+#endif
 
                         if (GameModeHelper.IsOffline) OnHitTargetConfirmed?.Invoke(hitbox.Type == HitboxType.Head);
                         else NotifyHitConfirmClientRpc(hitbox.Type == HitboxType.Head);
@@ -524,9 +531,16 @@ namespace Hellfire.Combat
                         if (damageable != null && !damageable.IsPlayerTarget)
                         {
                             var payload = new DamagePayload(attackDamage, armorPen, HitboxType.Torso, OwnerClientId);
+#if HELLFIRE_PHASE1_SMOKE
+                            var audit = DamageApplicationSmoke.Begin(damageable as Health, OwnerClientId,
+                                seed, i, weaponToUse.WeaponId);
+#endif
                             damageable.TakeDamage(payload);
 
                             rw.NotifyHit(payload, damageable, _globalModifiers);
+#if HELLFIRE_PHASE1_SMOKE
+                            audit?.Record();
+#endif
 
                             if (GameModeHelper.IsOffline) OnHitTargetConfirmed?.Invoke(false);
                             else NotifyHitConfirmClientRpc(false);
