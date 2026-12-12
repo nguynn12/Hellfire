@@ -20,7 +20,7 @@ namespace Hellfire.WeaponDevelopment
         readonly HellsWhisperBloodPresence _blood=new HellsWhisperBloodPresence();
         readonly ParticleSystem[] _layers=new ParticleSystem[4];
         readonly ParticleSystem.Particle[] _buffer=new ParticleSystem.Particle[512];
-        Vector3 _restPosition,_restScale,_unitsPerLength;Quaternion _restRotation;
+        Vector3 _restPosition,_restScale,_unitsPerLength,_muzzle;Quaternion _restRotation;
         bool _fallbackHidden,_fallbackWasEnabled;
         public Transform PresentationPivot => _pivot;
         public bool IsPresenting {get;private set;}
@@ -88,6 +88,7 @@ namespace Hellfire.WeaponDevelopment
             _pivot=new GameObject("ReloadPresentationPivot").transform;_pivot.SetParent(calibration,false);
             var instance=Instantiate(_presentation.viewmodelPrefab,_pivot,false);
             _model=instance.GetComponentInChildren<MeshRenderer>();
+            _muzzle=WeaponViewmodelPresenter.FrontSocket(_pivot,_model);
             _restPosition=_pivot.localPosition;_restRotation=_pivot.localRotation;_restScale=_pivot.localScale;
             foreach(var node in _root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=gameObject.layer;
             var bounds=_model.localBounds;
@@ -124,6 +125,13 @@ namespace Hellfire.WeaponDevelopment
             if(!_motion.vfxEnabled||points.Count==0){ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);return;}
             int count=Mathf.Min(points.Count,_buffer.Length);points.CopyTo(0,_buffer,0,count);
             ps.Pause(true);ps.SetParticles(_buffer,count);
+        }
+        internal bool TryGetMuzzle(out Vector3 point)
+        {
+            point=default;
+            if(_pivot==null||!_pivot.gameObject.activeInHierarchy)return false;
+            point=_pivot.TransformPoint(_muzzle);
+            return true;
         }
         public void ResetPresentation()
         {

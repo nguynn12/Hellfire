@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.Profiling;
+using Hellfire.Combat;
 using Hellfire.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
@@ -316,6 +317,7 @@ namespace Hellfire.Dungeon
             // 2. Bốn bức tường xung quanh phòng (Bắc, Nam, Đông, Tây)
             // Nếu có kết nối hành lang theo hướng đó thì tạo cửa mở (doorway) kèm khung cửa (Mục 17.2)
             var art = _roomArt[room.GridPosition];
+            if (art != null && art == _iceArt) roomObj.AddComponent<CombatSurface>();
             if (art != null)
             {
                 DungeonMasonry.Floor(roomObj.transform, floor.transform, art.Floor);
@@ -719,6 +721,7 @@ namespace Hellfire.Dungeon
             Vector3 midPoint = (start + end) * 0.5f;
             float length = Vector3.Distance(start, end);
             var art = _roomArt[a.DistanceFromSpawn <= b.DistanceFromSpawn ? a.GridPosition : b.GridPosition];
+            if (art != null && art == _iceArt) corridorObj.AddComponent<CombatSurface>();
             Debug.Log($"[DungeonCorridor] {corridor.RoomA}->{corridor.RoomB} length={length:F2}m");
 
             // Sàn hành lang

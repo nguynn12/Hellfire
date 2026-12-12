@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Hellfire.AI;
 using Hellfire.Combat;
 using UnityEngine;
 
@@ -18,6 +20,9 @@ namespace Hellfire.Presentation
         private static readonly int Revive = Animator.StringToHash("Revive");
         private static readonly int Telegraph = Animator.StringToHash("Telegraph");
         private static readonly int Windup = Animator.StringToHash("Windup");
+        private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int Sweep = Animator.StringToHash("Sweep");
+        private static readonly int Fireball = Animator.StringToHash("Fireball");
         private static readonly int PhaseChange = Animator.StringToHash("PhaseChange");
 
         [SerializeField] private Animator _rig;
@@ -33,10 +38,24 @@ namespace Hellfire.Presentation
         private bool _dead;
         private float _lastHealth;
         private Vector3 _lastPosition;
+        private EnemyStateMachine _enemy;
+        private float _nextHitReaction, _clearFlashTime;
+        private List<FlashSlot> _flashSlots;
+        private MaterialPropertyBlock _flashProperties;
+        private bool _flashActive;
+
+        private sealed class FlashSlot
+        {
+            internal Renderer Renderer;
+            internal int Index;
+            internal Color BaseColor;
+            internal MaterialPropertyBlock Original;
+        }
 
         private void Awake()
         {
             _health = GetComponent<Health>();
+            _enemy = GetComponent<EnemyStateMachine>();
             if (_rig == null)
             {
                 enabled = false;
@@ -82,10 +101,17 @@ namespace Hellfire.Presentation
             return true;
         }
 
-        private void OnEnable() => _hasSample = false;
+        private void OnEnable()
+        {
+            _hasSample = false;
+            _nextHitReaction = 0f;
+        }
+
+        private void OnDisable() => ClearHitFlash();
 
         private void LateUpdate()
         {
+            if (_flashActive && Time.time >= _clearFlashTime) ClearHitFlash();
             if (!_ready || _rig == null || !_rig.isActiveAndEnabled || (!_health.IsSpawned && !GameModeHelper.IsOffline))
             {
                 _footPlant?.Update(_rig, false);
@@ -113,7 +139,7 @@ namespace Hellfire.Presentation
             if (_hasSample && !dead && !downed)
             {
                 if (_downed) _rig.SetTrigger(Revive);
-                else if (health < _lastHealth) _rig.SetTrigger(Hit);
+                else if (health < _lastHealth) PresentHit();
             }
 
             // Use the interpolated visual position on peers. Ignore large spawn/teleport snaps.
@@ -136,6 +162,70 @@ namespace Hellfire.Presentation
             _downed = downed;
             _dead = dead;
             _hasSample = true;
+        }
+
+        private void PresentHit()
+        {
+            if (_enemy == null)
+            {
+                _rig.SetTrigger(Hit);
+                return;
+            }
+
+            if (_clearFlashTime <= Time.time) FlashHit();
+            if (Time.time < _nextHitReaction) return;
+            int state = _rig.GetCurrentAnimatorStateInfo(0).shortNameHash;
+            int next = _rig.IsInTransition(0) ? _rig.GetNextAnimatorStateInfo(0).shortNameHash : 0;
+            if (BlocksHitReaction(state) || BlocksHitReaction(next)) return;
+            _rig.SetTrigger(Hit);
+            _nextHitReaction = Time.time + .29f;
+        }
+
+        private bool BlocksHitReaction(int state) =>
+            state == Hit || (_enemy is BossStateMachine &&
+                (state == Telegraph || state == Sweep || state == Fireball || state == PhaseChange || state == Attack));
+
+        private void FlashHit()
+        {
+            if (_flashSlots == null)
+            {
+                _flashProperties = new MaterialPropertyBlock();
+                _flashSlots = new List<FlashSlot>();
+                foreach (var renderer in _rig.GetComponentsInChildren<SkinnedMeshRenderer>())
+                {
+                    Material[] materials = renderer.sharedMaterials;
+                    for (int i = 0; i < materials.Length; i++)
+                    {
+                        // The boss seal controls its own submesh and emission.
+                        if ((_enemy is BossStateMachine && i == 1) || materials[i] == null ||
+                            !materials[i].HasProperty(BaseColor)) continue;
+                        _flashSlots.Add(new FlashSlot
+                        {
+                            Renderer = renderer, Index = i, BaseColor = materials[i].GetColor(BaseColor),
+                            Original = new MaterialPropertyBlock()
+                        });
+                    }
+                }
+            }
+            foreach (var slot in _flashSlots)
+            {
+                slot.Renderer.GetPropertyBlock(slot.Original, slot.Index);
+                slot.Renderer.GetPropertyBlock(_flashProperties, slot.Index);
+                Color tint = _flashProperties.HasColor(BaseColor) ? _flashProperties.GetColor(BaseColor) : slot.BaseColor;
+                _flashProperties.SetColor(BaseColor, new Color(tint.r + .21f, tint.g + .09f, tint.b + .055f, tint.a));
+                slot.Renderer.SetPropertyBlock(_flashProperties, slot.Index);
+            }
+            _flashActive = _flashSlots.Count > 0;
+            _clearFlashTime = Time.time + .082f;
+        }
+
+        private void ClearHitFlash()
+        {
+            if (!_flashActive) return;
+            foreach (var slot in _flashSlots)
+                if (slot.Renderer != null)
+                    slot.Renderer.SetPropertyBlock(slot.Original.isEmpty ? null : slot.Original, slot.Index);
+            _flashActive = false;
         }
 
         internal void PlayAttack()

@@ -10,7 +10,7 @@ namespace Hellfire.Combat
     [DisallowMultipleComponent]
     public sealed class WeaponViewmodelPresenter : MonoBehaviour
     {
-        private readonly Dictionary<WeaponData, GameObject> _models = new();
+        private readonly Dictionary<WeaponData, (GameObject Model, Vector3 Muzzle)> _models = new();
         private WeaponController _controller;
         private PlayerMovement _movement;
         private CharacterController _character;
@@ -19,6 +19,7 @@ namespace Hellfire.Combat
         private HellsWhisperReloadPresenter _pistolPresenter;
         private Renderer _placeholder;
         private GameObject _model;
+        private Vector3 _muzzle;
         private WeaponData _firedWeapon;
         private float _fireTime = float.NegativeInfinity;
         private float _lowered = 1f;
@@ -70,6 +71,8 @@ namespace Hellfire.Combat
             _firedWeapon = _controller.CurrentWeaponData;
             _fireTime = Time.time;
             LocalAudio()?.Fire(_firedWeapon);
+            if (_firedWeapon != null && TryGetMuzzle(PlayerWorldPresentation.WeaponSlot(_firedWeapon.WeaponId), out var muzzle))
+                CombatEffects.Muzzle(muzzle, transform.forward, _firedWeapon.WeaponId);
         }
 
         private void ReloadChanged(bool active)
@@ -126,19 +129,21 @@ namespace Hellfire.Combat
             _travelBlend = Mathf.Lerp(_travelBlend, canPose ? Mathf.Clamp01(speed / 4.5f) : 0f, response);
             _sprintBlend = Mathf.Lerp(_sprintBlend, canPose && _movement != null && _movement.IsSprinting && speed > .4f ? relaxed : 0f, response);
             _phase = Mathf.Repeat(_phase + dt * Mathf.Lerp(1.6f, 3.2f, _travelBlend), 1024f);
-            float cadence = Mathf.Sin(_phase * (2f * Mathf.PI));
+            float stride = _phase * (2f * Mathf.PI);
+            float lateral = Mathf.Sin(stride);
+            float step = .5f - .5f * Mathf.Cos(stride * 2f);
             float breathing = Mathf.Sin(Time.time * 2.1f);
             float walk = Mathf.Clamp01(_travelBlend - _sprintBlend * .55f);
             var ambient = new ViewmodelPose(
-                new Vector3(cadence * walk * .0028f, breathing * .0015f + Mathf.Abs(cadence) * walk * .003f, 0f),
-                new Vector3(cadence * walk * .48f, 0f, cadence * walk * .62f));
+                new Vector3(lateral * walk * .0022f, breathing * .0013f + step * walk * .0025f, -step * walk * .0018f),
+                new Vector3((step - .5f) * walk * .46f, lateral * walk * .18f, lateral * walk * .47f));
             if (reloading) ambient = default;
             var pose = ambient * (relaxed * profile.Weight) + profile.Sprint * _sprintBlend
-                + profile.Lower * Mathf.SmoothStep(0f, 1f, _lowered);
+                + WeaponPresentationMotion.Draw(profile, _lowered, !matched);
 
             float sinceFire = Time.time - _fireTime;
             FireResponse = matched && !reloading && _firedWeapon == target && sinceFire < profile.FireRecovery
-                ? Mathf.Exp(-5f * sinceFire / profile.FireRecovery) : 0f;
+                ? WeaponPresentationMotion.FireEnvelope(profile, sinceFire) : 0f;
             pose += new ViewmodelPose(new Vector3(0f, profile.FireKick * .22f, -profile.FireKick),
                 new Vector3(-profile.FireKick * 65f, 0f, profile.FireKick * 75f)) * (FireResponse * Mathf.Lerp(1f, .38f, aim));
 
@@ -151,6 +156,35 @@ namespace Hellfire.Combat
         internal static void ApplyPose(Transform root, Vector3 restPosition, ViewmodelPose pose)
         {
             root.SetLocalPositionAndRotation(restPosition + pose.Position, Quaternion.Euler(pose.Angles));
+        }
+
+        internal bool TryGetMuzzle(byte slot, out Vector3 point)
+        {
+            point = default;
+            if (!CanShow || PresentedWeapon == null || slot != PlayerWorldPresentation.WeaponSlot(PresentedWeapon.WeaponId))
+                return false;
+            if (_model == null) return _pistolPresenter != null && _pistolPresenter.TryGetMuzzle(out point);
+            point = _model.transform.TransformPoint(_muzzle);
+            return true;
+        }
+
+        internal static Vector3 FrontSocket(Transform root, Renderer model)
+        {
+            if (model == null) return Vector3.forward * .12f;
+            Bounds bounds = model.localBounds;
+            var toRoot = root.worldToLocalMatrix * model.localToWorldMatrix;
+            Vector3 minimum = Vector3.one * float.PositiveInfinity;
+            Vector3 maximum = Vector3.one * float.NegativeInfinity;
+            for (int x = -1; x <= 1; x += 2)
+            for (int y = -1; y <= 1; y += 2)
+            for (int z = -1; z <= 1; z += 2)
+            {
+                Vector3 corner = bounds.center + Vector3.Scale(bounds.extents, new Vector3(x, y, z));
+                Vector3 local = toRoot.MultiplyPoint3x4(corner);
+                minimum = Vector3.Min(minimum, local);
+                maximum = Vector3.Max(maximum, local);
+            }
+            return new Vector3((minimum.x + maximum.x) * .5f, Mathf.Lerp(minimum.y, maximum.y, .76f), maximum.z + .014f);
         }
 
         private void HideView()
@@ -179,13 +213,15 @@ namespace Hellfire.Combat
                           _pistolPresenter != null && _pistolPresenter.enabled;
             if (current != null && !ritual && current.ViewmodelPrefab != null)
             {
-                if (!_models.TryGetValue(current, out _model))
+                if (!_models.TryGetValue(current, out var cached))
                 {
-                    _model = Instantiate(current.ViewmodelPrefab, transform, false);
-                    _model.name = "EquippedViewmodel_" + current.WeaponId;
-                    foreach (var item in _model.GetComponentsInChildren<Transform>(true)) item.gameObject.layer = gameObject.layer;
-                    _models.Add(current, _model);
+                    var instance = Instantiate(current.ViewmodelPrefab, transform, false);
+                    instance.name = "EquippedViewmodel_" + current.WeaponId;
+                    foreach (var item in instance.GetComponentsInChildren<Transform>(true)) item.gameObject.layer = gameObject.layer;
+                    cached = (instance, FrontSocket(instance.transform, instance.GetComponentInChildren<MeshRenderer>()));
+                    _models.Add(current, cached);
                 }
+                (_model, _muzzle) = cached;
                 _model.SetActive(true);
             }
             if (_placeholder != null) _placeholder.enabled = _model == null && !ritual;

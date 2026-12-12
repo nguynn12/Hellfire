@@ -30,7 +30,13 @@ namespace Hellfire.Combat
         internal void Fire(WeaponData weapon)
         {
             if (weapon == null || weapon.FireSound == null) return;
-            float volume = weapon.WeaponId == "smg" ? .49f : .63f;
+            float volume = weapon.WeaponId switch
+            {
+                "smg" => .46f,
+                "shotgun" => .68f,
+                "rifle" => .60f,
+                _ => .59f
+            };
             Play(_fire, weapon.FireSound, volume, 1f);
 #if HELLFIRE_PHASE1_SMOKE
             FirePlays++;

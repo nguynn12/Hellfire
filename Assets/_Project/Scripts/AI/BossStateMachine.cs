@@ -239,6 +239,8 @@ namespace Hellfire.AI
         private void NotifyPhase2StartedClientRpc()
         {
             PulseSeal(new Color(2.3f, .24f, .032f), .5f);
+            CombatEffects.Emit(transform.position + Vector3.up * .24f, Vector3.up,
+                new Color(1f, .54f, .17f, .82f), true);
         }
 
         protected override void ExecuteAttack()
@@ -379,11 +381,16 @@ namespace Hellfire.AI
             }
 
             if (hasSocket) source = _castOrigin.position;
-            sphere.transform.localScale = Vector3.one * .8f;
+            CombatEffects.Emit(source, target - source, new Color(1f, .54f, .2f, .8f));
+            Vector3 flight = target - source;
+            Quaternion arcOrientation = flight.sqrMagnitude < .01f ? Quaternion.identity : Quaternion.LookRotation(flight);
+            sphere.transform.rotation = arcOrientation;
             while (Time.time - started < FireballFlightSeconds)
             {
                 float progress = (Time.time - started - release) / (FireballFlightSeconds - release);
                 sphere.transform.position = Vector3.Lerp(source, target, progress);
+                float size = Mathf.Lerp(.58f, .30f, progress);
+                sphere.transform.localScale = new Vector3(size, size * .8f, size * 1.7f);
                 yield return null;
             }
             sphere.SetActive(false);
@@ -401,10 +408,17 @@ namespace Hellfire.AI
                 _meleeAreaCue.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * MeleeRadius);
             }
 
-            _meleeAreaCue.widthMultiplier = .066f;
             _meleeAreaCue.enabled = true;
-            yield return new WaitForSeconds(MeleeWindup);
-            _meleeAreaCue.widthMultiplier = .12f;
+            float started = Time.time;
+            while (Time.time - started < MeleeWindup)
+            {
+                float charge = Mathf.InverseLerp(0f, MeleeWindup, Time.time - started);
+                _meleeAreaCue.widthMultiplier = Mathf.Lerp(.055f, .096f, charge * charge);
+                _meleeAreaCue.startColor = _meleeAreaCue.endColor =
+                    Color.Lerp(new Color(.93f, .42f, .14f, .73f), new Color(1f, .72f, .34f, .96f), charge);
+                yield return null;
+            }
+            _meleeAreaCue.widthMultiplier = .102f;
             for (int i = 0; i < 4; i++)
                 CombatEffects.Emit(_meleeAreaCue.GetPosition(i * CueSegments / 4), Vector3.up,
                     new Color(1f, .6f, .2f, .86f));
@@ -479,6 +493,7 @@ namespace Hellfire.AI
                 if (netObj != null)
                 {
                     netObj.Spawn(true);
+                    PlaySummonCueClientRpc(spawnPos);
                     if (Hellfire.Dungeon.DungeonEnemySpawner.Instance != null)
                     {
                         Hellfire.Dungeon.DungeonEnemySpawner.Instance.RegisterBossSummon(imp);
@@ -487,11 +502,18 @@ namespace Hellfire.AI
             }
         }
 
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
+        private void PlaySummonCueClientRpc(Vector3 spawn) =>
+            CombatEffects.Emit(spawn + Vector3.up * .09f, Vector3.up,
+                new Color(.91f, .38f, .18f, .85f), true);
+
         [ClientRpc]
         private void PulseDeathClientRpc()
         {
             StopMeleeCue();
             PulseSeal(new Color(1.1f, .13f, .022f), .32f);
+            if (_castOrigin != null)
+                CombatEffects.Emit(_castOrigin.position, Vector3.up, new Color(.84f, .41f, .17f, .7f));
         }
 
         protected override void HandleDeath(ulong killerId)
