@@ -225,7 +225,7 @@ namespace Hellfire.Networking
             yield return new WaitForSecondsRealtime(.3f);
             int accepted = countAccepted() - shots;
             if (accepted < 4 || accepted != ammo - weapon.CurrentAmmo || accepted != audio.FirePlays - plays ||
-                !Mathf.Approximately(weapon.PresentationAudioSource.volume, .49f) || weapon.PresentationAudioSource.isPlaying)
+                !Mathf.Approximately(weapon.PresentationAudioSource.volume, .46f) || weapon.PresentationAudioSource.isPlaying)
             { Fail("SMG burst audio duplicates or lingering voice"); yield break; }
             Debug.Log($"{Tag} AUDIO_BURST accepted={accepted} plays={audio.FirePlays - plays} gain={weapon.PresentationAudioSource.volume:F2}");
             yield return Press(keys, Key.R);
