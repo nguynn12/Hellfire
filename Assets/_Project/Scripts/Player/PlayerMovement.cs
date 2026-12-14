@@ -426,6 +426,14 @@ namespace Hellfire.Player
             transform.Rotate(Vector3.up * yawKick);
         }
 
+        public bool TrySetCameraKick(Transform pivot, float pitchOffset)
+        {
+            if (pivot == null || pivot != _cameraPivot) return false;
+            float clamped = Mathf.Clamp(_cameraPitch + pitchOffset, _pitchClampMin, _pitchClampMax);
+            _cameraPivot.localRotation = Quaternion.Euler(clamped, 0f, 0f);
+            return true;
+        }
+
         /// <summary>
         /// Thêm lực giật lùi (Pushback) khi bắn các loại súng hạng nặng hoặc knockback từ quái/môi trường.
         /// </summary>
