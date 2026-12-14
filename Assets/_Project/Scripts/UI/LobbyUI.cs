@@ -498,15 +498,16 @@ namespace Hellfire.UI
                 return;
             }
 
-            var status = nm.SceneManager.LoadScene(_gameplaySceneName, LoadSceneMode.Single);
+            var playScene = Expedition.PlayScene(_gameplaySceneName);
+            var status = nm.SceneManager.LoadScene(playScene, LoadSceneMode.Single);
             if (status != SceneEventProgressStatus.Started)
             {
-                Debug.LogWarning($"[LobbyUI] Chưa thể tải {_gameplaySceneName} ({status}). Host có thể thử lại.");
+                Debug.LogWarning($"[LobbyUI] Chưa thể tải {playScene} ({status}). Host có thể thử lại.");
                 return;
             }
 
             GameManager.Instance?.StartGameFromLobby();
-            Debug.Log($"[LobbyUI] Host bắt đầu chuyển scene sang {_gameplaySceneName} qua NetworkSceneManager.");
+            Debug.Log($"[LobbyUI] Host bắt đầu chuyển scene sang {playScene} qua NetworkSceneManager.");
         }
 
         public void OnClickLeaveRoom()

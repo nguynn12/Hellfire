@@ -11,12 +11,32 @@ namespace Hellfire
     // A solo campaign uses a private host. Zero leaves the original LAN flow untouched.
     public sealed class Expedition : MonoBehaviour
     {
+        public const string Lava = "Floor02";
+        public const string Ice = "Floor03";
+        // Single-map branches use the procedural scene for any floor not installed.
+        public static string PlayScene(string fallback)
+        {
+            var scene = Stage == 2 ? Lava : Stage == 3 ? Ice : fallback;
+            return Application.CanStreamedLevelBeLoaded(scene) ? scene : fallback;
+        }
         public const string Mine = "Hellfire_Infected_Excavation_Floor01";
         public static int Stage { get; private set; }
         static Expedition runner;
         static bool loading;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetSession() { Stage = 0; runner = null; loading = false; }
+
+#if UNITY_EDITOR
+        // Opening a floor directly in the Editor also needs the private player/network bootstrap.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void PreviewFloor()
+        {
+            var scene = SceneManager.GetActiveScene().name;
+            if (Stage != 0 || (scene != Lava && scene != Ice)) return;
+            Stage = scene == Lava ? 2 : 3;
+            SwitchScene("MainMenu");
+        }
+#endif
 
         public static void StartSolo()
         {
@@ -61,7 +81,7 @@ namespace Hellfire
 
         public static IEnumerator Resume(MainMenuUI menu)
         {
-            if (Stage != 2) yield break;
+            if (Stage < 2) yield break;
             while (loading) yield return null;
             // The LAN manager subscribes to OnServerStarted in Start.
             yield return null;
@@ -98,7 +118,7 @@ namespace Hellfire
         Texture2D loadingArt;
         void OnGUI()
         {
-            if (Stage < 2 || SceneManager.GetActiveScene().name == "Gameplay") return;
+            if (Stage < 2 || SceneManager.GetActiveScene().name == PlayScene("Gameplay")) return;
             GUI.depth = -999;
             var area = new Rect(0,0,Screen.width,Screen.height);
             if (!loadingArt) loadingArt = Resources.Load<Texture2D>("HellfireUI/Gate");

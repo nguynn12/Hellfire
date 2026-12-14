@@ -90,6 +90,7 @@ namespace Hellfire.Dungeon
         /// </summary>
         public DungeonGrid GenerateDungeon(int dungeonSeed)
         {
+            if (ReadSavedRooms(dungeonSeed)) return _activeGrid;
             GenerateLayout(dungeonSeed);
             foreach (var build in GeometryWork(dungeonSeed))
                 build();
@@ -99,6 +100,7 @@ namespace Hellfire.Dungeon
 
         public IEnumerator GenerateDungeonOverFrames(int dungeonSeed)
         {
+            if (ReadSavedRooms(dungeonSeed)) yield break;
             using (GenerateMarker.Auto())
                 GenerateLayout(dungeonSeed);
             yield return null;
@@ -113,6 +115,51 @@ namespace Hellfire.Dungeon
                 sliceStart = Time.realtimeSinceStartupAsDouble;
             }
             OnDungeonGenerated?.Invoke(_activeGrid);
+        }
+
+        [SerializeField] private bool _useSavedRooms;
+        private bool ReadSavedRooms(int seed)
+        {
+            if (!_useSavedRooms) return false;
+            if (!_dungeonRoot) throw new InvalidOperationException("Missing floor geometry root.");
+            var rooms = _dungeonRoot.GetComponentsInChildren<FloorRoom>();
+            Physics.SyncTransforms();
+            _activeGrid = new DungeonGrid();
+            _roomArt.Clear();
+            _roomGates.Clear();
+            FloorRoom spawn = null, boss = null;
+            foreach (var room in rooms)
+            {
+                if (!room.Floor || _activeGrid.ContainsRoom(room.Cell))
+                    throw new InvalidOperationException($"Invalid floor or duplicate cell on {room.name}");
+                var node = room.Read();
+                _activeGrid.AddRoom(node);
+                _roomArt.Add(room.Cell, BiomeArt(node, seed));
+                _roomGates[room.Cell] = new List<RoomGate>(room.GetComponentsInChildren<RoomGate>(true));
+                if (room.Kind == DungeonRoomType.Spawn) spawn = room;
+                if (room.Kind == DungeonRoomType.Boss) boss = room;
+            }
+            if (!spawn || !boss) throw new InvalidOperationException("Each floor needs a spawn and a boss room.");
+            _activeGrid.SetSpawnRoom(spawn.Cell);
+            _activeGrid.SetAuthoredBoss(boss.Cell);
+            foreach (var room in rooms)
+            foreach (var exit in room.Exits)
+            {
+                var node = _activeGrid.Rooms[room.Cell];
+                if (!exit || !_activeGrid.ContainsRoom(exit.Cell) || node.HasConnection(exit.Cell)) continue;
+                _activeGrid.ConnectRooms(room.Cell, exit.Cell, node.WorldCenter, _activeGrid.Rooms[exit.Cell].WorldCenter);
+            }
+            var ambient = new GameObject("Dungeon Ambient VFX");
+            ambient.transform.SetParent(_dungeonRoot,false);
+            EnvironmentVfx = ambient.AddComponent<DungeonEnvironmentVfx>();
+            foreach (var room in _activeGrid.Rooms.Values)
+            {
+                room.DistanceFromSpawn = _activeGrid.FindShortestPath(spawn.Cell,room.GridPosition).Count - 1;
+                var art = _roomArt[room.GridPosition];
+                EnvironmentVfx.AddRoom(room,art != null ? art.AmbientVfx : null,seed);
+            }
+            OnDungeonGenerated?.Invoke(_activeGrid);
+            return true;
         }
 
         private void GenerateLayout(int dungeonSeed)
@@ -221,6 +268,7 @@ namespace Hellfire.Dungeon
 
         public void ClearPreviousDungeon()
         {
+            if (_useSavedRooms) return;
             if (_dungeonRoot == null)
             {
                 var existingRoot = GameObject.Find("DungeonGeometryRoot");
@@ -285,6 +333,8 @@ namespace Hellfire.Dungeon
 
         private DungeonArtSet BiomeArt(DungeonRoomNode room, int seed)
         {
+            if (gameObject.scene.name == Expedition.Lava) return _lavaArt;
+            if (gameObject.scene.name == Expedition.Ice) return _iceArt;
             if (Expedition.Stage == 2) return _lavaArt;
             if (Expedition.Stage == 3) return _iceArt;
             // A seed selects the entry biome. Other rooms alternate every two steps from spawn.
@@ -366,7 +416,7 @@ namespace Hellfire.Dungeon
             }
             if (art != null && art.Dressing != null)
                 art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry);
-            EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
+            if (Application.isPlaying) EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
         }
 
         private Vector3 EntranceDirection(DungeonRoomNode room)

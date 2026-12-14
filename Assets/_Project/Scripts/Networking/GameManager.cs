@@ -41,7 +41,7 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
-        public string GameplaySceneName => _gameplaySceneName;
+        public string GameplaySceneName => Expedition.PlayScene(_gameplaySceneName);
 
         public NetworkVariable<FixedString128Bytes> RoomDisplayName { get; } = new();
 
