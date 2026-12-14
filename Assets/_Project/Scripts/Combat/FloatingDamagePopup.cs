@@ -35,13 +35,13 @@ namespace Hellfire.Combat
             if (isHeadshot)
             {
                 _textMesh.SetText("{0:0}", dmgInt);
-                _textMesh.fontSize = 5.5f;
-                _initialColor = new Color(1.0f, 0.25f, 0.1f, 1.0f); // Đỏ cam rực cháy
+                _textMesh.fontSize = 3.8f;
+                _initialColor = new Color(1f, .70f, .34f, 1f);
             }
             else
             {
                 _textMesh.SetText("{0:0}", dmgInt);
-                _textMesh.fontSize = 4.0f;
+                _textMesh.fontSize = 2.85f;
                 _initialColor = Hellfire.UI.InfernalTheme.Bone;
             }
 
@@ -53,10 +53,12 @@ namespace Hellfire.Combat
                 Random.Range(0f, _randomOffsetRange.y),
                 Random.Range(-_randomOffsetRange.z, _randomOffsetRange.z)
             );
+            _targetCamera = targetCamera != null ? targetCamera : Camera.main;
+            if (_targetCamera != null)
+                offset += _targetCamera.transform.right * (offset.x >= 0f ? .34f : -.34f);
             transform.position += offset;
 
             _timer = 0f;
-            _targetCamera = targetCamera;
             FaceCamera();
         }
 

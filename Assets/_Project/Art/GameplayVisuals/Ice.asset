@@ -19,7 +19,8 @@ MonoBehaviour:
   AmbientVfx: {fileID: 5674934061825324434, guid: 5b00b1c94622b42e9a92f41ab475f5a2, type: 3}
   Floor: {fileID: 2100000, guid: 6f901043088ed4f0d89e3f4a106c2e5b, type: 2}
   Ceiling: {fileID: 2100000, guid: c5f19a8b5f2984676985c3cdda48306f, type: 2}
-  CorridorLight: {r: 0.36, g: 0.69, b: 1, a: 1}
+  Dressing: {fileID: 11400000, guid: 0ca18542e19ac4e5b98d7ef5a4f428a3, type: 2}
+  CorridorLight: {r: 0.65, g: 0.82, b: 0.98, a: 1}
   WallSize: {x: 1.8987516, y: 1.814079, z: 0.36925086}
   DoorSize: {x: 1.8461015, y: 1.7108114, z: 0.46166125}
   GateSize: {x: 1.7576095, y: 1.812644, z: 0.17944397}

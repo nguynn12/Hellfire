@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: SwiftBoots_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Items.PowerUpData
   _powerUpType: 1
-  _powerUpName: "Gi\xE0y T\u1ED1c \u0110\u1ED9"
-  _description: "+20% t\u1ED1c \u0111\u1ED9 di chuy\u1EC3n \u0111i/ch\u1EA1y/l\xF9i"
+  _powerUpName: "Swift Boots"
+  _description: "+20% movement speed"
   _icon: {fileID: 0}
   _pickupColor: {r: 0.1, g: 0.8, b: 1, a: 1}
   _value: 0.2

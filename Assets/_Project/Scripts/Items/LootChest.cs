@@ -154,7 +154,7 @@ namespace Hellfire.Items
         private void OnEnable() => InteractionPrompt.Register(this);
         private void OnDisable() => InteractionPrompt.Unregister(this);
 
-        string IWorldInteraction.Prompt => "Mở rương";
+        string IWorldInteraction.Prompt => "Open Chest";
         float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
         Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up * .5f;
         bool IWorldInteraction.Confirmed => Opened;

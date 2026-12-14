@@ -11,9 +11,9 @@ namespace Hellfire.Items
     {
         [Header("Identity")]
         [SerializeField] private PowerUpType _powerUpType = PowerUpType.MaxHealthUp;
-        [SerializeField] private string _powerUpName = "Bùa lợi";
+        [SerializeField] private string _powerUpName = "Power-up";
         [TextArea(2, 4)]
-        [SerializeField] private string _description = "Mô tả hiệu ứng bùa lợi.";
+        [SerializeField] private string _description = "Power-up effect.";
         [SerializeField] private Sprite _icon;
         [SerializeField] private Color _pickupColor = Color.cyan;
 

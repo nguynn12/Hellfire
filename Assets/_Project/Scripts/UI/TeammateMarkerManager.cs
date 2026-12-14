@@ -122,14 +122,12 @@ namespace Hellfire.UI
             var distObj = new GameObject("DistanceText", typeof(RectTransform), typeof(TextMeshProUGUI));
             distObj.transform.SetParent(root.transform, false);
             var distTmp = distObj.GetComponent<TextMeshProUGUI>();
-            distTmp.fontSize = 12;
-            InfernalTheme.UseBodyFont(distTmp);
-            distTmp.fontStyle = FontStyles.Bold;
+            InfernalTheme.Type(distTmp, 14, InfernalTheme.Bone, true);
             distTmp.alignment = TextAlignmentOptions.Center;
             distTmp.color = Color.white;
             var distRect = distObj.GetComponent<RectTransform>();
-            distRect.anchoredPosition = new Vector2(0f, -20f);
-            distRect.sizeDelta = new Vector2(60f, 16f);
+            distRect.anchoredPosition = new Vector2(0f, -25f);
+            distRect.sizeDelta = new Vector2(92f, 23f);
 
             var markerComp = root.AddComponent<TeammateMarkerItem>();
             markerComp.Configure(

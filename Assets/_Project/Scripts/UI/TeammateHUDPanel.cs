@@ -139,7 +139,7 @@ namespace Hellfire.UI
 
             var bgImg = root.AddComponent<Image>();
             bgImg.color = new Color(0.12f, 0.08f, 0.1f, 0.85f);
-            InfernalTheme.Paint(root.transform, "Panel", Color.white);
+            InfernalTheme.Paint(root.transform, "Panel", InfernalTheme.FramedPanel);
             bgImg.pixelsPerUnitMultiplier = 3.5f;
             bgImg.raycastTarget = false;
 
@@ -151,7 +151,7 @@ namespace Hellfire.UI
             chipRect.anchorMax = new Vector2(0f, 0.5f);
             chipRect.anchoredPosition = new Vector2(23f, 0f);
             chipRect.sizeDelta = new Vector2(26f, 30f);
-            InfernalTheme.Paint(chipRect, "Panel", Color.white);
+            InfernalTheme.Paint(chipRect, "Panel", InfernalTheme.FramedPanel);
             chipObj.GetComponent<Image>().pixelsPerUnitMultiplier = 5f;
 
             var numObj = new GameObject("NumberText", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -183,7 +183,7 @@ namespace Hellfire.UI
             nameRect.anchorMax = new Vector2(1f, 1f);
             nameRect.pivot = new Vector2(0f, 1f);
             nameRect.anchoredPosition = new Vector2(45f, -7f);
-            nameRect.sizeDelta = new Vector2(-58f, 22f);
+            nameRect.sizeDelta = new Vector2(-58f, 30f);
 
             // Thanh máu
             var barObj = new GameObject("HealthBar", typeof(RectTransform), typeof(Image));
@@ -215,7 +215,7 @@ namespace Hellfire.UI
             downedRect.anchorMax = new Vector2(1f, 0f);
             downedRect.pivot = new Vector2(0f, 0f);
             downedRect.anchoredPosition = new Vector2(45f, 8f);
-            downedRect.sizeDelta = new Vector2(-58f, 16f);
+            downedRect.sizeDelta = new Vector2(-58f, 22f);
 
             var downedTextObj = new GameObject("DownedTimerText", typeof(RectTransform), typeof(TextMeshProUGUI));
             downedTextObj.transform.SetParent(downedObj.transform, false);
@@ -235,7 +235,7 @@ namespace Hellfire.UI
             var deadObj = new GameObject("DeadIcon", typeof(RectTransform), typeof(TextMeshProUGUI));
             deadObj.transform.SetParent(root.transform, false);
             var deadTmp = deadObj.GetComponent<TextMeshProUGUI>();
-            deadTmp.text = "ĐÃ CHẾT";
+            deadTmp.text = "Dead";
             deadTmp.fontSize = 12;
             deadTmp.fontStyle = FontStyles.Bold;
             deadTmp.alignment = TextAlignmentOptions.Center;
@@ -246,7 +246,7 @@ namespace Hellfire.UI
             deadRect.anchorMax = new Vector2(1f, 0f);
             deadRect.pivot = new Vector2(0f, 0f);
             deadRect.anchoredPosition = new Vector2(45f, 8f);
-            deadRect.sizeDelta = new Vector2(-58f, 16f);
+            deadRect.sizeDelta = new Vector2(-58f, 22f);
 
             var slotComp = root.AddComponent<TeammateHUDItemSlot>();
             slotComp.ConfigureReferences(
@@ -387,7 +387,7 @@ namespace Hellfire.UI
 
             if (_colorChip != null)
             {
-                _colorChip.color = Color.Lerp(Color.white, playerColor, .24f);
+                _colorChip.color = Color.Lerp(InfernalTheme.FramedPanel, playerColor, .24f);
             }
 
             if (_playerNumberText != null)
@@ -398,7 +398,7 @@ namespace Hellfire.UI
 
             if (_nameText != null)
             {
-                _nameText.text = _boundIdentity.PlayerName.Value.ToString();
+                _nameText.text = InfernalTheme.DisplayName(_boundIdentity.PlayerName.Value.ToString());
             }
 
             bool isDead = _boundHealth != null && _boundHealth.IsDead.Value;
@@ -452,7 +452,7 @@ namespace Hellfire.UI
 
             if (_downedTimerText != null)
             {
-                _downedTimerText.text = $"GỤC: {minutes:00}:{seconds:00}";
+                _downedTimerText.text = $"Downed{minutes:00}:{seconds:00}";
             }
         }
     }

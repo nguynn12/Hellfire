@@ -189,7 +189,7 @@ namespace Hellfire.UI
                 if (_distanceText != null)
                 {
                     float timer = Mathf.Max(0f, _targetHealth.DownedTimer.Value);
-                    _distanceText.text = $"Gục: {Mathf.CeilToInt(timer)}s";
+                    _distanceText.text = $"Downed{Mathf.CeilToInt(timer)}s";
                     _distanceText.color = new Color32(255, 159, 113, 255);
                 }
             }

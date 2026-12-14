@@ -84,7 +84,8 @@ namespace Hellfire.Combat
         // Camera kick recovery tracking
         private float _targetCamKick;
         private float _currentCamKick;
-        private float _lastCamKickApplied;
+        private PlayerMovement _cameraOwner;
+        private float _standaloneKickApplied;
 
         private void Awake()
         {
@@ -113,6 +114,7 @@ namespace Hellfire.Combat
                     _cameraPivot = cam.transform.parent;
                 }
             }
+            _cameraOwner = _cameraPivot != null ? _cameraPivot.GetComponentInParent<PlayerMovement>() : null;
         }
 
         private void OnEnable()
@@ -190,28 +192,32 @@ namespace Hellfire.Combat
 
             // Camera kick hồi về 0
             _targetCamKick = Mathf.Lerp(_targetCamKick, 0f, _cameraKickReturnSpeed * deltaTime);
-            float prevKick = _currentCamKick;
             _currentCamKick = Mathf.Lerp(_currentCamKick, _targetCamKick, 25f * deltaTime);
-
-            // Chỉ áp dụng delta để không tích lũy sai số hoặc lệch vĩnh viễn
-            float deltaKick = _currentCamKick - prevKick;
-            _cameraPivot.localRotation *= Quaternion.Euler(-deltaKick, 0f, 0f);
-            _lastCamKickApplied += deltaKick;
 
             if (Mathf.Abs(_currentCamKick) < 0.001f && Mathf.Abs(_targetCamKick) < 0.001f)
             {
                 _currentCamKick = 0f;
                 _targetCamKick = 0f;
             }
+
+            ApplyCameraKick(_currentCamKick);
+        }
+
+        private void ApplyCameraKick(float pitch)
+        {
+            if (_cameraOwner != null && _cameraOwner.TrySetCameraKick(_cameraPivot, -pitch)) return;
+            // Preserve previews that have a camera pivot but no PlayerMovement.
+            float delta = _standaloneKickApplied - pitch;
+            if (_cameraPivot != null && delta != 0f)
+                _cameraPivot.localRotation *= Quaternion.Euler(delta, 0f, 0f);
+            _standaloneKickApplied = pitch;
         }
 
         private void RestoreCameraKick()
         {
-            if (_cameraPivot != null && Mathf.Abs(_lastCamKickApplied) > 0.001f)
-            {
-                _cameraPivot.localRotation *= Quaternion.Euler(_lastCamKickApplied, 0f, 0f);
-                _lastCamKickApplied = 0f;
-            }
+            _currentCamKick = 0f;
+            _targetCamKick = 0f;
+            ApplyCameraKick(0f);
         }
 
         private RecoilProfile GetCurrentRecoilProfile()

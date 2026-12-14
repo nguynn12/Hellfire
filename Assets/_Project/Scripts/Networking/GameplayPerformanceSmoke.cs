@@ -23,7 +23,8 @@ namespace Hellfire.Networking
         private struct Sample
         {
             public int Frame, Region;
-            public double Wall, Cpu, Main, Render, Gpu;
+            public ulong TimingTimestamp;
+            public double Wall, Cpu, Main, Render, Gpu, MainPresentWait;
             public float X, Z;
         }
 
@@ -33,13 +34,21 @@ namespace Hellfire.Networking
             "NetworkEarlyUpdate", "ParticleSystem.Update", "Camera.Render", "GC.Collect", "Hellfire.Enemy.Spawn",
             "Shader.CreateGPUProgram", "Shader.Parse", "RenderPipelineManager.DoRenderLoop_Internal",
             "Gfx.WaitForPresentOnGfxThread", "Gfx.PresentFrame", "LoadSceneOperation", "Loading.UpdatePreloading",
-            "Hellfire.Enemy.Instantiate", "Hellfire.Enemy.NetworkSpawn" };
+            "Hellfire.Enemy.Instantiate", "Hellfire.Enemy.NetworkSpawn", "Animators Count", "Animation.Update",
+            "AnimatorController.Update", "UpdateAllSkinnedMeshes", "SkinnedMeshRenderer.UpdateSkinning",
+            "PreLateUpdate.DirectorUpdateAnimationBegin", "PreLateUpdate.DirectorUpdateAnimationEnd",
+            "Active Dynamic Bodies", "Active Kinematic Bodies", "Static Colliders", "Rigidbodies", "Contacts",
+            "Trigger Overlaps", "Physics Queries", "Broadphase Adds", "Broadphase Removes" };
         private readonly ProfilerCategory[] _categories = { ProfilerCategory.Memory, ProfilerCategory.Memory,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
             ProfilerCategory.Physics, ProfilerCategory.Render, ProfilerCategory.Animation, ProfilerCategory.Scripts,
             ProfilerCategory.Scripts, ProfilerCategory.Particles, ProfilerCategory.Render, ProfilerCategory.Memory, ProfilerCategory.Scripts,
             ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render, ProfilerCategory.Render,
-            ProfilerCategory.Loading, ProfilerCategory.Loading, ProfilerCategory.Scripts, ProfilerCategory.Scripts };
+            ProfilerCategory.Loading, ProfilerCategory.Loading, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
+            ProfilerCategory.Animation, ProfilerCategory.Animation, ProfilerCategory.Animation, ProfilerCategory.Render,
+            ProfilerCategory.Render, ProfilerCategory.Scripts, ProfilerCategory.Scripts,
+            ProfilerCategory.Physics, ProfilerCategory.Physics, ProfilerCategory.Physics, ProfilerCategory.Physics,
+            ProfilerCategory.Physics, ProfilerCategory.Physics, ProfilerCategory.Physics, ProfilerCategory.Physics, ProfilerCategory.Physics };
         private readonly Sample[] _samples = new Sample[Capacity];
         private readonly FrameTiming[] _timing = new FrameTiming[1];
         private string _output;
@@ -54,6 +63,7 @@ namespace Hellfire.Networking
         private int _droppedSamples;
         private GraphicsStateCollection _graphicsStates;
         private string _traceOutput;
+        private GameplayFrameProbe _loopProbe;
 
         public static GameplayPerformanceSmoke Start(GameObject root, string output)
         {
@@ -64,6 +74,7 @@ namespace Hellfire.Networking
             {
                 int preset = Array.IndexOf(QualitySettings.names, quality);
                 if (preset >= 0) QualitySettings.SetQualityLevel(preset);
+                Hellfire.Player.GameSettings.ApplyPlatformRenderScale();
                 Debug.Log($"[PHASE1] PERFORMANCE_QUALITY requested={quality} active={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
             }
             if (Environment.GetEnvironmentVariable("HELLFIRE_QA_TRACE_PSO") == "1")
@@ -97,6 +108,8 @@ namespace Hellfire.Networking
                 }
                 probe._counters[i] = ProfilerRecorder.StartNew(category, probe._names[i], 1);
             }
+            if (Environment.GetEnvironmentVariable("HF_RECOVERY_FRAME_PROBE") == "1")
+                probe._loopProbe = new GameplayFrameProbe(output, allowClockControl: true);
             return probe;
         }
 
@@ -139,16 +152,18 @@ namespace Hellfire.Networking
             if (regionId < 0) { regionId = _regions.Count; _regions.Add(region); }
             ref var sample = ref _samples[_count];
             sample = new Sample { Frame = Time.frameCount, Region = regionId, Wall = Time.unscaledDeltaTime * 1000.0,
-                Cpu = -1, Main = -1, Render = -1, Gpu = -1, X = point.x, Z = point.z };
+                Cpu = -1, Main = -1, Render = -1, Gpu = -1, MainPresentWait = -1, X = point.x, Z = point.z };
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, _timing) != 0 && _timing[0].frameStartTimestamp != _lastTiming)
             {
                 var timing = _timing[0];
                 _lastTiming = timing.frameStartTimestamp;
+                sample.TimingTimestamp = timing.frameStartTimestamp;
                 sample.Cpu = timing.cpuFrameTime;
                 sample.Main = timing.cpuMainThreadFrameTime;
                 sample.Render = timing.cpuRenderThreadFrameTime;
                 sample.Gpu = timing.gpuFrameTime > 0 ? timing.gpuFrameTime : -1;
+                sample.MainPresentWait = timing.cpuMainThreadPresentWaitTime;
             }
             for (int i = 0; i < _counters.Length; i++)
                 _values[_count, i] = _counters[i].Valid ? _counters[i].LastValue : -1;
@@ -289,18 +304,21 @@ namespace Hellfire.Networking
             return a.DistanceFromSpawn <= b.DistanceFromSpawn ? a : b;
         }
 
-        private IEnumerator Measure(string view)
+        internal IEnumerator Measure(string view)
         {
             _phase = "ViewWarmup";
             yield return new WaitForSecondsRealtime(2f);
             _phase = view;
-            Debug.Log($"[PHASE1] PERFORMANCE_VIEW {view} {Screen.width}x{Screen.height}");
+            var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            Debug.Log($"[PHASE1] PERFORMANCE_VIEW {view} {Screen.width}x{Screen.height} scale={pipeline?.renderScale:F2}");
             yield return new WaitForSecondsRealtime(6f);
         }
 
         private void OnApplicationQuit()
         {
             if (string.IsNullOrEmpty(_output)) return;
+            _loopProbe?.Dispose();
+            _loopProbe = null;
             if (_traceOutput != null)
             {
                 _graphicsStates.EndTrace();
@@ -310,11 +328,11 @@ namespace Hellfire.Networking
             if (_droppedSamples > 0)
                 Debug.LogWarning($"[PHASE1] Performance capture reached capacity, dropped {_droppedSamples} frames.");
             using var writer = new StreamWriter(_output);
-            writer.WriteLine("Frame,Area,WallMs,CpuMs,MainMs,RenderMs,GpuMs,X,Z," + string.Join(",", _names));
+            writer.WriteLine("Frame,Area,WallMs,CpuMs,MainMs,RenderMs,GpuMs,X,Z,TimingTimestamp,MainPresentWaitMs," + string.Join(",", _names));
             for (int n = 0; n < _count; n++)
             {
                 var row = _samples[n];
-                writer.Write(FormattableString.Invariant($"{row.Frame},{_regions[row.Region]},{row.Wall:F3},{row.Cpu:F3},{row.Main:F3},{row.Render:F3},{row.Gpu:F3},{row.X:F2},{row.Z:F2}"));
+                writer.Write(FormattableString.Invariant($"{row.Frame},{_regions[row.Region]},{row.Wall:F3},{row.Cpu:F3},{row.Main:F3},{row.Render:F3},{row.Gpu:F3},{row.X:F2},{row.Z:F2},{row.TimingTimestamp},{row.MainPresentWait:F3}"));
                 for (int i = 0; i < _names.Length; i++)
                 {
                     writer.Write(',');

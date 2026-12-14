@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!319 &31900000
+AvatarMask:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: AM_Explorer_Upper
+  m_Mask: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  m_Elements:
+  - m_Path:
+    m_Weight: 0
+  - m_Path: ARM_Explorer
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/coat_back.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/coat_back.R
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/coat_front.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/coat_front.R
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/spine
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/spine/chest
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L/upper_arm.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L/upper_arm.L/forearm.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L/upper_arm.L/forearm.L/hand.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L/upper_arm.L/forearm.L/hand.L/fingers.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.L/upper_arm.L/forearm.L/hand.L/thumb.L
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R/forearm.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R/forearm.R/hand.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R/forearm.R/hand.R/fingers.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R/forearm.R/hand.R/thumb.R
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/clavicle.R/upper_arm.R/forearm.R/hand.R/weapon_socket
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/neck
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/spine/chest/neck/head
+    m_Weight: 1
+  - m_Path: ARM_Explorer/root/hips/thigh.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.L/shin.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.L/shin.L/foot.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.L/shin.L/foot.L/toe.L
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.R
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.R/shin.R
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.R/shin.R/foot.R
+    m_Weight: 0
+  - m_Path: ARM_Explorer/root/hips/thigh.R/shin.R/foot.R/toe.R
+    m_Weight: 0
+  - m_Path: SM_Explorer
+    m_Weight: 0

@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.Profiling;
+using Hellfire.Combat;
 using Hellfire.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
@@ -316,16 +317,13 @@ namespace Hellfire.Dungeon
             // 2. Bốn bức tường xung quanh phòng (Bắc, Nam, Đông, Tây)
             // Nếu có kết nối hành lang theo hướng đó thì tạo cửa mở (doorway) kèm khung cửa (Mục 17.2)
             var art = _roomArt[room.GridPosition];
+            if (art != null && art == _iceArt) roomObj.AddComponent<CombatSurface>();
+            var entry = EntranceDirection(room);
             if (art != null)
             {
-                DungeonMasonry.Floor(roomObj.transform, floor.transform, art.Floor);
+                BuildDressedFloor(room, roomObj.transform, floor.transform, art, entry);
                 DungeonMasonry.Vault(roomObj.transform, Vector3.zero, room.Size, _wallHeight, art.Ceiling, false);
-                var centre = room.WorldCenter;
-                CreateLight(roomObj.transform, centre + new Vector3(room.Size.x * .25f, _wallHeight - .55f, room.Size.y * .28f),
-                    "VaultKey", art, 17f, 8.5f, centre + Vector3.down * .8f);
-                var bounce = CreateLight(roomObj.transform, centre + new Vector3(-room.Size.x * .19f, 2.7f, -room.Size.y * .21f),
-                    "MasonryBounce", art, 11f, art == _lavaArt ? 3.7f : 2.5f);
-                bounce.color = Color.Lerp(art.CorridorLight, new Color(.78f, .8f, .87f), .35f);
+                LightRoom(roomObj.transform, room, art, entry);
             }
             Vector2 halfRoom = room.Size * 0.5f;
             float wallThickness = 1f;
@@ -364,7 +362,82 @@ namespace Hellfire.Dungeon
                         if (wallRenderer.name.StartsWith("Wall_")) RoomThemeBuilder.Tint(wallRenderer, room.Theme.WallColor);
                 }
             }
+            if (art != null && art.Dressing != null)
+                art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry);
             EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
+        }
+
+        private Vector3 EntranceDirection(DungeonRoomNode room)
+        {
+            int nearest = int.MaxValue;
+            Vector2Int chosen = room.GridPosition + Vector2Int.up;
+            foreach (var neighbor in room.ConnectedNeighbors)
+            {
+                int distance = _activeGrid.Rooms[neighbor].DistanceFromSpawn;
+                if (distance > nearest || (distance == nearest &&
+                    (neighbor.x > chosen.x || (neighbor.x == chosen.x && neighbor.y >= chosen.y)))) continue;
+                nearest = distance;
+                chosen = neighbor;
+            }
+            var d = chosen - room.GridPosition;
+            return new Vector3(d.x, 0f, d.y);
+        }
+
+        private static void BuildDressedFloor(DungeonRoomNode room, Transform roomRoot, Transform floor,
+            DungeonArtSet art, Vector3 entry)
+        {
+            bool alongX = entry.x != 0f;
+            float half = (alongX ? room.Size.x : room.Size.y) * .5f;
+            var band = room.RoomType switch
+            {
+                DungeonRoomType.Spawn => new Vector2(1.65f, half * .76f),
+                DungeonRoomType.Treasure => new Vector2(3.55f, 2.0f),
+                DungeonRoomType.Shop => new Vector2(2.7f, 1.75f),
+                DungeonRoomType.Upgrade => new Vector2(1.6f, 2.7f),
+                DungeonRoomType.Boss => new Vector2(3.6f, half * .81f),
+                _ => Vector2.zero
+            };
+            if (band == Vector2.zero)
+            {
+                DungeonMasonry.Floor(roomRoot, floor, art.Floor);
+                return;
+            }
+
+            Vector2 accentHalf = alongX ? new Vector2(band.y, band.x) : band;
+            DungeonMasonry.FocalFloor(roomRoot, floor, art.Ceiling, art.Floor, accentHalf, alongX);
+        }
+
+        private void LightRoom(Transform parent, DungeonRoomNode room, DungeonArtSet art, Vector3 entry)
+        {
+            var center = room.WorldCenter;
+            var side = Vector3.Cross(Vector3.up, entry);
+            float sideSpan = (entry.x == 0f ? room.Size.x : room.Size.y) * .5f;
+            float depth = (entry.x == 0f ? room.Size.y : room.Size.x) * .5f;
+            bool boss = room.RoomType == DungeonRoomType.Boss;
+            bool encounter = room.RoomType == DungeonRoomType.Combat || boss;
+            bool ice = art == _iceArt;
+            var neutral = ice ? new Color(.78f, .86f, .94f) : new Color(.94f, .82f, .68f);
+            var palette = art.CorridorLight;
+            var (keyName, aimDepth, sideShift, intensity, angle, warmth) = room.RoomType switch
+            {
+                DungeonRoomType.Spawn => ("Departure", .47f, .22f, 11.8f, 87f, .20f),
+                DungeonRoomType.Treasure => ("Treasure Pool", -.04f, .31f, 15.5f, 73f, .67f),
+                DungeonRoomType.Shop => ("Exchange Pool", -.08f, -.36f, 13.7f, 84f, .78f),
+                DungeonRoomType.Upgrade => ("Shrine Pool", -.10f, .25f, 13.4f, 67f, .26f),
+                DungeonRoomType.Boss => ("Arena Key", -.15f, .42f, 17f, 106f, .30f),
+                _ => ("Combat Vault", -.08f, .51f, 12.5f, 104f, .27f)
+            };
+            Color keyColor = Color.Lerp(palette, neutral, warmth);
+            if (room.RoomType == DungeonRoomType.Shop)
+                keyColor = Color.Lerp(keyColor, new Color(1f, .77f, .48f), ice ? .20f : .42f);
+            if (room.RoomType == DungeonRoomType.Upgrade)
+                keyColor = Color.Lerp(keyColor, new Color(.83f, .67f, .95f), .24f);
+            var key = center + entry * (depth * (boss ? -.46f : .38f)) + side * (sideSpan * sideShift)
+                + Vector3.up * (_wallHeight - .40f);
+            var focus = center + entry * (aimDepth * depth) + Vector3.up * (boss ? 1.2f : .66f);
+            CreateLight(parent, key, keyName, keyColor, boss ? 22f : 17f, intensity, focus, encounter, angle);
+            var bounce = center - entry * (depth * .52f) - side * (sideSpan * .43f) + Vector3.up * 2.72f;
+            CreateLight(parent, bounce, "MasonryBounce", neutral, boss ? 18f : 13f, boss ? 8f : (encounter ? 5.7f : 4.1f));
         }
 
         private void BuildCombatPillars(DungeonRoomNode room, Transform parent, DungeonArtSet art)
@@ -433,7 +506,7 @@ namespace Hellfire.Dungeon
                 var door = art.Place(art.Door, parent, wallPos, facing, scale);
                 // Recessed warm/cold spill is attached to existing masonry at the passage.
                 Vector3 recess = parent.TransformPoint(wallPos + facing * new Vector3(0f, Mathf.Min(2.65f, art.DoorSize.y * scale - .60f), .65f));
-                CreateLight(parent, recess, "DoorwaySpill", art, 6.6f, 2.1f);
+                CreateLight(parent, recess, "DoorwaySpill", art.CorridorLight, 6.6f, 2.45f);
                 // Preserve a 3.2 m clear lane and keep the sides aligned to the original 4 m opening.
                 for (int side = -1; side <= 1; side += 2)
                 {
@@ -693,6 +766,7 @@ namespace Hellfire.Dungeon
             Vector3 midPoint = (start + end) * 0.5f;
             float length = Vector3.Distance(start, end);
             var art = _roomArt[a.DistanceFromSpawn <= b.DistanceFromSpawn ? a.GridPosition : b.GridPosition];
+            if (art != null && art == _iceArt) corridorObj.AddComponent<CombatSurface>();
             Debug.Log($"[DungeonCorridor] {corridor.RoomA}->{corridor.RoomB} length={length:F2}m");
 
             // Sàn hành lang
@@ -750,18 +824,33 @@ namespace Hellfire.Dungeon
                 DungeonMasonry.Vault(corridorObj.transform, corridorObj.transform.InverseTransformPoint(midPoint),
                     span, _wallHeight, art.Ceiling, true);
             }
-            // 2 đèn điểm ở 1/3 và 2/3 chiều dài, nháy nhẹ theo mục 9.1 và 17.2
-            Vector3 light1Pos = Vector3.Lerp(start, end, 1f / 3f);
-            light1Pos.y = _wallHeight - 1.2f;
-            CreateLight(corridorObj.transform, light1Pos, "CorridorLight_1", art, 9f, art == null ? 1.2f : 4.2f);
+            if (b.DistanceFromSpawn < a.DistanceFromSpawn)
+                (start, end) = (end, start);
+            var along = (end - start).normalized;
+            var side = Vector3.Cross(Vector3.up, along);
+            var overhead = Vector3.up * (_wallHeight - 1.14f);
+            Color accent = art != null ? art.CorridorLight : new Color(1f, .72f, .45f);
+            if (art == null)
+            {
+                CreateLight(corridorObj.transform, Vector3.Lerp(start, end, 1f / 3f) + overhead,
+                    "CorridorLight_1", accent, 9f, 1.2f, flicker: true);
+                CreateLight(corridorObj.transform, Vector3.Lerp(start, end, 2f / 3f) + overhead,
+                    "CorridorLight_2", accent, 9f, 1.2f, flicker: true);
+                return;
+            }
 
-            Vector3 light2Pos = Vector3.Lerp(start, end, 2f / 3f);
-            light2Pos.y = _wallHeight - 1.2f;
-            CreateLight(corridorObj.transform, light2Pos, "CorridorLight_2", art, 9f, art == null ? 1.2f : 4.2f);
+            // Keep two lights per corridor. One grazes the masonry and the other picks out the far arch.
+            var near = Vector3.Lerp(start, end, .24f) + side * .92f + overhead;
+            var far = Vector3.Lerp(start, end, .62f) - side * .74f + overhead;
+            CreateLight(corridorObj.transform, near, "CorridorLight_1",
+                Color.Lerp(accent, new Color(.87f, .86f, .82f), .58f), 10f, 3.4f);
+            CreateLight(corridorObj.transform, far, "CorridorLight_2", accent,
+                13f, 10.5f, end + Vector3.up * 1.53f, spotAngle: 72f, flicker: art == _lavaArt);
         }
 
-        private Light CreateLight(Transform parent, Vector3 worldPos, string name, DungeonArtSet art, float range,
-            float intensity, Vector3? focus = null)
+        private static void CreateLight(Transform parent, Vector3 worldPos, string name, Color color,
+            float range, float intensity, Vector3? focus = null, bool castShadows = false,
+            float spotAngle = 103f, bool flicker = false)
         {
             var lightObj = new GameObject(name);
             lightObj.transform.SetParent(parent);
@@ -770,23 +859,30 @@ namespace Hellfire.Dungeon
             var light = lightObj.AddComponent<Light>();
             light.type = focus.HasValue ? LightType.Spot : LightType.Point;
             light.range = range;
-            light.color = art != null ? art.CorridorLight : new Color(1.0f, 0.72f, 0.45f);
+            light.color = color;
             light.intensity = intensity;
             if (focus.HasValue)
             {
                 light.transform.LookAt(focus.Value);
-                light.spotAngle = 115f;
-                light.innerSpotAngle = 74f;
-                light.shadows = LightShadows.Soft;
-                light.shadowStrength = .7f;
-                if (Application.isPlaying)
-                    light.GetUniversalAdditionalLightData().additionalLightsShadowResolutionTier =
-                        UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierLow;
+                light.spotAngle = spotAngle;
+                light.innerSpotAngle = spotAngle * .64f;
             }
 
-            if (name.StartsWith("CorridorLight", StringComparison.Ordinal) && (art == null || art == _lavaArt))
+            if (castShadows)
+            {
+                light.shadows = LightShadows.Soft;
+                light.shadowStrength = .58f;
+                if (Application.isPlaying)
+                {
+                    var shadow = light.GetUniversalAdditionalLightData();
+                    shadow.additionalLightsShadowResolutionTier =
+                        UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierLow;
+                    shadow.softShadowQuality = SoftShadowQuality.Low;
+                }
+            }
+
+            if (flicker)
                 lightObj.AddComponent<CorridorLightFlicker>();
-            return light;
         }
 
         private void BuildCorridorWall(Transform parent, Vector3 pos, Vector3 scale, DungeonArtSet art, Vector2Int outside)

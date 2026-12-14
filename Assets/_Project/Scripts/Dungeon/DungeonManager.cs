@@ -506,7 +506,7 @@ namespace Hellfire.Dungeon
             promptObj.transform.SetParent(root.transform, false);
             promptObj.transform.localPosition = new Vector3(0f, 1.9f, 0f);
             var promptTmp = promptObj.AddComponent<TMPro.TextMeshPro>();
-            promptTmp.text = "[E] Mở Cửa Hàng (Shop)";
+            promptTmp.text = "Open Shop [E]";
             promptTmp.fontSize = 4f;
             promptTmp.alignment = TMPro.TextAlignmentOptions.Center;
             promptTmp.color = new Color(1f, 0.85f, 0.2f);
@@ -906,7 +906,7 @@ namespace Hellfire.Dungeon
             Debug.Log($"[DungeonManager] Đã đặt cờ phòng {room.GridPosition} ({room.RoomType}) đã spawn xong.");
         }
 
-        private void ClearRoom(DungeonRoomNode room)
+        private void ClearRoom(DungeonRoomNode room, GameObject finishingDeath = null)
         {
             _roomLockStates[room.GridPosition] = RoomLockState.Cleared;
             if (_activeEncounter == room.GridPosition) _activeEncounter = null;
@@ -922,7 +922,7 @@ namespace Hellfire.Dungeon
             {
                 if (_enemySpawner != null)
                 {
-                    _enemySpawner.ClearAllEnemiesInRoom(room.GridPosition);
+                    _enemySpawner.ClearAllEnemiesInRoom(room.GridPosition, finishingDeath);
                 }
                 Debug.Log($"[DungeonManager] [Cleared] Phòng Boss {room.GridPosition} đã Cleared! Toàn bộ quái còn lại đã dọn sạch.");
             }
@@ -931,7 +931,7 @@ namespace Hellfire.Dungeon
         /// <summary>
         /// Được gọi khi Boss chết để mở cổng phòng Boss và dọn sạch quái triệu hồi còn sót (Mục 17.4).
         /// </summary>
-        public void NotifyBossDied()
+        public void NotifyBossDied(GameObject finishingDeath)
         {
             if (!IsServer) return;
 
@@ -940,7 +940,7 @@ namespace Hellfire.Dungeon
                 var bossRoom = _generator.ActiveGrid.BossRoom;
                 if (_roomLockStates.TryGetValue(bossRoom.GridPosition, out var state) && state != RoomLockState.Cleared)
                 {
-                    ClearRoom(bossRoom);
+                    ClearRoom(bossRoom, finishingDeath);
                 }
             }
         }

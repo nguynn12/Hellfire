@@ -341,13 +341,14 @@ namespace Hellfire.Dungeon
         /// <summary>
         /// Hạ và dọn sạch mọi quái vật còn sống trong phòng (dùng khi Boss chết theo Mục 17.4).
         /// </summary>
-        public void ClearAllEnemiesInRoom(Vector2Int roomCoord)
+        public void ClearAllEnemiesInRoom(Vector2Int roomCoord, GameObject finishingDeath = null)
         {
             if (!_roomAliveEnemies.TryGetValue(roomCoord, out var enemies)) return;
 
             foreach (var enemy in enemies)
             {
-                if (enemy != null)
+                // The defeated Boss uses the normal enemy death animation and despawn timer.
+                if (enemy != null && enemy != finishingDeath)
                 {
                     var netObj = enemy.GetComponent<NetworkObject>();
                     if (netObj != null && netObj.IsSpawned)
