@@ -882,7 +882,12 @@ namespace Hellfire.UI
 
             if (_reloadProgressSlider != null) _reloadProgressSlider.gameObject.SetActive(false);
 
-                if (_victoryReturnButton != null) _victoryReturnButton.gameObject.SetActive(isHost);
+                if (_victoryReturnButton != null)
+                {
+                    _victoryReturnButton.gameObject.SetActive(isHost);
+                    if (Expedition.Stage >= 2 && _victoryReturnButton.GetComponentInChildren<TMP_Text>(true) is { } label)
+                        label.text = Expedition.Stage == 2 ? "FROZEN MIST   >" : "MAIN MENU";
+                }
 
                 if (_victoryWaitingText != null) _victoryWaitingText.gameObject.SetActive(!isHost);
 

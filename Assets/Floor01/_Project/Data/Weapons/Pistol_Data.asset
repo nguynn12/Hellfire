@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 307a07a51dbc5f56b48494bacc56a2f7, type: 3}
+  m_Name: Pistol_Data
+  m_EditorClassIdentifier: Assembly-CSharp::ExcavationGame.Combat.WeaponData
+  _weaponName: "S\xFAng l\u1EE5c (Pistol)"
+  _weaponId: pistol
+  _weaponIcon: {fileID: 0}
+  _baseDamage: 15
+  _headMultiplier: 2
+  _torsoMultiplier: 1
+  _limbMultiplier: 0.75
+  _fireRate: 0.25
+  _range: 100
+  _pelletCount: 1
+  _spread: 0.012
+  _isAutomatic: 0
+  _magSize: 12
+  _reloadTime: 1.2
+  _recoilKickBack: 0.06
+  _recoilKickUp: 0.025
+  _recoilAngleX: 3.5
+  _recoilAngleY: 1
+  _recoilSnappiness: 22
+  _recoilReturnSpeed: 9
+  _adsPosition: {x: 0, y: -0.14, z: 0.38}
+  _adsRotation: {x: 0, y: 0, z: 0}
+  _adsFOV: 65
+  _adsSpeed: 12
+  _viewmodelPrefab: {fileID: 100000, guid: 79ee884aaad75d1c8ca21032696d6726, type: 3}
+  _worldModelPrefab: {fileID: 100000, guid: 79ee884aaad75d1c8ca21032696d6726, type: 3}
+  _fireSound: {fileID: 8300000, guid: 2582c34857fdf1945a6dba673b0c145c, type: 3}
+  _reloadSound: {fileID: 0}
+  _emptySound: {fileID: 0}

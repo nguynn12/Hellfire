@@ -285,6 +285,8 @@ namespace Hellfire.Dungeon
 
         private DungeonArtSet BiomeArt(DungeonRoomNode room, int seed)
         {
+            if (Expedition.Stage == 2) return _lavaArt;
+            if (Expedition.Stage == 3) return _iceArt;
             // A seed selects the entry biome. Other rooms alternate every two steps from spawn.
             int entry = (DungeonRoomNode.Seed(seed, Vector2Int.zero, 0x4C41) & 1);
             return ((room.DistanceFromSpawn / 2 + entry) & 1) == 0 ? _lavaArt : _iceArt;

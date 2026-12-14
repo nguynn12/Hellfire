@@ -583,6 +583,14 @@ namespace Hellfire.Dungeon
                     {
                         // Xếp so le vị trí các người chơi trong phòng spawn và kiểm tra NavMesh (Mục 15.2)
                         Vector3 offset = new Vector3((index % 2 == 0 ? 1f : -1f) * 2f, 0f, (index > 1 ? 2f : -2f));
+                        var facing = Quaternion.identity;
+                        if (Expedition.Stage >= 2 && spawnRoom.ConnectedNeighbors.Count > 0)
+                        {
+                            // Solo starts on the doorway axis. Keep the staggered party layout for LAN.
+                            offset = Vector3.zero;
+                            var neighbor = _generator.ActiveGrid.Rooms[spawnRoom.ConnectedNeighbors[0]];
+                            facing = Quaternion.LookRotation(neighbor.WorldCenter - spawnRoom.WorldCenter);
+                        }
                         Vector3 proposedPos = spawnCenter + offset;
                         Vector3 targetPos = DungeonEnemySpawner.GetValidSpawnPosition(
                             proposedPos, spawnRoom, "Phòng Spawn (Vị trí Player)", 3.0f
@@ -598,7 +606,7 @@ namespace Hellfire.Dungeon
                                     TargetClientIds = new[] { client.ClientId }
                                 }
                             };
-                            movement.TeleportOwnerClientRpc(targetPos, Quaternion.identity, rpcParams);
+                            movement.TeleportOwnerClientRpc(targetPos, facing, rpcParams);
                         }
                         else
                         {

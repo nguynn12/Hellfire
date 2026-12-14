@@ -91,7 +91,22 @@ namespace Hellfire.UI
                 _hostRoomNameInput.characterLimit = 30;
                 _hostRoomNameInput.onValidateInput = (_, _, value) => InfernalTheme.SupportedNameCharacter(value);
             }
+            var solo = Instantiate(_mainHostButton, _mainPanel.transform);
+            solo.name = "CampaignButton";
+            solo.onClick = new Button.ButtonClickedEvent();
+            solo.onClick.AddListener(() => { SavePlayerName(); Expedition.StartSolo(); });
+            solo.GetComponentInChildren<TMP_Text>(true).text = "SOLO CAMPAIGN";
+            InfernalTheme.Place(solo.transform, new Vector2(.5f,.5f), -526, -13, 476, 62);
+            InfernalTheme.Place(_mainHostButton.transform, new Vector2(.5f,.5f), -526, -86, 476, 60);
+            var nav = _mainHostButton.navigation;
+            nav.selectOnUp = solo;
+            _mainHostButton.navigation = nav;
+            nav = solo.navigation;
+            nav.selectOnDown = _mainHostButton;
+            solo.navigation = nav;
+            InfernalTheme.Focus(solo);
             AttachButtonFeedbacks();
+            StartCoroutine(Expedition.Resume(this));
 
             if (LanDiscovery.Instance != null)
             {

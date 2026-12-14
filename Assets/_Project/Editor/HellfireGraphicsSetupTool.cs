@@ -5,25 +5,9 @@ using UnityEngine.Rendering.Universal;
 
 namespace Hellfire.EditorTools
 {
-    [InitializeOnLoad]
+    // Apply explicitly from the menu so opening the project never rewrites both campaigns.
     public static class HellfireGraphicsSetupTool
     {
-        private const string AutoFixKey = "Hellfire_AutoGraphicsFix_v1";
-
-        static HellfireGraphicsSetupTool()
-        {
-            EditorApplication.delayCall += OnEditorReady;
-        }
-
-        private static void OnEditorReady()
-        {
-            if (SessionState.GetBool(AutoFixKey, false)) return;
-            SessionState.SetBool(AutoFixKey, true);
-
-            Debug.Log("<color=#00E5FF>[HellfireGraphicsSetupTool] Phát hiện domain reload: Tự động kiểm tra và áp dụng cấu hình đồ họa sắc nét...</color>");
-            ApplyAllGraphicsFixes();
-        }
-
         [MenuItem("Hellfire/Graphics/Apply All Crisp Visual Fixes (Fix Blurry Far View)", false, 10)]
         public static void ApplyAllGraphicsFixes()
         {

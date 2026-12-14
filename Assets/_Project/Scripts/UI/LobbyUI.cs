@@ -48,6 +48,8 @@ namespace Hellfire.UI
             AutoResolveReferences();
         }
 
+        private void OnEnable() => StartCoroutine(Expedition.EnterDungeon(this));
+
         private void Start()
         {
             AutoResolveReferences();

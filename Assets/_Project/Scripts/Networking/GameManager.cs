@@ -79,6 +79,7 @@ namespace Hellfire.Networking
             }
 
             Instance = this;
+            gameObject.AddComponent<ExpeditionResult>();
             DontDestroyOnLoad(gameObject);
 
             if (GetComponent<MatchSummaryManager>() == null)
@@ -186,7 +187,7 @@ namespace Hellfire.Networking
             // Chốt số người chơi một lần khi vào Generating (Mục 15.3)
             if (newState == GameState.Generating)
             {
-                if (IsServer) CurrentFloor.Value = 1; // New run only; no floor transition in section 20.8.
+                if (IsServer) CurrentFloor.Value = Mathf.Max(1, Expedition.Stage);
                 int count = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClients.Count : 1;
                 LockedPlayerCount.Value = Mathf.Clamp(count, 1, 4);
                 Debug.Log($"[GameManager] Chốt số người chơi khi vào Generating: {LockedPlayerCount.Value} người.");
@@ -253,6 +254,16 @@ namespace Hellfire.Networking
                 return;
 
             if (_returnSceneManager != null) return;
+            if (Expedition.Stage >= 2)
+            {
+                if (CurrentState.Value == GameState.Victory && Expedition.Stage == 2)
+                    Expedition.NextDungeon();
+                else
+                {
+                    NetworkConnectManager.Instance.Disconnect();
+                    return;
+                }
+            }
             var sceneManager = NetworkManager.Singleton?.SceneManager;
             if (sceneManager != null)
             {

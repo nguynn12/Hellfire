@@ -1,0 +1,79 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Hellfire.Networking;
+using static ExcavationGame.Combat.FloorHud;
+
+namespace Hellfire
+{
+    // The integrated HUD prefab has no assigned result panels.
+    public sealed class ExpeditionResult : MonoBehaviour
+    {
+        GameManager game;
+        PlayerMatchStats[] rows;
+        float elapsed;
+        bool responded;
+        void Awake() => game = GetComponent<GameManager>();
+        void OnEnable() => MatchSummaryManager.OnMatchSummaryReceived += Receive;
+        void OnDisable() => MatchSummaryManager.OnMatchSummaryReceived -= Receive;
+        void Receive(PlayerMatchStats[] stats, float seconds)
+        {
+            rows = stats;
+            elapsed = seconds;
+        }
+        bool Won => game.CurrentState.Value == GameState.Victory;
+        bool Finished => game && game.IsSpawned && (Won || game.CurrentState.Value == GameState.GameOver);
+        void LateUpdate()
+        {
+            if (!Finished)
+            {
+                responded = false;
+                if (game && game.CurrentState.Value == GameState.Generating) rows = null;
+                return;
+            }
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            if (Keyboard.current?.enterKey.wasPressedThisFrame == true) Advance();
+        }
+        void Advance()
+        {
+            if (!game.IsServer || responded) return;
+            responded = true;
+            game.ReturnToLobby();
+        }
+        void OnGUI()
+        {
+            if (!Finished || responded) return;
+            var saved = GUI.matrix;
+            GUI.depth = -300;
+            float s = Scale, w = Screen.width/s, h = Screen.height/s;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(s,s,1));
+            Box(0,0,w,h,Glass);
+            float x=w/2-280, y=h/2-180;
+            Box(x,y,560,360,new Color32(17,18,20,245));
+            Box(x,y,560,4,Won ? Gold : Red);
+            void Center(float top,string value,int size,Color color) =>
+                Text(new Rect(x,y+top,560,44),value,size,color,TextAnchor.MiddleCenter);
+            Center(15,Expedition.Stage==2?"02   /   LAVA EMBER":Expedition.Stage==3?"03   /   FROZEN MIST":"HELLFIRE   /   LAN",16,Gold);
+            Center(55,!Won?"Thất bại":Expedition.Stage==2?"Vượt qua tầng 02":"Chiến thắng",32,Color.white);
+            if (rows != null)
+            {
+                Center(101,$"Thời gian   {(int)elapsed/60:00}:{(int)elapsed%60:00}",16,Pale);
+                for(int i=0;i<Mathf.Min(4,rows.Length);i++)
+                {
+                    var stat=rows[i];
+                    Center(137+i*30,$"{stat.PlayerName}     /     {stat.Kills} hạ gục     /     {stat.DamageDealt:0} sát thương",16,Pale);
+                }
+            }
+            if (game.IsServer)
+            {
+                var area = new Rect(x+109,y+284,342,44);
+                Box(area.x,area.y,area.width,area.height,Gold);
+                string next = Expedition.Stage==0?"Về sảnh":Won && Expedition.Stage==2?"Tầng 03 · Frozen Mist":"Về menu";
+                Center(284,"Enter   /   "+next,18,Color.black);
+                if (GUI.Button(area,GUIContent.none,GUIStyle.none)) Advance();
+            }
+            else Center(284,"Chờ chủ phòng trở về sảnh",16,Gold);
+            GUI.matrix = saved;
+        }
+    }
+}

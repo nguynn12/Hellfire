@@ -91,7 +91,7 @@ namespace Hellfire.Networking
             _currentRoomName = string.IsNullOrWhiteSpace(roomName) ? "Hellfire Room" : roomName;
             _currentPort = port > 0 ? port : _defaultPort;
 
-            ConfigureTransport("0.0.0.0", _currentPort);
+            ConfigureTransport(Expedition.Stage >= 2 ? "127.0.0.1" : "0.0.0.0", _currentPort);
 
             var nm = NetworkManager.Singleton;
             if (nm == null)
@@ -108,7 +108,7 @@ namespace Hellfire.Networking
             if (success)
             {
                 Debug.Log($"[NetworkConnectManager] Đã khởi tạo Host thành công trên cổng {_currentPort}");
-                if (LanDiscovery.Instance != null)
+                if (Expedition.Stage == 0 && LanDiscovery.Instance != null)
                 {
                     LanDiscovery.Instance.StartBroadcasting(_currentRoomName, _currentPort, _maxPlayers, 1);
                 }
@@ -173,6 +173,7 @@ namespace Hellfire.Networking
         {
             if (_isShuttingDownIntentionally) return;
             _isShuttingDownIntentionally = true;
+            Expedition.End();
             DisconnectReason = reason;
 
             if (_connectTimeoutCoroutine != null)
