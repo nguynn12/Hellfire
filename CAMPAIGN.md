@@ -5,10 +5,22 @@ Mở thư mục dự án bằng Unity 6000.5.6f1. Mở `Assets/_Project/Scenes/M
 | Chặng | Nội dung | Đi tiếp |
 | --- | --- | --- |
 | 01 · Infected Excavation | Phòng bơm, Hellfire Lord, Ash Crypt, Abyss Warden và trạm tiếp tế | Hạ Warden cùng hộ vệ, đi tới thang máy rồi nhấn Enter |
-| 02 · Lava Ember | Dungeon sinh theo seed, quái, vật phẩm, nâng cấp và boss của nhóm | Hoàn tất trận boss rồi nhấn Enter ở màn tổng kết |
-| 03 · Frozen Mist | Một dungeon mới với bộ cảnh băng | Nhấn Enter để về menu sau màn tổng kết |
+| 02 · Lava Ember | Bản đồ dung nham cố định, quái, vật phẩm, nâng cấp và boss của nhóm | Hoàn tất trận boss rồi nhấn Enter ở màn tổng kết |
+| 03 · Frozen Mist | Bản đồ băng cố định | Nhấn Enter để về menu sau màn tổng kết |
 
 Các tầng là các lượt chơi riêng. Trang bị, tiền và nâng cấp không chuyển giữa các tầng. Thua trong chiến dịch sẽ về menu. Chưa có lưu giữa chừng.
+
+## Chỉnh từng bản đồ
+
+Mở riêng một scene trong thư mục Assets/_Project/Scenes.
+
+- Floor02.unity có 13 phòng trong nhóm **Floor02 - Lava Ember**.
+- Floor03.unity có 9 phòng trong nhóm **Floor03 - Frozen Mist**.
+- Gameplay.unity vẫn dành cho LAN. Chế độ LAN sinh bản đồ theo seed.
+
+Mở nhóm Room trong Hierarchy, chọn vật thể và nhấn F để đưa Scene view tới vị trí đó. Có thể chỉnh đèn, cột, tường, vật trang trí và các đoạn hành lang. Nhấn Ctrl+S để lưu trước khi bấm Play. Khi chạy trực tiếp Floor02 hoặc Floor03, Editor tự mở phiên chơi đơn qua menu và nạp lại đúng scene đã lưu. Các thay đổi khi đang Play sẽ mất khi thoát Play.
+
+Mỗi phòng có thành phần Floor Room. Floor trỏ đến BoxCollider của sàn. Cell là mã ô duy nhất và Exits trỏ đến các phòng nối trực tiếp. Giữ một phòng Spawn và một phòng Boss. Khi dời phòng, chỉnh cả hành lang, cửa, phần hiển thị và collider tương ứng. Khi đổi đường nối, sửa Exits ở cả hai đầu. Không xóa thư mục hình học đi kèm scene. Quái, phần thưởng và hiệu ứng môi trường vẫn được tạo khi chơi.
 
 ## Chơi cùng nhóm
 

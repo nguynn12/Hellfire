@@ -116,6 +116,8 @@ namespace Hellfire.Dungeon
             }
         }
 
+        internal void SetAuthoredBoss(Vector2Int position) => _bossPos = position;
+
         public void SetSpawnRoom(Vector2Int spawnPos)
         {
             _spawnPos = spawnPos;
