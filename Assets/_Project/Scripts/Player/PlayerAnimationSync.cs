@@ -194,6 +194,7 @@ namespace Hellfire.Player
                 if (bodyMesh != null)
                 {
                     bodyMesh.gameObject.SetActive(true);
+                    _playerMovement?.SetLocalBodyVisible(enableThirdPerson);
                 }
             }
         }

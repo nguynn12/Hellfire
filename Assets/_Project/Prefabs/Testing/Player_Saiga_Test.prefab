@@ -2845,15 +2845,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3559535554416768730, guid: 7f737f5eed4058045a48ec1e80336611, type: 3}
       propertyPath: _hipPosition.x
-      value: 0.035
+      value: 0.16
       objectReference: {fileID: 0}
     - target: {fileID: 3559535554416768730, guid: 7f737f5eed4058045a48ec1e80336611, type: 3}
       propertyPath: _hipPosition.y
-      value: -0.24
+      value: -0.21
       objectReference: {fileID: 0}
     - target: {fileID: 3559535554416768730, guid: 7f737f5eed4058045a48ec1e80336611, type: 3}
       propertyPath: _hipPosition.z
-      value: 0.62
+      value: 0.50
+      objectReference: {fileID: 0}
+    - target: {fileID: 3559535554416768730, guid: 7f737f5eed4058045a48ec1e80336611, type: 3}
+      propertyPath: _hipRotation.y
+      value: -13
       objectReference: {fileID: 0}
     - target: {fileID: 3884914269889516037, guid: 7f737f5eed4058045a48ec1e80336611, type: 3}
       propertyPath: _playerCamera

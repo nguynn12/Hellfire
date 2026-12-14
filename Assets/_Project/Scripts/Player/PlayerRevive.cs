@@ -1,6 +1,5 @@
 // Script: PlayerRevive.cs
-// Mục đích: Quản lý cơ chế tương tác Cứu đồng đội (Revive) khi gục (Mục 3.3).
-// Môi trường thực thi: Cả hai (Client gửi input giữ phím E, Server xác thực cự ly 2m và thời gian giữ 3s).
+// The owner handles input and HUD feedback. The server validates and times the revive.
 
 using System;
 using Hellfire.Combat;
@@ -21,14 +20,22 @@ namespace Hellfire.Player
         [Tooltip("Thời gian giữ phím tương tác để hoàn tất cứu (giây)")]
         [SerializeField] private float _reviveHoldDuration = 3.0f;
 
+        private const float TargetSearchInterval = 0.15f;
+
         private Health _myHealth;
         private Health _currentReviveTarget;
-        private float _currentReviveProgress;
+        private float _nextTargetSearch;
+        private float _localProgress;
         private bool _isHoldingRevive;
+        private uint _localAttempt;
+        private float _nextReviveAttempt;
 
-        // Events for UI HUD
-        public event Action<string> OnRevivePromptChanged;              // "Giữ [E] để cứu Player #X"
-        public event Action<float, float> OnReviveProgressChanged;       // current, max
+        private Health _serverTarget;
+        private float _serverCompleteAt;
+        private uint _serverAttempt;
+
+        public event Action<string> OnRevivePromptChanged;
+        public event Action<float, float> OnReviveProgressChanged;
 
         public Health MyHealth => _myHealth;
 
@@ -37,197 +44,162 @@ namespace Hellfire.Player
             _myHealth = GetComponent<Health>();
         }
 
+        public override void OnNetworkDespawn()
+        {
+            _serverTarget = null;
+            ResetLocalHold();
+            SetLocalTarget(null);
+            _nextTargetSearch = 0f;
+            _nextReviveAttempt = 0f;
+        }
+
         private void Update()
         {
-            if (!IsOwner) return;
+            if (!IsSpawned) return;
 
-            // Nếu chính mình đang gục hoặc chết -> Không thể đi cứu ai khác (Mục 3.3)
-            if (_myHealth != null && (_myHealth.IsDowned.Value || _myHealth.IsDead.Value))
+            if (IsOwner) UpdateLocalInput();
+            if (IsServer) UpdateServerRevive();
+        }
+
+        private void UpdateLocalInput()
+        {
+            bool holdingKey = Keyboard.current != null && Keyboard.current.eKey.isPressed;
+            if (_isHoldingRevive && (!holdingKey || !CanRevive(_currentReviveTarget)))
             {
-                if (_isHoldingRevive)
-                {
-                    CancelRevive();
-                }
-                OnRevivePromptChanged?.Invoke(null);
-                OnReviveProgressChanged?.Invoke(0f, _reviveHoldDuration);
+                CancelReviveServerRpc();
+                ResetLocalHold();
+            }
+
+            if (_myHealth.IsDowned.Value || _myHealth.IsDead.Value)
+            {
+                SetLocalTarget(null);
                 return;
             }
 
-            FindDownedTeammateNearby();
-            HandleReviveInput();
-        }
-
-        private void FindDownedTeammateNearby()
-        {
-            if (_isHoldingRevive) return;
-
-            Health nearestDowned = null;
-            float nearestDist = _reviveDistance;
-
-            var allHealths = FindObjectsByType<Health>(FindObjectsSortMode.None);
-            foreach (var h in allHealths)
+            if (!_isHoldingRevive && Time.time >= _nextTargetSearch)
             {
-                if (h == null || h == _myHealth || !h.IsPlayer) continue;
-
-                if (h.IsDowned.Value && !h.IsDead.Value)
-                {
-                    float dist = Vector3.Distance(transform.position, h.transform.position);
-                    if (dist <= nearestDist)
-                    {
-                        nearestDist = dist;
-                        nearestDowned = h;
-                    }
-                }
+                _nextTargetSearch = Time.time + TargetSearchInterval;
+                SetLocalTarget(FindDownedTeammateNearby());
             }
 
-            _currentReviveTarget = nearestDowned;
+            if (!holdingKey || !CanRevive(_currentReviveTarget)) return;
 
-            if (_currentReviveTarget != null)
+            if (!_isHoldingRevive)
             {
-                OnRevivePromptChanged?.Invoke("Giữ [E] để cứu đồng đội");
+                if (Time.time < _nextReviveAttempt) return;
+                _isHoldingRevive = true;
+                StartReviveServerRpc(_currentReviveTarget.NetworkObjectId, ++_localAttempt);
+                if (!_isHoldingRevive) return;
             }
-            else
+
+            float progress = Mathf.Min(_localProgress + Time.deltaTime, _reviveHoldDuration);
+            if (progress != _localProgress)
             {
-                OnRevivePromptChanged?.Invoke(null);
+                _localProgress = progress;
+                OnReviveProgressChanged?.Invoke(_localProgress, _reviveHoldDuration);
             }
         }
 
-        private void HandleReviveInput()
+        private Health FindDownedTeammateNearby()
         {
-            if (_currentReviveTarget == null)
+            Health nearest = null;
+            float nearestDistanceSquared = _reviveDistance * _reviveDistance;
+            Vector3 origin = transform.position;
+
+            foreach (var playerObject in NetworkManager.SpawnManager.SpawnedObjectsList)
             {
-                if (_isHoldingRevive) CancelRevive();
-                return;
-            }
+                if (!playerObject.IsPlayerObject || !playerObject.TryGetComponent<Health>(out var health)
+                    || !IsDownedTeammate(health))
+                    continue;
 
-            bool ePressed = Keyboard.current != null && Keyboard.current.eKey.isPressed;
-
-            if (ePressed)
-            {
-                if (!_isHoldingRevive)
+                float distanceSquared = (origin - health.transform.position).sqrMagnitude;
+                if (distanceSquared <= nearestDistanceSquared)
                 {
-                    _isHoldingRevive = true;
-                    _currentReviveProgress = 0f;
-                    StartReviveServerRpc(_currentReviveTarget.NetworkObjectId);
-                }
-
-                _currentReviveProgress += Time.deltaTime;
-                OnReviveProgressChanged?.Invoke(_currentReviveProgress, _reviveHoldDuration);
-
-                // Gửi cập nhật cho Server
-                HoldReviveServerRpc(_currentReviveTarget.NetworkObjectId, Time.deltaTime);
-
-                if (_currentReviveProgress >= _reviveHoldDuration)
-                {
-                    // Hoàn tất cứu: Gửi yêu cầu Server khôi phục máu
-                    CompleteReviveServerRpc(_currentReviveTarget.NetworkObjectId);
-                    _isHoldingRevive = false;
-                    _currentReviveProgress = 0f;
-                    OnReviveProgressChanged?.Invoke(0f, _reviveHoldDuration);
+                    nearestDistanceSquared = distanceSquared;
+                    nearest = health;
                 }
             }
-            else
-            {
-                if (_isHoldingRevive)
-                {
-                    CancelRevive();
-                }
-            }
+
+            return nearest;
         }
 
-        private void CancelRevive()
+        private bool IsDownedTeammate(Health target)
         {
+            return target != null && target != _myHealth && target.IsSpawned && target.IsPlayer
+                && target.isActiveAndEnabled && target.IsDowned.Value && !target.IsDead.Value;
+        }
+
+        private bool CanRevive(Health target)
+        {
+            return !_myHealth.IsDowned.Value && !_myHealth.IsDead.Value && IsDownedTeammate(target)
+                && (transform.position - target.transform.position).sqrMagnitude <= _reviveDistance * _reviveDistance;
+        }
+
+        private void SetLocalTarget(Health target)
+        {
+            bool promptChanged = ReferenceEquals(_currentReviveTarget, null) != ReferenceEquals(target, null);
+            _currentReviveTarget = target;
+            if (promptChanged)
+                OnRevivePromptChanged?.Invoke(target != null ? "Giữ [E] để cứu đồng đội" : null);
+        }
+
+        private void ResetLocalHold()
+        {
+            if (!_isHoldingRevive) return;
+
             _isHoldingRevive = false;
-            _currentReviveProgress = 0f;
+            _localProgress = 0f;
             OnReviveProgressChanged?.Invoke(0f, _reviveHoldDuration);
-
-            if (_currentReviveTarget != null)
-            {
-                CancelReviveServerRpc(_currentReviveTarget.NetworkObjectId);
-            }
-        }
-
-        // ================= SERVER RPC VALIDATION =================
-
-        [ServerRpc]
-        private void StartReviveServerRpc(ulong targetNetworkId)
-        {
-            if (!NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetNetObj))
-            {
-                return;
-            }
-
-            var targetHealth = targetNetObj.GetComponent<Health>();
-            if (targetHealth == null || !targetHealth.IsDowned.Value || targetHealth.IsDead.Value)
-            {
-                return;
-            }
-
-            float dist = Vector3.Distance(transform.position, targetNetObj.transform.position);
-            if (dist > _reviveDistance + 1.0f)
-            {
-                return;
-            }
-
-            Debug.Log($"[PlayerRevive] Client {OwnerClientId} bắt đầu cứu người chơi {targetNetworkId}");
         }
 
         [ServerRpc]
-        private void HoldReviveServerRpc(ulong targetNetworkId, float deltaHoldTime)
+        private void StartReviveServerRpc(ulong targetNetworkId, uint attempt)
         {
-            if (!NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetNetObj))
+            if (_serverTarget != null
+                || !NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetObject)
+                || !targetObject.IsPlayerObject || !targetObject.TryGetComponent<Health>(out var target)
+                || !CanRevive(target))
             {
+                RejectReviveRpc(attempt);
                 return;
             }
 
-            var targetHealth = targetNetObj.GetComponent<Health>();
-            if (targetHealth == null || !targetHealth.IsDowned.Value || targetHealth.IsDead.Value)
-            {
-                return;
-            }
-
-            // Server kiểm tra khoảng cách hợp lệ (Mục 3.3)
-            float dist = Vector3.Distance(transform.position, targetNetObj.transform.position);
-            if (dist > _reviveDistance + 1.0f)
-            {
-                Debug.LogWarning($"[PlayerRevive] Cứu thất bại do Client {OwnerClientId} đã di chuyển ra ngoài phạm vi!");
-                return;
-            }
-
-            // Khi người cứu hoàn tất đủ 3 giây, Server thực thi hồi sinh
-            // (Client gửi hold delta và hoàn thành trên Server)
-            if (deltaHoldTime >= _reviveHoldDuration || targetHealth.IsDowned.Value)
-            {
-                // Server gọi hàm hồi sinh
-                // Để đảm bảo an toàn, khi đủ điều kiện Server sẽ khôi phục 30% máu
-            }
+            _serverTarget = target;
+            _serverCompleteAt = Time.time + _reviveHoldDuration;
+            _serverAttempt = attempt;
         }
 
         [ServerRpc]
-        public void CompleteReviveServerRpc(ulong targetNetworkId)
+        private void CancelReviveServerRpc()
         {
-            if (!NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetNetObj))
-            {
-                return;
-            }
-
-            var targetHealth = targetNetObj.GetComponent<Health>();
-            if (targetHealth == null || !targetHealth.IsDowned.Value || targetHealth.IsDead.Value)
-            {
-                return;
-            }
-
-            float dist = Vector3.Distance(transform.position, targetNetObj.transform.position);
-            if (dist <= _reviveDistance + 1.0f)
-            {
-                targetHealth.ServerRevive();
-            }
+            _serverTarget = null;
         }
 
-        [ServerRpc]
-        private void CancelReviveServerRpc(ulong targetNetworkId)
+        private void UpdateServerRevive()
         {
-            Debug.Log($"[PlayerRevive] Client {OwnerClientId} đã hủy cứu người chơi {targetNetworkId}");
+            if (ReferenceEquals(_serverTarget, null)) return;
+
+            if (!CanRevive(_serverTarget))
+            {
+                _serverTarget = null;
+                RejectReviveRpc(_serverAttempt);
+                return;
+            }
+
+            if (Time.time < _serverCompleteAt) return;
+
+            Health target = _serverTarget;
+            _serverTarget = null;
+            target.ServerRevive();
+        }
+
+        [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+        private void RejectReviveRpc(uint attempt)
+        {
+            if (!_isHoldingRevive || attempt != _localAttempt) return;
+
+            ResetLocalHold();
+            _nextReviveAttempt = Time.time + TargetSearchInterval;
         }
     }
 }

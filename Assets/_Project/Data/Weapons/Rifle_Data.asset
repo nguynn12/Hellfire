@@ -36,8 +36,8 @@ MonoBehaviour:
   _adsRotation: {x: 0, y: 0, z: 0}
   _adsFOV: 65
   _adsSpeed: 12
-  _viewmodelPrefab: {fileID: 0}
-  _worldModelPrefab: {fileID: 0}
+  _viewmodelPrefab: {fileID: 100000, guid: 50e2a06718e64711a51f6777fb3a2a87, type: 3}
+  _worldModelPrefab: {fileID: 100000, guid: 50e2a06718e64711a51f6777fb3a2a87, type: 3}
   _fireSound: {fileID: 8300000, guid: 04f2ad2e0c988dc42b7874ae0489b488, type: 3}
   _reloadSound: {fileID: 0}
   _emptySound: {fileID: 0}

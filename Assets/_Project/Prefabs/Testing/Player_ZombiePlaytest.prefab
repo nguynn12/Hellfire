@@ -217,12 +217,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponController
   ShowTopMostFoldoutHeaderGroup: 1
-  _currentWeapon: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
+  _currentWeapon: {fileID: 11400000, guid: 46356dd8fbaaa034c900df6be4e77b6a, type: 2}
   _availableWeapons:
-  - {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
-  - {fileID: 11400000, guid: 4c9280da51c842340ad9576dbe64bec3, type: 2}
-  - {fileID: 11400000, guid: b64ece583e317f6478ceaf94718915a1, type: 2}
   - {fileID: 11400000, guid: 46356dd8fbaaa034c900df6be4e77b6a, type: 2}
+  - {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
+  - {fileID: 11400000, guid: b64ece583e317f6478ceaf94718915a1, type: 2}
+  - {fileID: 11400000, guid: 4c9280da51c842340ad9576dbe64bec3, type: 2}
   _playerCamera: {fileID: 0}
   _weaponMuzzlePoint: {fileID: 0}
   _playerHealth: {fileID: 0}

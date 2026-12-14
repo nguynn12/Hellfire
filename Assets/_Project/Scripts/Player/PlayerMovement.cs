@@ -122,13 +122,13 @@ namespace Hellfire.Player
                     _playerCamera.gameObject.SetActive(true);
                     _playerCamera.fieldOfView = 90.0f;
 
-                    // Culling Mask: Ẩn layer PlayerBody của chính mình, hiện layer Viewmodel
+                    // Keep remote bodies visible and hide only the locally owned body.
                     int bodyLayer = LayerMask.NameToLayer(_playerBodyLayerName);
                     int viewmodelLayer = LayerMask.NameToLayer(_viewmodelLayerName);
 
                     if (bodyLayer >= 0)
                     {
-                        _playerCamera.cullingMask &= ~(1 << bodyLayer);
+                        _playerCamera.cullingMask |= 1 << bodyLayer;
                     }
 
                     if (viewmodelLayer >= 0)
@@ -146,6 +146,8 @@ namespace Hellfire.Player
                 {
                     _weaponViewmodel.SetActive(true);
                 }
+
+                SetLocalBodyVisible(false);
 
                 // Load độ nhạy chuột từ Settings nếu có
                 float savedSensitivity = PlayerPrefs.GetFloat("MouseSensitivity", 2.0f);
@@ -183,6 +185,14 @@ namespace Hellfire.Player
                     _playerBodyMesh.SetActive(true);
                 }
             }
+        }
+
+        internal void SetLocalBodyVisible(bool visible)
+        {
+            if (_playerBodyMesh == null) return;
+
+            foreach (var renderer in _playerBodyMesh.GetComponentsInChildren<Renderer>(true))
+                renderer.forceRenderingOff = !visible;
         }
 
         private void Update()

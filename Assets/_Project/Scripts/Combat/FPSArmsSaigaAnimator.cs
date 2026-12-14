@@ -1,3 +1,4 @@
+using Hellfire.Player;
 using UnityEngine;
 
 namespace Hellfire.Combat
@@ -45,6 +46,9 @@ namespace Hellfire.Combat
         }
         private void Reload(bool active)
         {
+            if (active && Weapon.CurrentWeaponData?.WeaponId == "pistol"
+                && Weapon.TryGetComponent<ExcavationPlayerView>(out _)) return;
+
             reloading = active;
             if (!active) { CurrentState = null; fireUntil = 0; return; }
             if (Animator == null || Weapon.CurrentWeaponData == null) return;
@@ -52,7 +56,7 @@ namespace Hellfire.Combat
             bool empty = Weapon.CurrentAmmo == 0;
             CurrentState = empty ? "Saiga_Reload_Full" : "Saiga_Reload_Fast";
             float length = empty ? FullReloadLength : FastReloadLength;
-            Animator.SetFloat("ActionSpeed", length / Mathf.Max(.1f, Weapon.CurrentWeaponData.ReloadTime));
+            Animator.SetFloat("ActionSpeed", length / Mathf.Max(.1f, Weapon.ReloadDuration));
             Animator.Play(CurrentState, 0, 0);
         }
     }

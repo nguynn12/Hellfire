@@ -33,7 +33,13 @@ namespace Hellfire.Combat
         private float _nextFireTime;
         private bool _isReloading;
         private float _reloadTimer;
-        private int _currentWeaponIndex = 0;
+        private readonly Dictionary<WeaponData, int> _holsteredAmmo = new Dictionary<WeaponData, int>();
+        private readonly List<Renderer> _originalGunRenderers = new List<Renderer>();
+        private bool _capturedOriginalGun;
+        private Transform _originalMuzzle;
+        private GameObject _heldModelPrefab;
+        private Transform _heldModel;
+        private Transform _heldMuzzle;
 
         // Events for UI HUD
         public event Action<int, int> OnAmmoChanged;              // currentAmmo, magSize
@@ -45,9 +51,15 @@ namespace Hellfire.Combat
         public event Action<Vector3, Vector3, bool> OnImpactRequested; // point, normal, isFlesh (VFX Impact)
 
         public WeaponData CurrentWeaponData => _currentWeapon;
+        public float RunDamageMultiplier { get; set; } = 1f;
+        public float RunReloadSpeed { get; set; } = 1f;
+        public float RunFireSpeed { get; set; } = 1f;
+        public float ReloadDuration => _currentWeapon.ReloadTime / RunReloadSpeed;
         public int CurrentAmmo => _currentAmmo;
         public bool IsReloading => _isReloading;
         public bool IsAimingDownSights { get; set; }              // Đợt 1: Trạng thái ngắm bắn (ADS)
+        public Transform HeldModel => _heldModel;
+        public Transform HeldMuzzle => _heldMuzzle;
         private Player.PlayerBuffManager _buffManager;
 
         private void Awake()
@@ -95,38 +107,30 @@ namespace Hellfire.Combat
         public void InitializeOffline()
         {
             AutoResolveReferences();
-
-            if (_availableWeapons.Count > 0 && _currentWeapon == null)
-            {
-                _currentWeapon = _availableWeapons[0];
-            }
-
-            if (_currentWeapon != null)
-            {
-                _currentAmmo = _currentWeapon.MagSize;
-            }
-
+            InitializeLoadout();
             NotifyWeaponUI();
         }
 
         public override void OnNetworkSpawn()
         {
             AutoResolveReferences();
-
-            if (_availableWeapons.Count > 0 && _currentWeapon == null)
-            {
-                _currentWeapon = _availableWeapons[0];
-            }
-
-            if (_currentWeapon != null)
-            {
-                _currentAmmo = _currentWeapon.MagSize;
-            }
+            InitializeLoadout();
 
             if (IsOwner)
             {
                 NotifyWeaponUI();
             }
+        }
+
+        private void InitializeLoadout()
+        {
+            if (_availableWeapons.Count > 0 && _currentWeapon == null)
+            {
+                _currentWeapon = _availableWeapons[0];
+            }
+
+            _holsteredAmmo.Clear();
+            _currentAmmo = _currentWeapon != null ? _currentWeapon.MagSize : 0;
         }
 
         private void Update()
@@ -164,14 +168,15 @@ namespace Hellfire.Combat
         public void SwitchWeapon(int index)
         {
             if (index < 0 || index >= _availableWeapons.Count || _availableWeapons[index] == null) return;
-            if (index == _currentWeaponIndex && _currentWeapon == _availableWeapons[index]) return;
+            if (_currentWeapon == _availableWeapons[index]) return;
 
-            _currentWeaponIndex = index;
+            RememberCurrentAmmo();
+
             _currentWeapon = _availableWeapons[index];
-            _currentAmmo = _currentWeapon.MagSize;
+            _currentAmmo = _holsteredAmmo.TryGetValue(_currentWeapon, out int ammo) ? ammo : _currentWeapon.MagSize;
             _isReloading = false;
             IsAimingDownSights = false;
-            _nextFireTime = Time.time + 0.15f;
+            _nextFireTime = Mathf.Max(_nextFireTime, Time.time + 0.15f);
 
             NotifyWeaponUI();
             Debug.Log($"[WeaponController] Đã đổi sang vũ khí: {_currentWeapon.WeaponName}");
@@ -180,10 +185,19 @@ namespace Hellfire.Combat
         public void SetWeaponData(WeaponData newWeapon)
         {
             if (newWeapon == null) return;
+            RememberCurrentAmmo();
             _currentWeapon = newWeapon;
             _currentAmmo = newWeapon.MagSize;
             _isReloading = false;
             NotifyWeaponUI();
+        }
+
+        private void RememberCurrentAmmo()
+        {
+            if (_currentWeapon != null)
+            {
+                _holsteredAmmo[_currentWeapon] = _currentAmmo;
+            }
         }
 
         public IReadOnlyList<WeaponData> AvailableWeapons => _availableWeapons;
@@ -237,7 +251,7 @@ namespace Hellfire.Combat
         {
             _isReloading = true;
             IsAimingDownSights = false;
-            _reloadTimer = _currentWeapon.ReloadTime;
+            _reloadTimer = ReloadDuration;
             OnReloadStateChanged?.Invoke(true);
 
             if (_audioSource != null && _currentWeapon.ReloadSound != null)
@@ -306,13 +320,16 @@ namespace Hellfire.Combat
         public void ExecuteFire()
         {
             _currentAmmo--;
-            _nextFireTime = Time.time + _currentWeapon.FireRate;
+            _nextFireTime = Time.time + _currentWeapon.FireRate / RunFireSpeed;
             OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
             OnWeaponFired?.Invoke();
 
             // Tính toán đường đạn & Raycast từ tâm camera
             Vector3 cameraPos = _playerCamera.transform.position;
             Vector3 cameraForward = _playerCamera.transform.forward;
+
+            if (TryGetComponent<ExcavationPlayerView>(out var playerView) && playerView.IsThirdPerson)
+                playerView.GetShotRay(_currentWeapon.Range, out cameraPos, out cameraForward);
 
             int pellets = _currentWeapon.PelletCount;
             int seed = UnityEngine.Random.Range(0, 100000);
@@ -343,7 +360,7 @@ namespace Hellfire.Combat
             // Nếu đang trong phòng Multiplayer, gửi ServerRpc để Server xác thực
             if (IsSpawned)
             {
-                FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
+                FireServerRpc(cameraPos, cameraForward, seed, _availableWeapons.IndexOf(_currentWeapon));
             }
         }
 
@@ -357,7 +374,7 @@ namespace Hellfire.Combat
             }
 
             var hitbox = hit.collider.GetComponent<HitboxIdentifier>();
-            float buffMultiplier = (_buffManager != null) ? _buffManager.DamageMultiplier : 1.0f;
+            float buffMultiplier = RunDamageMultiplier * (_buffManager != null ? _buffManager.DamageMultiplier : 1f);
 
             if (hitbox != null)
             {
@@ -389,6 +406,8 @@ namespace Hellfire.Combat
 
         private Vector3 GetMuzzlePosition()
         {
+            if (TryGetComponent<ExcavationPlayerView>(out var view) && view.VisibleMuzzle != null)
+                return view.VisibleMuzzle.position;
             if (_weaponMuzzlePoint != null)
             {
                 return _weaponMuzzlePoint.position;
@@ -464,7 +483,7 @@ namespace Hellfire.Combat
 
                     // 2. Kiểm tra Hitbox (Mục 3.2: Head x2.0, Torso x1.0, Limb x0.75)
                     var hitbox = hit.collider.GetComponent<HitboxIdentifier>();
-                    float buffMultiplier = (_buffManager != null) ? _buffManager.DamageMultiplier : 1.0f;
+                    float buffMultiplier = RunDamageMultiplier * (_buffManager != null ? _buffManager.DamageMultiplier : 1f);
 
                     if (hitbox != null)
                     {
@@ -519,8 +538,73 @@ namespace Hellfire.Combat
         {
             if (_currentWeapon != null)
             {
+                if (IsLocallyControlled) RefreshHeldModel();
                 OnWeaponChanged?.Invoke(_currentWeapon.WeaponName);
                 OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
+            }
+        }
+
+        private void RefreshHeldModel()
+        {
+            GameObject prefab = _currentWeapon.ViewmodelPrefab;
+            if (prefab == _heldModelPrefab || _playerCamera == null) return;
+
+            Transform mount = _playerCamera.transform.Find("WeaponViewmodel");
+            if (mount == null) return;
+
+            if (_heldModel != null)
+            {
+                _heldModel.gameObject.SetActive(false);
+                Destroy(_heldModel.gameObject);
+            }
+
+            if (!_capturedOriginalGun)
+            {
+                _capturedOriginalGun = true;
+                _originalMuzzle = _weaponMuzzlePoint;
+                CollectOriginalGunRenderers(mount.Find("GunMesh"));
+                CollectOriginalGunRenderers(mount.Find("RifleMesh"));
+                if (_originalMuzzle != null && _originalMuzzle.name == "Saiga_Muzzle")
+                {
+                    var animatedModel = mount.GetComponent<FPSArmsSaigaAnimator>()?.Animator;
+                    if (animatedModel != null)
+                    {
+                        CollectOriginalGunRenderers(animatedModel.transform.Find("Box001_low"));
+                    }
+                }
+            }
+
+            foreach (var renderer in _originalGunRenderers)
+            {
+                renderer.enabled = prefab == null;
+            }
+
+            _heldModelPrefab = prefab;
+            _heldModel = prefab != null ? Instantiate(prefab, mount, false).transform : null;
+            if (_heldModel != null)
+            {
+                foreach (var renderer in _heldModel.GetComponentsInChildren<Renderer>())
+                {
+                    renderer.gameObject.layer = mount.gameObject.layer;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+
+            _heldMuzzle = _heldModel != null ? _heldModel.Find("Muzzle") : null;
+            _weaponMuzzlePoint = _heldMuzzle != null ? _heldMuzzle : _originalMuzzle;
+            if (TryGetComponent<WeaponVisualEffects>(out var effects))
+            {
+                effects.SetMuzzlePoint(_weaponMuzzlePoint);
+            }
+        }
+
+        private void CollectOriginalGunRenderers(Transform model)
+        {
+            if (model == null) return;
+
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer.enabled) _originalGunRenderers.Add(renderer);
             }
         }
     }

@@ -59,6 +59,7 @@ namespace Hellfire.Combat
         float IDamageable.MaxHealthValue => _maxHealth;
         bool IDamageable.IsPlayerTarget => _isPlayer;
 
+        public float RunArmor { get; set; }
         public float MaxHealth => _maxHealth;
         public bool IsPlayer => _isPlayer;
 
@@ -163,6 +164,10 @@ namespace Hellfire.Combat
                 return;
             }
 
+            float absorbed = Mathf.Min(RunArmor, damage);
+            RunArmor -= absorbed;
+            damage -= absorbed;
+            if (damage <= 0f) return;
             float newHealth = Mathf.Max(0f, CurrentHealth.Value - damage);
             CurrentHealth.Value = newHealth;
 

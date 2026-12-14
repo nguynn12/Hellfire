@@ -16,6 +16,7 @@ namespace Hellfire.Combat
         [Header("ADS Aim Positions")]
         [Tooltip("Vị trí mặc định ở hông (Hipfire Position)")]
         [SerializeField] private Vector3 _hipPosition = new Vector3(0.25f, -0.2f, 0.5f);
+        [SerializeField] private Vector3 _pistolHipOffset;
 
         [Tooltip("Góc xoay mặc định ở hông (Hipfire Rotation)")]
         [SerializeField] private Vector3 _hipRotation = Vector3.zero;
@@ -52,7 +53,11 @@ namespace Hellfire.Combat
         public Vector3 CurrentAimPosition { get; private set; }
         public Quaternion CurrentAimRotation { get; private set; } = Quaternion.identity;
 
-        public Vector3 AimPositionOffset => CurrentAimPosition - _hipPosition;
+        private Vector3 HipPosition => _weaponController?.CurrentWeaponData?.WeaponId == "pistol"
+            ? _hipPosition + _pistolHipOffset
+            : _hipPosition;
+
+        public Vector3 AimPositionOffset => CurrentAimPosition - HipPosition;
         public Quaternion AimRotationOffset => Quaternion.Inverse(Quaternion.Euler(_hipRotation)) * CurrentAimRotation;
 
         private float _defaultFOV = 90.0f;
@@ -88,7 +93,7 @@ namespace Hellfire.Combat
                 _defaultFOV = _playerCamera.fieldOfView;
             }
 
-            CurrentAimPosition = _hipPosition;
+            CurrentAimPosition = HipPosition;
             CurrentAimRotation = Quaternion.Euler(_hipRotation);
         }
 
@@ -226,7 +231,7 @@ namespace Hellfire.Combat
             }
 
             // Nội suy vị trí và góc xoay
-            CurrentAimPosition = Vector3.Lerp(_hipPosition, _adsPosition, AimProgress);
+            CurrentAimPosition = Vector3.Lerp(HipPosition, _adsPosition, AimProgress);
             CurrentAimRotation = Quaternion.Slerp(Quaternion.Euler(_hipRotation), Quaternion.Euler(_adsRotation), AimProgress);
 
             // Nội suy FOV camera
