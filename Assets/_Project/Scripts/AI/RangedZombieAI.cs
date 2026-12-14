@@ -36,6 +36,7 @@ namespace Hellfire.AI
         private bool _isCharging;
         private float _chargeStartTime;
         private float _rageCooldownMultiplier = 1.0f;
+        private readonly RaycastHit[] _sightHits = new RaycastHit[16];
 
         public float MinComfortDistance => _minComfortDistance;
         public float MaxCombatDistance => _maxCombatDistance;
@@ -166,7 +167,7 @@ namespace Hellfire.AI
                 {
                     _navAgent.isStopped = false;
                     _navAgent.speed = _moveSpeed;
-                    _navAgent.SetDestination(_currentTarget.position);
+                    RefreshChasePath(_currentTarget.position);
                 }
             }
             // Nếu người chơi áp sát quá gần (< 10m) -> Lùi lại giữ khoảng cách (Kiting)
@@ -179,7 +180,7 @@ namespace Hellfire.AI
                 {
                     _navAgent.isStopped = false;
                     _navAgent.speed = _moveSpeed * 1.1f; // Lùi nhanh hơn một chút để giữ khoảng cách
-                    _navAgent.SetDestination(retreatTarget);
+                    RefreshChasePath(retreatTarget);
                 }
             }
         }
@@ -303,23 +304,19 @@ namespace Hellfire.AI
                     Debug.Log($"[ArcherDebug] Bắt đầu Attack Telegraph ({_chargeDuration:F2}s) nhắm vào {_currentTarget.name}.");
                 }
 
-                // Bật tia ngắm cảnh báo (Telegraph) tới Client
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
+                SendChargeState(true);
             }
 
             // 2. Nếu đang nạp đạn
             if (_isCharging)
             {
-                // Cập nhật hướng tia ngắm theo vị trí Player
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
-
                 // Khi hết thời gian nạp đạn -> Bắn!
                 if (Time.time - _chargeStartTime >= _chargeDuration)
                 {
                     _isCharging = false;
                     _nextAttackTime = Time.time + (_attackCooldown * _rageCooldownMultiplier);
 
-                    NotifyTelegraphClientRpc(false, Vector3.zero, Vector3.zero);
+                    SendChargeState(false);
                     ExecuteRangedShot(shootOrigin, targetAimPoint);
                 }
             }
@@ -396,7 +393,7 @@ namespace Hellfire.AI
             // 3. Hiệu ứng lóe sáng tại bàn tay khi phóng (Muzzle Flash)
             if (_visuals != null)
             {
-                _visuals.PlayShootVfx(shootOrigin, shootOrigin + shootDir * 1.5f, false);
+                _visuals.PlayShootVfx(shootOrigin);
             }
         }
 
@@ -405,19 +402,19 @@ namespace Hellfire.AI
             if (_isCharging)
             {
                 _isCharging = false;
-                SendTelegraph(false, Vector3.zero, Vector3.zero);
+                SendChargeState(false);
             }
         }
 
-        private void SendTelegraph(bool active, Vector3 origin, Vector3 target)
+        private void SendChargeState(bool active)
         {
             if (IsSpawned && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
             {
-                NotifyTelegraphClientRpc(active, origin, target);
+                NotifyChargeClientRpc(active);
             }
             else if (_visuals != null)
             {
-                _visuals.SetTelegraphActive(active, origin, target);
+                _visuals.SetChargeActive(active, GetShootOrigin(), _launchHandTransform, _chargeDuration);
             }
         }
 
@@ -454,36 +451,43 @@ namespace Hellfire.AI
             float maxRange = _detectionRange > 0.1f ? _detectionRange : 25f;
             if (dist > maxRange) return false;
 
-            var hits = Physics.RaycastAll(eyePos, dir.normalized, dist, _obstacleMask, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-            foreach (var hit in hits)
+            Vector3 direction = dir.normalized;
+            var hits = _sightHits;
+            int hitCount = Physics.RaycastNonAlloc(eyePos, direction, hits, dist, _obstacleMask, QueryTriggerInteraction.Ignore);
+            // A full buffer may omit nearer hits, so use the complete result in dense geometry.
+            if (hitCount == hits.Length)
             {
-                // Bỏ qua collider của chính quái
-                if (hit.transform == transform || hit.transform.IsChildOf(transform)) continue;
-
-                // Nếu chạm người chơi hoặc con của người chơi -> Tầm nhìn thông suốt
-                if (hit.collider.CompareTag("Player") || hit.transform == target || hit.transform.IsChildOf(target))
-                {
-                    return true;
-                }
-
-                // Nếu chạm vật thể khác (tường, cột, hộp) trước khi tới người chơi -> Bị cản tầm nhìn
-                blockingHit = hit;
-                return false;
+                hits = Physics.RaycastAll(eyePos, direction, dist, _obstacleMask, QueryTriggerInteraction.Ignore);
+                hitCount = hits.Length;
             }
 
-            return true;
+            float nearestDistance = float.PositiveInfinity;
+            RaycastHit nearestHit = default;
+            for (int i = 0; i < hitCount; i++)
+            {
+                var hit = hits[i];
+                if (hit.transform == transform || hit.transform.IsChildOf(transform)) continue;
+                if (hit.distance >= nearestDistance) continue;
+                nearestDistance = hit.distance;
+                nearestHit = hit;
+            }
+
+            if (nearestHit.collider == null || nearestHit.collider.CompareTag("Player")
+                || nearestHit.transform == target || nearestHit.transform.IsChildOf(target))
+                return true;
+
+            blockingHit = nearestHit;
+            return false;
         }
 
         // ================= CLIENT RPCS =================
 
         [ClientRpc]
-        private void NotifyTelegraphClientRpc(bool active, Vector3 origin, Vector3 target)
+        private void NotifyChargeClientRpc(bool active)
         {
             if (_visuals != null)
             {
-                _visuals.SetTelegraphActive(active, origin, target);
+                _visuals.SetChargeActive(active, GetShootOrigin(), _launchHandTransform, _chargeDuration);
             }
         }
 
@@ -494,16 +498,7 @@ namespace Hellfire.AI
             if (_visuals != null)
             {
                 _visuals.SpawnClientProjectile(origin, dir, speed);
-                _visuals.PlayShootVfx(origin, origin + dir * 1.5f, false);
-            }
-        }
-
-        [ClientRpc]
-        private void PlayRangedShotFeedbackClientRpc(Vector3 from, Vector3 to, bool hitPlayer)
-        {
-            if (_visuals != null)
-            {
-                _visuals.PlayShootVfx(from, to, hitPlayer);
+                _visuals.PlayShootVfx(origin);
             }
         }
 

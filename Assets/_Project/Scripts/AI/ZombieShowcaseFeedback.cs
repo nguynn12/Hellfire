@@ -9,6 +9,8 @@ namespace Hellfire.AI
     {
         public bool Ranged;
         public float AttackInterval = 1.2f;
+        [SerializeField, Min(0)] private float deathGroundLift;
+        private float appliedDeathLift;
         public int HitsReceived { get; private set; }
         public bool DeathObserved { get; private set; }
         private Health health;
@@ -32,6 +34,22 @@ namespace Hellfire.AI
                 animator.SetTrigger("Attack"); nextAttack = Time.time + AttackInterval;
             }
         }
+        private void LateUpdate()
+        {
+            if (!DeathObserved || animator == null || deathGroundLift <= 0 ||
+                appliedDeathLift >= deathGroundLift) return;
+
+            var state = animator.GetCurrentAnimatorStateInfo(0);
+            if (!state.IsName("Death")) return;
+
+            // Retargeted bodies have different thickness. Offset only the visual
+            // during contact so the animated fall and networked root stay intact.
+            float contact = Mathf.InverseLerp(.27f, .63f, state.normalizedTime);
+            float lift = Mathf.SmoothStep(0, deathGroundLift, contact);
+            animator.transform.position += Vector3.up * (lift - appliedDeathLift);
+            appliedDeathLift = lift;
+        }
+
         private void Hit(float damage, HitboxType hitbox, ulong attacker)
         {
             HitsReceived++;

@@ -1,5 +1,5 @@
 // Script: RangedZombieVisuals.cs
-// Mục đích: Quản lý hiệu ứng hình ảnh (VFX) độc lập cho quái tầm xa: Đường ngắm cảnh báo (Telegraph Laser), Muzzle Flash, Bullet Tracer, và Hit Impact.
+// Mục đích: Hiển thị quả cầu đang tụ lực, đạn bay và ánh lóe khi phóng.
 // Môi trường thực thi: Client-side (nhận sự kiện từ Server qua ClientRpc).
 
 using System.Collections;
@@ -11,16 +11,6 @@ namespace Hellfire.AI
     [DisallowMultipleComponent]
     public class RangedZombieVisuals : MonoBehaviour
     {
-        [Header("Telegraph (Cảnh báo trước khi bắn)")]
-        [SerializeField] private LineRenderer _laserSight;
-        [SerializeField] private Color _laserColor = new Color(1f, 0.15f, 0.15f, 0.8f);
-        [SerializeField] private float _laserWidth = 0.025f;
-
-        [Header("Tracer & Impact VFX")]
-        [SerializeField] private float _tracerDuration = 0.08f;
-        [SerializeField] private Color _tracerStartColor = new Color(1f, 0.2f, 0.8f, 1f);
-        [SerializeField] private Color _tracerEndColor = new Color(1f, 0.1f, 0.1f, 0.4f);
-
         [Header("Muzzle Flash Light")]
         [SerializeField] private Color _muzzleFlashColor = new Color(1f, 0.3f, 0.1f);
         [SerializeField] private float _muzzleFlashRange = 3.5f;
@@ -33,13 +23,17 @@ namespace Hellfire.AI
 
         private UnityEngine.AI.NavMeshAgent _navAgent;
         private Health _health;
+        private Transform _chargeOrb;
+        private Transform _chargeHand;
+        private bool _isCharging;
+        private float _chargeStartedAt;
+        private float _chargeDuration;
         private static readonly int SpeedHash = Animator.StringToHash("Speed");
         private static readonly int AttackHash = Animator.StringToHash("Attack");
         private static readonly int DieHash = Animator.StringToHash("Die");
 
         private void Awake()
         {
-            EnsureLaserSight();
             if (_animator == null) _animator = GetComponentInChildren<Animator>();
             _navAgent = GetComponent<UnityEngine.AI.NavMeshAgent>();
             _health = GetComponent<Health>();
@@ -78,7 +72,21 @@ namespace Hellfire.AI
         private void HandleDied(ulong killerId)
         {
             TriggerDeathAnimation();
-            if (_laserSight != null) _laserSight.enabled = false;
+            SetChargeActive(false);
+        }
+
+        private void OnDisable()
+        {
+            SetChargeActive(false);
+        }
+
+        private void LateUpdate()
+        {
+            if (!_isCharging || _chargeOrb == null) return;
+
+            if (_chargeHand != null) _chargeOrb.position = _chargeHand.position;
+            float progress = Mathf.Clamp01((Time.time - _chargeStartedAt) / _chargeDuration);
+            _chargeOrb.localScale = Vector3.one * Mathf.Lerp(0.12f, 0.38f, progress);
         }
 
         public void TriggerAttackAnimation()
@@ -97,49 +105,40 @@ namespace Hellfire.AI
             }
         }
 
-        private void EnsureLaserSight()
+        public void SetChargeActive(bool active, Vector3 origin = default, Transform hand = null, float duration = 0.8f)
         {
-            if (_laserSight == null)
+            if (_isCharging == active) return;
+            _isCharging = active;
+
+            if (!active)
             {
-                var laserObj = new GameObject("TelegraphLaser");
-                laserObj.transform.SetParent(transform);
-                laserObj.transform.localPosition = Vector3.zero;
-
-                _laserSight = laserObj.AddComponent<LineRenderer>();
-                _laserSight.startWidth = _laserWidth;
-                _laserSight.endWidth = _laserWidth * 0.5f;
-                _laserSight.positionCount = 2;
-                _laserSight.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
-                _laserSight.startColor = _laserColor;
-                _laserSight.endColor = new Color(_laserColor.r, _laserColor.g, _laserColor.b, 0.1f);
-                _laserSight.enabled = false;
+                if (_chargeOrb != null) _chargeOrb.gameObject.SetActive(false);
+                return;
             }
-        }
 
-        private bool _wasTelegraphActive;
-
-        public void SetTelegraphActive(bool active, Vector3 origin = default, Vector3 target = default)
-        {
-            EnsureLaserSight();
-            if (_laserSight != null)
+            TriggerAttackAnimation();
+            if (_chargeOrb == null)
             {
-                _laserSight.enabled = active;
-                if (active)
-                {
-                    _laserSight.SetPosition(0, origin);
-                    _laserSight.SetPosition(1, target);
+                if (_projectilePrefab == null) return;
+                var mesh = _projectilePrefab.GetComponent<MeshFilter>();
+                var renderer = _projectilePrefab.GetComponent<MeshRenderer>();
+                if (mesh == null || renderer == null) return;
 
-                    if (!_wasTelegraphActive)
-                    {
-                        TriggerAttackAnimation();
-                        if (RangedZombieAI.IsDebugLoggingEnabled())
-                        {
-                            Debug.Log("[ArcherDebug] Kích hoạt Attack Animation trên Zombie (vung tay ném).");
-                        }
-                    }
-                }
+                var orb = new GameObject("ArcherChargeOrb");
+                orb.AddComponent<MeshFilter>().sharedMesh = mesh.sharedMesh;
+                var orbRenderer = orb.AddComponent<MeshRenderer>();
+                orbRenderer.sharedMaterial = renderer.sharedMaterial;
+                orbRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _chargeOrb = orb.transform;
             }
-            _wasTelegraphActive = active;
+
+            _chargeOrb.SetParent(transform, false);
+            _chargeOrb.position = hand != null ? hand.position : origin;
+            _chargeHand = hand;
+            _chargeOrb.localScale = Vector3.one * 0.12f;
+            _chargeStartedAt = Time.time;
+            _chargeDuration = Mathf.Max(0.01f, duration);
+            _chargeOrb.gameObject.SetActive(true);
         }
 
         public void SpawnClientProjectile(Vector3 origin, Vector3 direction, float speed)
@@ -161,55 +160,9 @@ namespace Hellfire.AI
             }
         }
 
-        public void PlayShootVfx(Vector3 from, Vector3 to, bool hitPlayer)
+        public void PlayShootVfx(Vector3 origin)
         {
-            StartCoroutine(TracerRoutine(from, to, hitPlayer));
-            StartCoroutine(MuzzleFlashRoutine(from));
-        }
-
-        private IEnumerator TracerRoutine(Vector3 from, Vector3 to, bool hitPlayer)
-        {
-            var tracerObj = new GameObject("ArcherBulletTracer");
-            var lr = tracerObj.AddComponent<LineRenderer>();
-            lr.startWidth = 0.05f;
-            lr.endWidth = 0.02f;
-            lr.positionCount = 2;
-            lr.SetPosition(0, from);
-            lr.SetPosition(1, to);
-
-            var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
-            lr.sharedMaterial = mat;
-            lr.startColor = _tracerStartColor;
-            lr.endColor = _tracerEndColor;
-
-            // Spawn impact spark tại điểm va chạm
-            SpawnImpactSpark(to, hitPlayer);
-
-            yield return new WaitForSeconds(_tracerDuration);
-
-            if (mat != null) Destroy(mat);
-            if (tracerObj != null) Destroy(tracerObj);
-        }
-
-        private void SpawnImpactSpark(Vector3 point, bool isPlayer)
-        {
-            var spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            spark.name = "ArcherImpactSpark";
-            spark.transform.position = point;
-            spark.transform.localScale = Vector3.one * 0.12f;
-
-            var col = spark.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-
-            var rend = spark.GetComponent<MeshRenderer>();
-            if (rend != null)
-            {
-                var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
-                mat.color = isPlayer ? new Color(1f, 0.1f, 0.1f, 1f) : new Color(1f, 0.7f, 0.2f, 1f);
-                rend.sharedMaterial = mat;
-            }
-
-            Destroy(spark, 0.12f);
+            if (Application.isPlaying) StartCoroutine(MuzzleFlashRoutine(origin));
         }
 
         private IEnumerator MuzzleFlashRoutine(Vector3 muzzlePos)

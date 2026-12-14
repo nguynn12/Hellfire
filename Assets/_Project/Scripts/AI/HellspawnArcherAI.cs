@@ -50,7 +50,7 @@ namespace Hellfire.AI
                 if (_navAgent.isOnNavMesh)
                 {
                     _navAgent.isStopped = false;
-                    _navAgent.SetDestination(_currentTarget.position);
+                    RefreshChasePath(_currentTarget.position);
                 }
             }
             // Nếu người chơi quá gần (< 10m) -> Lùi ra xa (kite)
@@ -62,7 +62,7 @@ namespace Hellfire.AI
                 if (_navAgent.isOnNavMesh)
                 {
                     _navAgent.isStopped = false;
-                    _navAgent.SetDestination(retreatTarget);
+                    RefreshChasePath(retreatTarget);
                 }
             }
         }

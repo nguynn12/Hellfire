@@ -34,6 +34,11 @@ namespace Hellfire.AI
         [SerializeField] private GameObject _impMinionPrefab;
         [SerializeField] private Vector3 _bossRoomCenter;
 
+        [SerializeField] private bool _furnaceShockwave;
+        private bool _windingUp;
+        private float _nextShockwave;
+        public bool IsWindingUp => _windingUp;
+
         private bool _hasTransitioned = false;
         private float _lastSummonHealthThreshold;
         private float _phase2RangedTimer;
@@ -65,7 +70,7 @@ namespace Hellfire.AI
 
         protected override void Update()
         {
-            if (!IsServer || CurrentState == EnemyState.Dead) return;
+            if (!IsServer || CurrentState == EnemyState.Dead || _windingUp) return;
 
             // Nếu đang trong PhaseTransition thì không chạy logic thường (đang đợi coroutine chuyển phase)
             if (_currentPhase == BossPhase.PhaseTransition)
@@ -170,6 +175,13 @@ namespace Hellfire.AI
 
         protected override void ExecuteAttack()
         {
+            if (_furnaceShockwave && _currentPhase == BossPhase.Phase2 && Time.time >= _nextShockwave)
+            {
+                StartCoroutine(FurnaceSlam());
+                return;
+            }
+            if (_furnaceShockwave) PlayFurnaceMotionClientRpc(false);
+
             if (_currentPhase == BossPhase.Phase1 || !_isPhase2RangedMode)
             {
                 // Đòn cận chiến quét rộng AOE 4m (Mục 5.2: trúng nhiều người chơi cùng lúc)
@@ -182,15 +194,87 @@ namespace Hellfire.AI
             }
         }
 
+        private IEnumerator FurnaceSlam()
+        {
+            const float warningTime = 1.15f;
+            const float radius = 6.5f;
+            _windingUp = true;
+            _nextShockwave = Time.time + 7f;
+            if (_navAgent.isOnNavMesh) _navAgent.isStopped = true;
+            Vector3 center = transform.position;
+            PlayFurnaceMotionClientRpc(true);
+            ShowShockwaveClientRpc(center, radius, warningTime);
+            yield return new WaitForSeconds(warningTime);
+            _windingUp = false;
+            if (_health.IsDead.Value || _currentPhase != BossPhase.Phase2) yield break;
+
+            foreach (var client in NetworkManager.ConnectedClientsList)
+            {
+                if (client.PlayerObject == null || !client.PlayerObject.TryGetComponent<Health>(out var player)
+                    || !IsTargetAliveAndValid(player)) continue;
+                Vector3 offset = player.transform.position - center;
+                if (Mathf.Abs(offset.y) < 2f && new Vector2(offset.x, offset.z).sqrMagnitude <= radius * radius)
+                    player.TakeDamage(36, HitboxType.Torso, NetworkObjectId);
+            }
+        }
+
+        [ClientRpc]
+        private void PlayFurnaceMotionClientRpc(bool slam)
+        {
+            var animator = GetComponentInChildren<Animator>();
+            if (animator != null) animator.SetTrigger(slam ? "Slam" : "Attack");
+        }
+
+        [ClientRpc]
+        private void ShowShockwaveClientRpc(Vector3 center, float radius, float warningTime)
+        {
+            StartCoroutine(ShowShockwave(center, radius, warningTime));
+        }
+
+        private IEnumerator ShowShockwave(Vector3 center, float radius, float warningTime)
+        {
+            var ringObject = new GameObject("Furnace Shockwave Warning");
+            ringObject.transform.SetParent(transform, true);
+            var ring = ringObject.AddComponent<LineRenderer>();
+            ring.useWorldSpace = true;
+            ring.loop = true;
+            ring.positionCount = 64;
+            ring.widthMultiplier = .11f;
+            var material = new Material(Shader.Find("Sprites/Default"));
+            ring.sharedMaterial = material;
+            for (int i = 0; i < ring.positionCount; i++)
+            {
+                float angle = i * Mathf.PI * 2 / ring.positionCount;
+                ring.SetPosition(i, center + new Vector3(Mathf.Cos(angle)*radius,.055f,Mathf.Sin(angle)*radius));
+            }
+            float until = Time.time + warningTime;
+            while (Time.time < until && !_health.IsDead.Value)
+            {
+                ring.startColor = ring.endColor = Color.Lerp(new Color(1,.22f,.03f,.65f), Color.yellow,
+                    Mathf.PingPong(Time.time * 5, 1));
+                yield return null;
+            }
+            if (!_health.IsDead.Value)
+            {
+                ring.startColor = ring.endColor = new Color(1,.86f,.34f,1);
+                ring.widthMultiplier = .32f;
+                yield return new WaitForSeconds(.25f);
+            }
+            Destroy(ringObject);
+            Destroy(material);
+        }
+
         private void ExecuteMeleeSwipeAOE()
         {
             PlayAttackFeedbackClientRpc();
 
             // Quét vùng trước mặt trong bán kính 4m
             Collider[] hitColliders = Physics.OverlapSphere(transform.position + transform.forward * 2f, 2.5f);
+            var hitPlayers = new System.Collections.Generic.HashSet<Health>();
             foreach (var col in hitColliders)
             {
                 var playerHealth = col.GetComponentInParent<Health>();
+                if (_furnaceShockwave && playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
                 if (playerHealth != null && IsTargetAliveAndValid(playerHealth))
                 {
                     playerHealth.TakeDamage(_phase1MeleeDamage, HitboxType.Torso, NetworkObjectId);
@@ -214,9 +298,11 @@ namespace Hellfire.AI
             yield return new WaitForSeconds(delay);
 
             Collider[] hitColliders = Physics.OverlapSphere(center, _fireballExplosionRadius);
+            var hitPlayers = new System.Collections.Generic.HashSet<Health>();
             foreach (var col in hitColliders)
             {
                 var playerHealth = col.GetComponentInParent<Health>();
+                if (_furnaceShockwave && playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
                 if (playerHealth != null && IsTargetAliveAndValid(playerHealth))
                 {
                     playerHealth.TakeDamage(_phase2FireballDamage, HitboxType.Torso, NetworkObjectId);

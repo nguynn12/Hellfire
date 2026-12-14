@@ -40,6 +40,8 @@ namespace Hellfire.AI
         private EnemyState _currentState = EnemyState.Idle;
         private float _lastTargetSearchTime;
         private float _lastAttackTime;
+        private const float ChasePathRefreshInterval = 0.15f;
+        private float _nextChasePathRefresh;
         private Vector3 _spawnPosition;
 
         public EnemyState CurrentState => _currentState;
@@ -81,6 +83,8 @@ namespace Hellfire.AI
                 _health.OnDied -= HandleDeath;
                 _health.OnDamageTaken -= HandleDamageTaken;
             }
+            if (NetworkObject.IsSceneObject == true && _health.IsDead.Value)
+                gameObject.SetActive(false);
         }
 
         protected virtual void Update()
@@ -129,6 +133,7 @@ namespace Hellfire.AI
                     break;
 
                 case EnemyState.Chase:
+                    _nextChasePathRefresh = 0f;
                     if (_navAgent.isOnNavMesh)
                     {
                         _navAgent.isStopped = false;
@@ -180,8 +185,16 @@ namespace Hellfire.AI
 
             if (_navAgent.isOnNavMesh)
             {
-                _navAgent.SetDestination(_currentTarget.position);
+                RefreshChasePath(_currentTarget.position);
             }
+        }
+
+        protected void RefreshChasePath(Vector3 destination)
+        {
+            if (Time.time < _nextChasePathRefresh) return;
+
+            _nextChasePathRefresh = Time.time + ChasePathRefreshInterval;
+            _navAgent.SetDestination(destination);
         }
 
         protected virtual void UpdateAttackState()
@@ -303,6 +316,16 @@ namespace Hellfire.AI
         [ClientRpc]
         private void PlayDeathFeedbackClientRpc()
         {
+            // The visual bridge plays the authored fall. Tilting its parent as well
+            // rotates that fall below the floor. Keep the tilt for static enemies.
+            var animator = GetComponentInChildren<Animator>();
+            if (animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null)
+            {
+                foreach (var parameter in animator.parameters)
+                    if (parameter.type == AnimatorControllerParameterType.Trigger && parameter.name == "Die")
+                        return;
+            }
+
             if (_meshRoot != null)
             {
                 _meshRoot.localRotation = Quaternion.Euler(75f, 0f, 0f);
@@ -319,7 +342,7 @@ namespace Hellfire.AI
 
             if (IsServer && NetworkObject != null && NetworkObject.IsSpawned)
             {
-                NetworkObject.Despawn(true);
+                NetworkObject.Despawn(NetworkObject.IsSceneObject != true);
             }
         }
 

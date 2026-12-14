@@ -383,6 +383,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.AI.ZombieShowcaseFeedback
   Ranged: 0
   AttackInterval: 2
+  deathGroundLift: 0.44
 --- !u!114 &4150384031360500519
 MonoBehaviour:
   m_ObjectHideFlags: 0
