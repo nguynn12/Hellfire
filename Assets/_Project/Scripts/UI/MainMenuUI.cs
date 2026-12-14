@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace Hellfire.UI
 {
     [DisallowMultipleComponent]
-    public class MainMenuUI : MonoBehaviour
+    public partial class MainMenuUI : MonoBehaviour
     {
         [Header("Main Panel Buttons")]
         [SerializeField] private Button _mainHostButton;
@@ -70,7 +70,7 @@ namespace Hellfire.UI
             RegisterButtonListeners();
             ShowMainPanel();
             CheckForDisconnectNotice();
-            LoadSettings();
+            InitializeFrontEnd();
 
             if (LanDiscovery.Instance != null)
             {
@@ -241,7 +241,9 @@ namespace Hellfire.UI
 
         public void ShowMainPanel()
         {
-            SetPanelActive(_mainPanel);
+            SetPanelActive(null);
+            page = Page.Home;
+            focus = 0;
             if (LanDiscovery.Instance != null)
             {
                 LanDiscovery.Instance.StopListening();
@@ -282,12 +284,13 @@ namespace Hellfire.UI
 
         public void ShowSettingsPanel()
         {
-            SetPanelActive(_settingsPanel);
+            OpenSettings();
         }
 
         private void SetPanelActive(GameObject targetPanel)
         {
-            if (_mainPanel != null) _mainPanel.SetActive(_mainPanel == targetPanel);
+            page = Page.Network;
+            if (_mainPanel != null) _mainPanel.SetActive(false);
             if (_hostPanel != null) _hostPanel.SetActive(_hostPanel == targetPanel);
             if (_joinIpPanel != null) _joinIpPanel.SetActive(_joinIpPanel == targetPanel);
             if (_lanScanPanel != null) _lanScanPanel.SetActive(_lanScanPanel == targetPanel);
