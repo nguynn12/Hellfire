@@ -1064,7 +1064,7 @@ namespace Hellfire.UI
 
             _targetArmor = armor;
 
-            _targetMaxArmor = PlayerStats.MaxArmorCap;
+            _targetMaxArmor = Mathf.Max(60f, armor);
 
             bool hasArmor = armor > 0.01f;
 
@@ -1072,7 +1072,7 @@ namespace Hellfire.UI
 
             {
 
-                _armorSlider.maxValue = PlayerStats.MaxArmorCap;
+                _armorSlider.maxValue = _targetMaxArmor;
 
                 _armorSlider.gameObject.SetActive(hasArmor);
 

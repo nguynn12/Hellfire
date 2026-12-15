@@ -372,7 +372,9 @@ namespace Hellfire.UI
 
             string englishName = GetEnglishWeaponName(data);
             if (_weaponNameText != null && _weaponNameText.text != englishName) _weaponNameText.text = englishName;
-            float damage = data.BaseDamage, aps = data.AttackRateAPS, crit = data.CritChance, critDamage = data.CritDamageMultiplier;
+            float damage = data.BaseDamage, aps = data.AttackRateAPS;
+            float crit = WeaponController.BaseCritChance;
+            float critDamage = WeaponController.BaseCritDamageMultiplier;
             if (runtime != null && _weapons != null)
                 runtime.EvaluateFinalStats(_weapons.GlobalDamageMultiplier, _weapons.GlobalAttackSpeedMultiplier,
                     _weapons.GlobalArmorPenetration, _weapons.GlobalCritChanceBonus, _weapons.GlobalCritMultiplierBonus,
@@ -381,16 +383,16 @@ namespace Hellfire.UI
             {
                 damage *= _weapons.GlobalDamageMultiplier;
                 aps *= _weapons.GlobalAttackSpeedMultiplier;
-                crit += _weapons.GlobalCritChanceBonus;
-                critDamage += _weapons.GlobalCritMultiplierBonus;
+                crit = _weapons.FinalCritChance;
+                critDamage = _weapons.FinalCritDamageMultiplier;
             }
             SetWeaponStat(0, damage, data.BaseDamage);
             SetWeaponStat(1, aps, data.AttackRateAPS);
             SetWeaponStat(2, _weapons != null ? _weapons.GetEffectiveMagSize(data) : data.MagSize, data.MagSize);
             float reload = _weapons != null ? data.ReloadTime / Mathf.Max(.01f, _weapons.GlobalReloadSpeedMultiplier) : data.ReloadTime;
             SetWeaponStat(3, reload, data.ReloadTime);
-            SetWeaponStat(4, crit * 100f, data.CritChance * 100f);
-            SetWeaponStat(5, critDamage, data.CritDamageMultiplier);
+            SetWeaponStat(4, crit * 100f, WeaponController.BaseCritChance * 100f);
+            SetWeaponStat(5, critDamage * 100f, WeaponController.BaseCritDamageMultiplier * 100f);
         }
 
         private static string GetEnglishWeaponName(WeaponData data)

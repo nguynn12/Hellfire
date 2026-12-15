@@ -126,8 +126,9 @@ namespace Hellfire.Combat
             finalDamage = _baseData.BaseDamage * levelMultiplier * Mathf.Max(0.1f, globalDamageMultiplier);
             finalAPS = _baseData.AttackRateAPS * (1.0f + _upgradeLevel * 0.05f) * Mathf.Max(0.1f, globalApsMultiplier);
             finalArmorPen = _baseData.ArmorPenetration + globalArmorPen;
-            finalCritChance = _baseData.CritChance + globalCritChanceBonus;
-            finalCritMultiplier = _baseData.CritDamageMultiplier + globalCritMultiplierBonus;
+            // Tỉ lệ chí mạng: Base 20% * (1 + bonus%), tối đa 100%; Sát thương chí mạng: Base 200% + bonus (không trần)
+            finalCritChance = WeaponController.BaseCritChance * (1f + globalCritChanceBonus);
+            finalCritMultiplier = WeaponController.BaseCritDamageMultiplier + globalCritMultiplierBonus;
 
             // 2. Chạy qua các Modifier cục bộ của súng
             for (int i = 0; i < _modifiers.Count; i++)
@@ -208,7 +209,7 @@ namespace Hellfire.Combat
                 out float critMultiplier
             );
 
-            isCrit = UnityEngine.Random.value <= critChance;
+            isCrit = UnityEngine.Random.value < critChance;
             return isCrit ? (finalDamage * critMultiplier) : finalDamage;
         }
 

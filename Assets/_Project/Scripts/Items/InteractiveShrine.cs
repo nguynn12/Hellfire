@@ -583,6 +583,10 @@ namespace Hellfire.Items
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusRecoilReduction: selectedOpt.PrimaryValue);
                         else if (selectedOpt.Id == "wpn_pen")
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusArmorPen: selectedOpt.PrimaryValue);
+                        else if (selectedOpt.Id == "wpn_crit_chance")
+                            weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusCritChance: selectedOpt.PrimaryValue);
+                        else if (selectedOpt.Id == "wpn_crit_damage")
+                            weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusCritMultiplier: selectedOpt.PrimaryValue);
                         else if (selectedOpt.Id == "wpn_crit")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(
@@ -919,16 +923,31 @@ namespace Hellfire.Items
             _cachedOptions = new List<UpgradeOptionData>();
             var rng = new System.Random(randomize ? seed : _shrineId * 7919 + 17);
 
+            // Kiểm tra các chỉ số đã đạt trần để lọc bỏ thẻ tương ứng (Zero-GC)
+            bool hideSpeedCard = false;
+            bool hideCritChanceCard = false;
+            var localPlayer = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.gameObject : null;
+            if (localPlayer != null)
+            {
+                var pStats = localPlayer.GetComponent<PlayerStats>();
+                if (pStats != null && pStats.IsMoveSpeedMaxed) hideSpeedCard = true;
+                var wCtrl = localPlayer.GetComponent<WeaponController>();
+                if (wCtrl != null && wCtrl.IsCritChanceMaxed) hideCritChanceCard = true;
+            }
+
             if (_shrineType == ShrineType.BodyShrine)
             {
                 var bodyPool = new List<System.Func<UpgradeOptionData>>
                 {
                     () => CreateStarOption("hp", "Sinh Lực Bất Diệt", "THÂN THỂ", UpgradeCategory.BodyStat, 30f, 0f, "Máu Tối Đa", rng),
                     () => CreateStarOption("armor", "Giáp Hắc Thiết", "THÂN THỂ", UpgradeCategory.BodyStat, 15f, 0f, "Giáp Thân Thể", rng),
-                    () => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.12f, 0f, "Tốc Độ Chạy", rng),
                     () => CreateStarOption("hp", "Huyết Khí Tinh Hoa", "THÂN THỂ", UpgradeCategory.BodyStat, 40f, 0f, "Máu Tối Đa", rng),
                     () => CreateStarOption("armor", "Kim Cang Hộ Thể", "THÂN THỂ", UpgradeCategory.BodyStat, 20f, 0f, "Giáp Thân Thể", rng)
                 };
+                if (!hideSpeedCard)
+                {
+                    bodyPool.Add(() => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.12f, 0f, "Tốc Độ Chạy", rng));
+                }
 
                 for (int i = bodyPool.Count - 1; i > 0; i--)
                 {
@@ -954,8 +973,12 @@ namespace Hellfire.Items
                     () => CreateStarOption("wpn_mag", "Băng Đạn Mở Rộng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Dung Lượng Băng Đạn", rng),
                     () => CreateStarOption("wpn_recoil", "Ổn Định Báng Súng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Giảm Độ Giật", rng),
                     () => CreateStarOption("wpn_pen", "Đạn Phá Giáp", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 15f, 0f, "Xuyên Giáp", rng),
-                    () => CreateStarOption("wpn_crit", "Điểm Huyệt Tử Thần", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.10f, 0.30f, "Chí Mạng & Sát Thương Crit", rng)
+                    () => CreateStarOption("wpn_crit_damage", "Điểm Huyệt Tử Thần", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.30f, 0f, "Sát Thương Chí Mạng", rng)
                 };
+                if (!hideCritChanceCard)
+                {
+                    weaponPool.Add(() => CreateStarOption("wpn_crit_chance", "Nhãn Lực Sắc Bén", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.50f, 0f, "Tỉ Lệ Chí Mạng", rng));
+                }
 
                 // Trộn ngẫu nhiên (Fisher-Yates Shuffle) bằng RNG deterministic
                 for (int i = weaponPool.Count - 1; i > 0; i--)
@@ -980,10 +1003,17 @@ namespace Hellfire.Items
                     () => CreateStarOption("wpn_reload", "Thay Đạn Thần Tốc", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Tốc Độ Nạp Đạn", rng),
                     () => CreateStarOption("armor", "Giáp Hắc Thiết", "THÂN THỂ", UpgradeCategory.BodyStat, 15f, 0f, "Giáp Thân Thể", rng),
                     () => CreateStarOption("wpn_recoil", "Ổn Định Báng Súng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Giảm Độ Giật", rng),
-                    () => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.10f, 0f, "Tốc Độ Chạy", rng),
                     () => CreateStarOption("wpn_accuracy", "Tập Trung Ngắm Bắn", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.18f, 0f, "Độ Chính Xác", rng),
                     () => CreateStarOption("wpn_mag", "Băng Đạn Mở Rộng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Dung Lượng Băng Đạn", rng)
                 };
+                if (!hideSpeedCard)
+                {
+                    hybridPool.Add(() => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.10f, 0f, "Tốc Độ Chạy", rng));
+                }
+                if (!hideCritChanceCard)
+                {
+                    hybridPool.Add(() => CreateStarOption("wpn_crit_chance", "Nhãn Lực Sắc Bén", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.50f, 0f, "Tỉ Lệ Chí Mạng", rng));
+                }
 
                 for (int i = hybridPool.Count - 1; i > 0; i--)
                 {
@@ -1037,6 +1067,14 @@ namespace Hellfire.Items
             if (id == "hp" || id == "armor" || id == "wpn_pen")
             {
                 desc = $"+{Mathf.RoundToInt(finalPrimary)} {statName}";
+            }
+            else if (id == "wpn_crit_chance")
+            {
+                desc = $"+{Mathf.RoundToInt(finalPrimary * 100f)}% Tỉ Lệ Chí Mạng";
+            }
+            else if (id == "wpn_crit_damage")
+            {
+                desc = $"+{Mathf.RoundToInt(finalPrimary * 100f)}% Sát Thương Chí Mạng";
             }
             else if (id == "wpn_crit")
             {

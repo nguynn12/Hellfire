@@ -352,11 +352,21 @@ namespace Hellfire.Combat
 
 
 
+        // ================= HỆ THỐNG CHÍ MẠNG TOÀN CỤC (CRIT CHANCE 20%->100%, CRIT DAMAGE 200%+) =================
+        public const float BaseCritChance = 0.20f;               // Mặc định 20%
+        public const float MaxCritChancePercentBonus = 4.0f;     // +400% của 20% = 100%
+        public const float BaseCritDamageMultiplier = 2.0f;      // Mặc định 200%
+
+        public float GlobalCritChancePercentBonus => GlobalCritChanceBonus;
+        public float FinalCritChance => Mathf.Min(BaseCritChance * (1f + GlobalCritChanceBonus), 1.0f);
+        public bool IsCritChanceMaxed => FinalCritChance >= 1.0f - 0.0001f;
+        public float FinalCritDamageMultiplier => BaseCritDamageMultiplier + GlobalCritMultiplierBonus;
+
         public float CurrentArmorPen => _currentWeapon != null ? (_currentWeapon.ArmorPenetration + GlobalArmorPenetration) : 0f;
 
-        public float CurrentCritChance => _currentWeapon != null ? Mathf.Clamp01(_currentWeapon.CritChance + GlobalCritChanceBonus) : 0f;
+        public float CurrentCritChance => FinalCritChance;
 
-        public float CurrentCritDamageMultiplier => _currentWeapon != null ? (_currentWeapon.CritDamageMultiplier + GlobalCritMultiplierBonus) : 1.5f;
+        public float CurrentCritDamageMultiplier => FinalCritDamageMultiplier;
 
 
 
@@ -2756,9 +2766,9 @@ namespace Hellfire.Combat
 
                 GlobalArmorPenetrationNet.Value = Mathf.Min(MAX_ARMOR_PENETRATION, GlobalArmorPenetrationNet.Value + bonusArmorPen);
 
-                GlobalCritChanceBonusNet.Value = Mathf.Clamp(GlobalCritChanceBonusNet.Value + bonusCritChance, 0f, MAX_CRIT_CHANCE);
+                GlobalCritChanceBonusNet.Value = Mathf.Clamp(GlobalCritChanceBonusNet.Value + bonusCritChance, 0f, MaxCritChancePercentBonus);
 
-                GlobalCritMultiplierBonusNet.Value = Mathf.Min(MAX_CRIT_MULTIPLIER, GlobalCritMultiplierBonusNet.Value + bonusCritMultiplier);
+                GlobalCritMultiplierBonusNet.Value = Mathf.Max(0f, GlobalCritMultiplierBonusNet.Value + bonusCritMultiplier);
 
                 GlobalReloadSpeedMultiplierNet.Value = Mathf.Min(MAX_RELOAD_SPEED_MULTIPLIER, GlobalReloadSpeedMultiplierNet.Value + bonusReloadSpeedPercent);
 
@@ -2780,9 +2790,9 @@ namespace Hellfire.Combat
 
             _rawGlobalArmorPenetration = Mathf.Min(MAX_ARMOR_PENETRATION, _rawGlobalArmorPenetration + bonusArmorPen);
 
-            _rawGlobalCritChanceBonus = Mathf.Clamp(_rawGlobalCritChanceBonus + bonusCritChance, 0f, MAX_CRIT_CHANCE);
+            _rawGlobalCritChanceBonus = Mathf.Clamp(_rawGlobalCritChanceBonus + bonusCritChance, 0f, MaxCritChancePercentBonus);
 
-            _rawGlobalCritMultiplierBonus = Mathf.Min(MAX_CRIT_MULTIPLIER, _rawGlobalCritMultiplierBonus + bonusCritMultiplier);
+            _rawGlobalCritMultiplierBonus = Mathf.Max(0f, _rawGlobalCritMultiplierBonus + bonusCritMultiplier);
 
             _rawGlobalReloadSpeedMultiplier = Mathf.Min(MAX_RELOAD_SPEED_MULTIPLIER, _rawGlobalReloadSpeedMultiplier + bonusReloadSpeedPercent);
 
