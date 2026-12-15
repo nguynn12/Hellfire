@@ -34,6 +34,11 @@ namespace Hellfire.AI
         [Header("Souls Reward (Mục 17.7)")]
         [SerializeField] protected int _soulsReward = 5;
 
+        [Header("Crystal Drop (Tự động cộng Pha Lê Xanh/Đỏ)")]
+        [SerializeField, Range(0f, 1f)] protected float _crystalDropChance = 0.15f;
+        [SerializeField] protected int _crystalDropAmount = 1;
+        [SerializeField] protected Hellfire.Player.CrystalRewardSource _crystalRewardSource = Hellfire.Player.CrystalRewardSource.Enemy;
+
         [Header("Visual & Feedback")]
         [SerializeField] protected Transform _meshRoot;
         [SerializeField] protected Renderer[] _renderers;
@@ -349,6 +354,16 @@ namespace Hellfire.AI
             if (IsServer && _soulsReward > 0)
             {
                 Hellfire.Player.PlayerWallet.DistributeSoulsToLivingPlayers(_soulsReward);
+            }
+
+            // Rớt Pha Lê Xanh/Đỏ (50/50) cộng thẳng cho cả đội trên Server hoặc Offline
+            if (GameModeHelper.IsServerOrOffline && _crystalDropAmount > 0 && _crystalDropChance > 0f && UnityEngine.Random.value <= _crystalDropChance)
+            {
+                bool isGreen = UnityEngine.Random.value < 0.5f;
+                Hellfire.Player.PlayerStats.GrantTeamCrystals(
+                    isGreen ? _crystalDropAmount : 0,
+                    isGreen ? 0 : _crystalDropAmount,
+                    _crystalRewardSource);
             }
 
             // Ghi nhận chỉ số hạ gục cho tổng kết lượt chơi (Mục 16.11)

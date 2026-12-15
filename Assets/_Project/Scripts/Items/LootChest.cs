@@ -20,6 +20,10 @@ namespace Hellfire.Items
     {
         [Header("Chest Configuration")]
         [SerializeField] private bool _isBossChest = false;
+        [SerializeField] private int _normalChestGreenCrystals = 1;
+        [SerializeField] private int _normalChestRedCrystals = 1;
+        [SerializeField] private int _bossChestGreenCrystals = 2;
+        [SerializeField] private int _bossChestRedCrystals = 2;
         [SerializeField] private float _interactionDistance = 3.0f;
         [SerializeField, Min(0f)] private float _interactionHoldSeconds = .7f;
         [SerializeField] private Transform _dropSpawnPoint;
@@ -212,6 +216,11 @@ namespace Hellfire.Items
             bool isBoss = _isBossChestNet.Value || _isBossChest;
             if (isBoss)
             {
+                Hellfire.Player.PlayerStats.GrantTeamCrystals(
+                    _bossChestGreenCrystals,
+                    _bossChestRedCrystals,
+                    Hellfire.Player.CrystalRewardSource.BossChest);
+
                 // RƯƠNG BOSS: 100% rơi ít nhất 1 bùa lợi
                 DropRandomPowerUp(GetSpawnOffset(0));
 
@@ -224,6 +233,11 @@ namespace Hellfire.Items
             }
             else
             {
+                Hellfire.Player.PlayerStats.GrantTeamCrystals(
+                    _normalChestGreenCrystals,
+                    _normalChestRedCrystals,
+                    Hellfire.Player.CrystalRewardSource.Chest);
+
                 // RƯƠNG THƯỜNG: 40% Bùa lợi, 60% Vũ khí (Mục 6.3)
                 float roll = Random.value;
                 if (roll < 0.40f)

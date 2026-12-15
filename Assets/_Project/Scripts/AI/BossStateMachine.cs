@@ -35,6 +35,8 @@ namespace Hellfire.AI
 
         [Header("Boss Reward & Victory (Mục 6.3 & 10.2)")]
         [SerializeField] private GameObject _bossChestPrefab;
+        [SerializeField] private int _bossGreenCrystalReward = 3;
+        [SerializeField] private int _bossRedCrystalReward = 3;
 
         [Header("Minion Summoning (Mỗi 20% máu mất ở Phase 2 triệu hồi 2 Imp)")]
         [SerializeField] private GameObject _impMinionPrefab;
@@ -523,6 +525,12 @@ namespace Hellfire.AI
             if (IsServer) PulseDeathClientRpc();
 
             if (!Hellfire.GameModeHelper.IsServerOrOffline) return;
+
+            // 100% thưởng Pha Lê Xanh & Đỏ cho toàn đội khi hạ Boss
+            Hellfire.Player.PlayerStats.GrantTeamCrystals(
+                _bossGreenCrystalReward,
+                _bossRedCrystalReward,
+                Hellfire.Player.CrystalRewardSource.Boss);
 
             // Thông báo DungeonManager mở cổng phòng boss và dọn sạch quái triệu hồi (Mục 17.4)
             if (Hellfire.Dungeon.DungeonManager.Instance != null)

@@ -25,6 +25,9 @@ namespace Hellfire.AI
             _attackCooldown = 2.0f;
             _detectionRange = 16f;
             _soulsReward = 15;
+            _crystalDropChance = 0.45f;
+            _crystalDropAmount = 1;
+            _crystalRewardSource = Hellfire.Player.CrystalRewardSource.Brute;
         }
 
         protected override void ApplyMeleeDamage(Health target)
