@@ -51,7 +51,7 @@ namespace Hellfire.Dungeon
             IsBakeComplete = false;
 
             // Chờ cuối frame để physics engine cập nhật toàn bộ collider mới vừa Instantiate
-            yield return new WaitForEndOfFrame();
+            yield return Application.isBatchMode ? null : new WaitForEndOfFrame();
 
             if (_navMeshSurface != null)
             {
