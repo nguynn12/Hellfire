@@ -43,6 +43,9 @@ namespace Hellfire.Player
         public static event Action<PlayerIdentity> OnPlayerIdentityRemoved;
         public static PlayerIdentity LocalIdentity { get; private set; }
 
+        private PlayerStats _cachedPlayerStats;
+        public PlayerStats CachedPlayerStats => _cachedPlayerStats != null ? _cachedPlayerStats : (_cachedPlayerStats = GetComponent<PlayerStats>());
+
         // Quản lý việc cấp phát màu trên Server
         private static readonly bool[] UsedColorIndices = new bool[PlayerPalette.MaxPlayers];
 

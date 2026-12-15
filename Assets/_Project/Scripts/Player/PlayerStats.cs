@@ -14,6 +14,16 @@ using UnityEngine;
 
 namespace Hellfire.Player
 {
+    public enum CrystalRewardSource : byte
+    {
+        None = 0,
+        Enemy = 1,
+        Brute = 2,
+        Chest = 3,
+        BossChest = 4,
+        Boss = 5
+    }
+
     /// <summary>
     /// Quản lý chỉ số thân thể (Body Stats) của người chơi theo nguyên tắc phân tách trách nhiệm.
     /// Nhân vật không sở hữu chỉ số tấn công (chỉ số tấn công do WeaponData và RuntimeWeapon quản lý).
@@ -22,12 +32,11 @@ namespace Hellfire.Player
     [RequireComponent(typeof(NetworkObject))]
     public class PlayerStats : NetworkBehaviour
     {
-        // ================= GIỚI HẠN TRẦN CHỈ SỐ (HARD CAPS) =================
-        public const float MaxBonusHealthCap = 150.0f;       // Trần máu cộng thêm (khi cộng với 100 máu gốc thì tối đa 250 HP)
-        public const float MaxArmorCap = 60.0f;              // Trần giáp tối đa (60 giáp ~ giảm khoảng 47% sát thương)
+        // ================= GIỚI HẠN TRẦN CHỈ SỐ (CHỈ GIỮ TRẦN TỐC ĐỘ CHẠY) =================
         public const float MaxSpeedMultiplierCap = 1.8f;     // Tốc độ chạy tối đa 180% (tăng tối đa +80%)
         public const float MinSpeedMultiplier = 1.0f;        // Tốc độ cơ bản ban đầu là 1.0 (100%)
-        public const float MaxBonusStaminaCap = 100.0f;      // Trần thể lực cộng thêm (tối đa 200 Stamina)
+
+        public bool IsMoveSpeedMaxed => CurrentMoveSpeedMultiplier >= MaxSpeedMultiplierCap - 0.0001f;
 
         // Biến nội bộ dự phòng khi chạy Offline (chưa spawn mạng)
         private float _rawBonusMaxHealth = 0f;
@@ -103,6 +112,7 @@ namespace Hellfire.Player
         public int CurrentGreenCrystals => IsSpawned ? GreenCrystals.Value : _rawGreenCrystals;
 
         public event Action<int, int> OnCrystalsChanged; // redCrystals, greenCrystals
+        public static event Action<int, int, CrystalRewardSource> OnLocalCrystalRewardReceived;
         public event Action<float> OnMaxStaminaChanged;  // bonusMaxStamina
 
         /// <summary>
@@ -153,6 +163,63 @@ namespace Hellfire.Player
             NotifyStatsChanged();
             OnMaxStaminaChanged?.Invoke(CurrentBonusMaxStamina);
             NotifyCrystalsChanged();
+        }
+
+        /// <summary>
+        /// Phân phối Pha Lê (Xanh/Đỏ) đồng đều cho toàn bộ người chơi trong phòng (Offline & Co-op LAN, Zero-GC).
+        /// </summary>
+        public static void GrantTeamCrystals(int greenAmount, int redAmount, CrystalRewardSource source)
+        {
+            if (!GameModeHelper.IsServerOrOffline) return;
+            if (greenAmount <= 0 && redAmount <= 0) return;
+
+            var players = PlayerIdentity.All;
+            if (players.Count > 0)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    var identity = players[i];
+                    if (identity == null) continue;
+                    var stats = identity.CachedPlayerStats;
+                    if (stats != null)
+                    {
+                        stats.GrantCrystalRewardInternal(greenAmount, redAmount, source);
+                    }
+                }
+                return;
+            }
+
+            // Fallback khi chạy scene test Offline chưa spawn PlayerIdentity vào danh sách All
+            if (PlayerMovement.LocalInstance != null)
+            {
+                var localStats = PlayerMovement.LocalInstance.GetComponent<PlayerStats>();
+                if (localStats != null)
+                {
+                    localStats.GrantCrystalRewardInternal(greenAmount, redAmount, source);
+                }
+            }
+        }
+
+        private void GrantCrystalRewardInternal(int greenAmount, int redAmount, CrystalRewardSource source)
+        {
+            if (greenAmount > 0) AddCrystals(ShrineType.WeaponModifierShrine, greenAmount);
+            if (redAmount > 0) AddCrystals(ShrineType.BodyShrine, redAmount);
+
+            if (GameModeHelper.IsOffline || !IsSpawned || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            {
+                OnLocalCrystalRewardReceived?.Invoke(greenAmount, redAmount, source);
+            }
+            else
+            {
+                NotifyCrystalRewardClientRpc(greenAmount, redAmount, source);
+            }
+        }
+
+        [ClientRpc]
+        private void NotifyCrystalRewardClientRpc(int greenAmount, int redAmount, CrystalRewardSource source)
+        {
+            if (!IsOwner) return;
+            OnLocalCrystalRewardReceived?.Invoke(greenAmount, redAmount, source);
         }
 
         public override void OnNetworkDespawn()
@@ -346,9 +413,8 @@ namespace Hellfire.Player
         public bool TryAddBonusStamina(float addStamina)
         {
             if (!GameModeHelper.IsServerOrOffline || addStamina <= 0f) return false;
-            if (CurrentBonusMaxStamina >= MaxBonusStaminaCap) return false;
 
-            float newBonus = Mathf.Min(MaxBonusStaminaCap, CurrentBonusMaxStamina + addStamina);
+            float newBonus = Mathf.Max(0f, CurrentBonusMaxStamina + addStamina);
             if (IsSpawned)
             {
                 BonusMaxStamina.Value = newBonus;
@@ -361,18 +427,18 @@ namespace Hellfire.Player
 
         public bool CanReceiveBodyBuff(float addHealth, float addArmor, float addSpeed)
         {
-            bool canAddHp = addHealth > 0f && CurrentBonusMaxHealth < MaxBonusHealthCap;
-            bool canAddArmor = addArmor > 0f && CurrentArmor < MaxArmorCap;
-            bool canAddSpeed = addSpeed > 0f && CurrentMoveSpeedMultiplier < MaxSpeedMultiplierCap;
+            bool canAddHp = addHealth > 0f;
+            bool canAddArmor = addArmor > 0f;
+            bool canAddSpeed = addSpeed > 0f && !IsMoveSpeedMaxed;
 
             return canAddHp || canAddArmor || canAddSpeed;
         }
 
         /// <summary>
         /// Thực thi cộng chỉ số cơ thể lên người chơi (Server-Authoritative hoặc Offline).
-        /// Tự động clamp trong giới hạn trần cứng (Max Caps).
+        /// Máu và Giáp không giới hạn trần; Tốc độ chạy được clamp xuống MaxSpeedMultiplierCap nếu vượt lố.
         /// </summary>
-        /// <returns>True nếu có ít nhất 1 chỉ số được tăng, False nếu đã đạt trần tối đa.</returns>
+        /// <returns>True nếu có ít nhất 1 chỉ số được tăng, False nếu không có chỉ số nào hợp lệ.</returns>
         public bool TryApplyBodyBuff(float addHealth, float addArmor, float addSpeed)
         {
             if (!GameModeHelper.IsServerOrOffline)
@@ -388,10 +454,10 @@ namespace Hellfire.Player
 
             bool statModified = false;
 
-            // 1. Tăng máu tối đa (kèm hồi lượng máu tương ứng vào Health)
-            if (addHealth > 0f && CurrentBonusMaxHealth < MaxBonusHealthCap)
+            // 1. Tăng máu tối đa (không giới hạn trần, chỉ đảm bảo >= 0f)
+            if (addHealth > 0f)
             {
-                float newBonus = Mathf.Min(MaxBonusHealthCap, CurrentBonusMaxHealth + addHealth);
+                float newBonus = Mathf.Max(0f, CurrentBonusMaxHealth + addHealth);
                 float actualAdd = newBonus - CurrentBonusMaxHealth;
 
                 if (IsSpawned)
@@ -407,10 +473,10 @@ namespace Hellfire.Player
                 statModified = true;
             }
 
-            // 2. Tăng Giáp
-            if (addArmor > 0f && CurrentArmor < MaxArmorCap)
+            // 2. Tăng Giáp (không giới hạn trần, chỉ đảm bảo >= 0f)
+            if (addArmor > 0f)
             {
-                float newArmor = Mathf.Min(MaxArmorCap, CurrentArmor + addArmor);
+                float newArmor = Mathf.Max(0f, CurrentArmor + addArmor);
                 if (IsSpawned)
                 {
                     Armor.Value = newArmor;
@@ -419,8 +485,8 @@ namespace Hellfire.Player
                 statModified = true;
             }
 
-            // 3. Tăng Tốc độ chạy
-            if (addSpeed > 0f && CurrentMoveSpeedMultiplier < MaxSpeedMultiplierCap)
+            // 3. Tăng Tốc độ chạy (giữ trần MaxSpeedMultiplierCap, vượt lố sẽ clamp xuống đúng Max)
+            if (addSpeed > 0f && !IsMoveSpeedMaxed)
             {
                 float newSpeed = Mathf.Min(MaxSpeedMultiplierCap, CurrentMoveSpeedMultiplier + addSpeed);
                 if (IsSpawned)
@@ -434,7 +500,7 @@ namespace Hellfire.Player
             if (statModified)
             {
                 NotifyStatsChanged();
-                Debug.Log($"[PlayerStats] Đã nâng cấp chỉ số cho Client {OwnerClientId}: +HP={CurrentBonusMaxHealth}/{MaxBonusHealthCap}, Armor={CurrentArmor}/{MaxArmorCap}, Speed={CurrentMoveSpeedMultiplier:F2}x");
+                Debug.Log($"[PlayerStats] Đã nâng cấp chỉ số cho Client {OwnerClientId}: +HP={CurrentBonusMaxHealth}, Armor={CurrentArmor}, Speed={CurrentMoveSpeedMultiplier:F2}x/{MaxSpeedMultiplierCap:F2}x");
             }
 
             return statModified;

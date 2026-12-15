@@ -176,6 +176,31 @@ namespace Hellfire.UI
 
         public bool HasInteractPromptUI => _interactPromptText != null;
 
+        [Header("Crystal Toast (Zero-GC)")]
+        [SerializeField] private RectTransform _crystalToastRoot;
+        [SerializeField] private CanvasGroup _crystalToastCanvasGroup;
+        [SerializeField] private GameObject _crystalGreenGroup;
+        [SerializeField] private TextMeshProUGUI _crystalGreenAmountText;
+        [SerializeField] private GameObject _crystalRedGroup;
+        [SerializeField] private TextMeshProUGUI _crystalRedAmountText;
+        [SerializeField] private TextMeshProUGUI _crystalSourceText;
+        [SerializeField] private AudioClip _crystalPickupSfx;
+
+        private const float CrystalToastHoldSeconds = 2.5f;
+        private const float CrystalToastFadeSeconds = 0.4f;
+        private const float CrystalToastPopSeconds = 0.16f;
+        private int _pendingGreenCrystals;
+        private int _pendingRedCrystals;
+        private float _toastHoldTimer;
+        private float _toastFadeTimer;
+        private float _toastPopTimer;
+        private Hellfire.Player.CrystalRewardSource _activeToastSource;
+        private AudioSource _crystalAudioSource;
+
+        private const string SourceLabelChest = "• Mở Rương";
+        private const string SourceLabelBossChest = "• Rương Boss";
+        private const string SourceLabelBoss = "• Hạ Boss";
+
         public RectTransform TeamRosterRoot => _teamRosterRoot;
         public TeammateHUDWidget[] TeammateWidgets => _teammateWidgets;
         public event Action DebugHealthPreviewModeChanged;
@@ -328,6 +353,126 @@ namespace Hellfire.UI
 
             _dashReadySprite = Resources.Load<Sprite>("GUI_Parts/Gui_parts/lil_roundframe_ready");
             _dashCooldownSprite = Resources.Load<Sprite>("GUI_Parts/Gui_parts/lil_roundframe");
+
+            if (_crystalToastCanvasGroup != null)
+            {
+                _crystalToastCanvasGroup.alpha = 0f;
+                _crystalToastCanvasGroup.interactable = false;
+                _crystalToastCanvasGroup.blocksRaycasts = false;
+            }
+        }
+
+        private void OnEnable()
+        {
+            Hellfire.Player.PlayerStats.OnLocalCrystalRewardReceived += HandleLocalCrystalRewardReceived;
+        }
+
+        private void OnDisable()
+        {
+            Hellfire.Player.PlayerStats.OnLocalCrystalRewardReceived -= HandleLocalCrystalRewardReceived;
+        }
+
+        private void Update()
+        {
+            UpdateCrystalToast(Time.unscaledDeltaTime);
+        }
+
+        private void HandleLocalCrystalRewardReceived(int greenAmount, int redAmount, Hellfire.Player.CrystalRewardSource source)
+        {
+            if (_crystalToastCanvasGroup == null) return;
+            if (greenAmount <= 0 && redAmount <= 0) return;
+
+            _pendingGreenCrystals += Mathf.Max(0, greenAmount);
+            _pendingRedCrystals += Mathf.Max(0, redAmount);
+
+            if (_crystalGreenGroup != null) _crystalGreenGroup.SetActive(_pendingGreenCrystals > 0);
+            if (_crystalGreenAmountText != null && _pendingGreenCrystals > 0)
+            {
+                _crystalGreenAmountText.SetText("+{0}", _pendingGreenCrystals);
+            }
+
+            if (_crystalRedGroup != null) _crystalRedGroup.SetActive(_pendingRedCrystals > 0);
+            if (_crystalRedAmountText != null && _pendingRedCrystals > 0)
+            {
+                _crystalRedAmountText.SetText("+{0}", _pendingRedCrystals);
+            }
+
+            // Ưu tiên giữ nhãn nguồn cao nhất khi đang cộng dồn (Boss > BossChest > Chest)
+            if ((byte)source > (byte)_activeToastSource)
+            {
+                _activeToastSource = source;
+            }
+
+            if (_crystalSourceText != null)
+            {
+                string label = GetCrystalSourceLabel(_activeToastSource);
+                bool hasLabel = !string.IsNullOrEmpty(label);
+                if (_crystalSourceText.gameObject.activeSelf != hasLabel)
+                {
+                    _crystalSourceText.gameObject.SetActive(hasLabel);
+                }
+                if (hasLabel)
+                {
+                    _crystalSourceText.SetText(label);
+                }
+            }
+
+            _toastHoldTimer = CrystalToastHoldSeconds;
+            _toastFadeTimer = CrystalToastFadeSeconds;
+            _toastPopTimer = CrystalToastPopSeconds;
+            _crystalToastCanvasGroup.alpha = 1f;
+
+            if (_crystalToastRoot != null)
+            {
+                _crystalToastRoot.localScale = new Vector3(1.12f, 1.12f, 1f);
+            }
+
+            if (_crystalPickupSfx != null)
+            {
+                if (_crystalAudioSource == null) _crystalAudioSource = GetComponentInParent<AudioSource>();
+                if (_crystalAudioSource != null) _crystalAudioSource.PlayOneShot(_crystalPickupSfx, 0.85f);
+            }
+        }
+
+        private void UpdateCrystalToast(float deltaTime)
+        {
+            if (_crystalToastCanvasGroup == null || _crystalToastCanvasGroup.alpha <= 0f) return;
+
+            if (_toastPopTimer > 0f && _crystalToastRoot != null)
+            {
+                _toastPopTimer = Mathf.Max(0f, _toastPopTimer - deltaTime);
+                float t = 1f - (_toastPopTimer / CrystalToastPopSeconds);
+                float s = Mathf.Lerp(1.12f, 1f, t);
+                _crystalToastRoot.localScale = new Vector3(s, s, 1f);
+            }
+
+            if (_toastHoldTimer > 0f)
+            {
+                _toastHoldTimer -= deltaTime;
+                return;
+            }
+
+            _toastFadeTimer -= deltaTime;
+            float alpha = CrystalToastFadeSeconds > 0f ? Mathf.Clamp01(_toastFadeTimer / CrystalToastFadeSeconds) : 0f;
+            _crystalToastCanvasGroup.alpha = alpha;
+
+            if (alpha <= 0f)
+            {
+                _pendingGreenCrystals = 0;
+                _pendingRedCrystals = 0;
+                _activeToastSource = Hellfire.Player.CrystalRewardSource.None;
+            }
+        }
+
+        private static string GetCrystalSourceLabel(Hellfire.Player.CrystalRewardSource source)
+        {
+            switch (source)
+            {
+                case Hellfire.Player.CrystalRewardSource.Boss: return SourceLabelBoss;
+                case Hellfire.Player.CrystalRewardSource.BossChest: return SourceLabelBossChest;
+                case Hellfire.Player.CrystalRewardSource.Chest: return SourceLabelChest;
+                default: return null;
+            }
         }
 
         /// <summary>
