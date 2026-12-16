@@ -141,6 +141,28 @@ namespace Hellfire.UI
             }
         }
 
+        /// <summary>
+        /// Điều phối tập trung trạng thái con trỏ chuột: không bao giờ khóa chuột nếu vẫn còn modal đang mở.
+        /// </summary>
+        public static void RequestCursorState(bool lockCursor)
+        {
+            if (lockCursor && IsAnyModalOpen)
+            {
+                ApplyCursorUnlockedImmediate();
+                return;
+            }
+
+            if (lockCursor)
+            {
+                if (Instance != null) Instance.OnModalClosed(true);
+                else ApplyCursorLockedImmediate();
+            }
+            else
+            {
+                ApplyCursorUnlockedImmediate();
+            }
+        }
+
         private static void ApplyCursorLockedImmediate()
         {
             if (PlayerMovement.LocalInstance != null)

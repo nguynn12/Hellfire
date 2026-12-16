@@ -504,7 +504,7 @@ namespace Hellfire.UI
                 }
                 else if (lockCursorAfterClose)
                 {
-                    Cursor.lockState = CursorLockMode.Locked;
+                    UIHudRoot.RequestCursorState(true);
                     Cursor.visible = false;
                     SetPlayerMovementLookEnabled(true);
                     var pm = PlayerMovement.LocalInstance != null

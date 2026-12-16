@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace Hellfire.UI
 {
     [DisallowMultipleComponent]
-    public class MainMenuUI : MonoBehaviour
+    public partial class MainMenuUI : MonoBehaviour
     {
         [Header("Main Panel Buttons")]
         [SerializeField] private Button _mainHostButton;

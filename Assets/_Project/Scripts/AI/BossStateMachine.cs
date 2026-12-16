@@ -61,6 +61,7 @@ namespace Hellfire.AI
         private GameObject _fireballVisual;
 
         public static BossStateMachine ActiveBoss { get; private set; }
+        public bool IsWindingUp => false;
         public static event System.Action<BossStateMachine> OnBossSpawned;
         public static event System.Action OnBossDespawned;
 

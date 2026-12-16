@@ -758,6 +758,23 @@ MonoBehaviour:
   _regenPerSecond: 18
   _regenDelay: 1.2
   _exhaustedRecoveryThreshold: 0.2
+--- !u!114 &9105000000000005002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c8a4f12e7b54d90a2f1c6e8b9d40215, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerInteractor
+  _interactRange: 3
+  _interactLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967099
+  _interactKey: 101
 --- !u!1 &6457979424595455948
 GameObject:
   m_ObjectHideFlags: 0
@@ -927,20 +944,3 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 3561115342869051095, guid: 85281da10ca610246be2780eb809a963, type: 3}
   m_PrefabInstance: {fileID: 663005202859702531}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &9105000000000005002
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3990227018134108929}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3c8a4f12e7b54d90a2f1c6e8b9d40215, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerInteractor
-  _interactRange: 3
-  _interactLayerMask:
-    serializedVersion: 2
-    m_Bits: 4294967099
-  _interactKey: 101

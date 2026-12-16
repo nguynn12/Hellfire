@@ -84,6 +84,7 @@ namespace Hellfire.Combat
 
         public float MaxHealth => MaxHealthValue;
         public float BaseArmor => _baseArmor;
+        public float RunArmor { get; set; }
         public bool IsPlayer => _isPlayer;
 
         // Local Events

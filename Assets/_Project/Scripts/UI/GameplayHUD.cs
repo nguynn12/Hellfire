@@ -1456,7 +1456,7 @@ namespace Hellfire.UI
                 }
                 else
                 {
-                    Cursor.lockState = CursorLockMode.Locked;
+                    UIHudRoot.RequestCursorState(true);
                     Cursor.visible = false;
                 }
             }
@@ -1487,7 +1487,7 @@ namespace Hellfire.UI
             }
             else
             {
-                Cursor.lockState = CursorLockMode.Locked;
+                UIHudRoot.RequestCursorState(true);
                 Cursor.visible = false;
             }
 

@@ -170,7 +170,7 @@ namespace Hellfire.AI
                         hitboxType = hitboxId.Type;
                     }
 
-                    damageable.TakeDamage(_damage, hitboxType, _attackerId);
+                    damageable.TakeDamage(new DamagePayload(_damage, 0f, hitboxType, _attackerId));
                 }
             }
 

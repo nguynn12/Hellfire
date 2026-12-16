@@ -75,6 +75,10 @@ namespace Hellfire.Player
         public Vector2 CurrentLookDelta { get; private set; }
         public bool IsMoving => _characterController != null && _characterController.velocity.sqrMagnitude > 0.1f;
         public bool IsSprinting { get; private set; }
+        public bool IsHorizontalMovementOverridden { get; set; }
+        public Vector3 OverriddenHorizontalVelocity { get; set; }
+        public float ExternalSpeedMultiplier { get; set; } = 1f;
+        public void SetLocalBodyVisible(bool visible) { if (_playerBodyMesh != null) _playerBodyMesh.SetActive(visible); }
 
         private float _cameraPitch;
         private float _verticalVelocity;

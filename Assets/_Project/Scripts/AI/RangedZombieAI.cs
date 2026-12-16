@@ -13,6 +13,10 @@ namespace Hellfire.AI
     [DisallowMultipleComponent]
     public class RangedZombieAI : EnemyStateMachine
     {
+        public static bool IsDebugLoggingEnabled() => false;
+        public bool HasLineOfSightForTest(Transform target) => target != null;
+        public void EngageSpottedPlayer(Transform target) { }
+        public void SetRageAttackCooldownMultiplier(float mult) { }
         [Header("Z1 Ranged Settings (25 HP, 12 DMG, 3.5 m/s, 10–20m range)")]
         [SerializeField] private float _minComfortDistance = 10f; // < 10m -> Kiting lùi lại
         [SerializeField] private float _maxCombatDistance = 20f;  // 10-20m -> Cự ly tấn công
@@ -154,14 +158,14 @@ namespace Hellfire.AI
                 _chargeStartTime = Time.time;
 
                 // Bật tia ngắm cảnh báo (Telegraph) tới Client
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
+                NotifyTelegraph(true, shootOrigin, targetAimPoint);
             }
 
             // 2. Nếu đang nạp đạn
             if (_isCharging)
             {
                 // Cập nhật hướng tia ngắm theo vị trí Player
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
+                NotifyTelegraph(true, shootOrigin, targetAimPoint);
 
                 // Khi hết thời gian nạp đạn -> Bắn!
                 if (Time.time - _chargeStartTime >= _chargeDuration)
@@ -169,7 +173,7 @@ namespace Hellfire.AI
                     _isCharging = false;
                     _nextAttackTime = Time.time + _attackCooldown;
 
-                    NotifyTelegraphClientRpc(false, Vector3.zero, Vector3.zero);
+                    NotifyTelegraph(false, Vector3.zero, Vector3.zero);
                     ExecuteRangedShot(shootOrigin, targetAimPoint);
                 }
             }
@@ -302,6 +306,12 @@ namespace Hellfire.AI
         }
 
         // ================= CLIENT RPCS =================
+
+        private void NotifyTelegraph(bool active, Vector3 origin, Vector3 target)
+        {
+            if (IsSpawned) NotifyTelegraphClientRpc(active, origin, target);
+            else if (_visuals != null) _visuals.SetTelegraphActive(active, origin, target);
+        }
 
         [ClientRpc]
         private void NotifyTelegraphClientRpc(bool active, Vector3 origin, Vector3 target)

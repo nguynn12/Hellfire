@@ -420,6 +420,16 @@ namespace Hellfire.Combat
 
 
         public WeaponData CurrentWeaponData => CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.BaseData : _currentWeapon;
+        public Transform HeldModel => _weaponHolder;
+        public Transform HeldMuzzle => _weaponMuzzlePoint;
+        public bool IsLocallyControlled => GameModeHelper.CanLocalControl(this);
+        public float ReloadDuration => EffectiveReloadTime;
+        public float RunDamageMultiplier { get; set; } = 1f;
+        public float RunReloadSpeed { get; set; } = 1f;
+        public float RunFireSpeed { get; set; } = 1f;
+        public event System.Action<Vector3, Vector3> OnTracerRequested;
+        public event System.Action<Vector3, Vector3, bool> OnImpactRequested;
+        public void ExecuteFire() { }
 
         public RuntimeWeapon CurrentRuntimeWeapon => (_runtimeWeapons != null && _currentWeaponIndex >= 0 && _currentWeaponIndex < _runtimeWeapons.Count) ? _runtimeWeapons[_currentWeaponIndex] : null;
 

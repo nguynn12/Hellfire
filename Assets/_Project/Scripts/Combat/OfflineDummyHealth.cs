@@ -53,6 +53,11 @@ namespace Hellfire.Combat
             if (_currentHealth <= 0f) _currentHealth = _maxHealth;
         }
 
+        public void TakeDamage(DamagePayload payload)
+        {
+            TakeDamage(payload.RawDamage, payload.Hitbox, payload.AttackerClientId);
+        }
+
         public void TakeDamage(float damage, HitboxType hitboxType, ulong attackerClientId)
         {
             if (_isDead || damage <= 0f) return;

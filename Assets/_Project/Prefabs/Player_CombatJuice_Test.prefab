@@ -241,9 +241,13 @@ MonoBehaviour:
   _mouseSensitivity: 2
   _pitchClampMin: -85
   _pitchClampMax: 85
-  _isOnlineMode: 0
   _playerBodyLayerName: PlayerBody
   _viewmodelLayerName: Viewmodel
+  _playerStamina: {fileID: 0}
+  _useStaminaForSprint: 1
+  _sprintStaminaCostPerSec: 22
+  _useStaminaForJump: 1
+  _jumpStaminaCost: 12
 --- !u!114 &1598733093233307927
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -290,18 +294,27 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponController
   ShowTopMostFoldoutHeaderGroup: 1
+  _weaponCatalog: []
   _currentWeapon: {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
   _availableWeapons:
   - {fileID: 11400000, guid: b6db7b6e3d7a32145a8263424cc1968f, type: 2}
   - {fileID: 11400000, guid: 4c9280da51c842340ad9576dbe64bec3, type: 2}
   - {fileID: 11400000, guid: b64ece583e317f6478ceaf94718915a1, type: 2}
   - {fileID: 11400000, guid: 46356dd8fbaaa034c900df6be4e77b6a, type: 2}
+  _starterPistolData: {fileID: 0}
+  _itemPickupPrefab: {fileID: 0}
+  _startWithTwoWeaponsForTest: 1
+  _secondaryTestWeapon: {fileID: 0}
   _playerCamera: {fileID: 0}
+  _weaponHolder: {fileID: 0}
+  _worldWeaponHolder: {fileID: 0}
   _weaponMuzzlePoint: {fileID: 0}
   _playerHealth: {fileID: 0}
   _audioSource: {fileID: 0}
+  _remoteAudioSource: {fileID: 0}
   _tracerDuration: 0.05
-  _maxAllowedShootOriginDistance: 3
+  _enableFirePushback: 0
+  _defaultCameraFov: 90
 --- !u!82 &3759511027178200640
 AudioSource:
   m_ObjectHideFlags: 0
@@ -726,8 +739,8 @@ Camera:
     y: 0
     width: 1
     height: 1
-  near clip plane: 0.05
-  far clip plane: 1000
+  near clip plane: 0.1
+  far clip plane: 500
   field of view: 90
   orthographic: 0
   orthographic size: 5

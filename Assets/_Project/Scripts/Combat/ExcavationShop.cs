@@ -151,7 +151,7 @@ namespace Hellfire.Combat
                 movement.SetCursorLock(previousLock == CursorLockMode.Locked);
             }
             if (weapon != null) weapon.enabled = true;
-            Cursor.lockState = previousLock;
+            Hellfire.UI.UIHudRoot.RequestCursorState(previousLock == CursorLockMode.Locked);
             Cursor.visible = previousCursor;
         }
 

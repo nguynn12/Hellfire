@@ -148,7 +148,7 @@ namespace Hellfire.UI
                 _panelRoot.SetActive(false);
             }
 
-            Cursor.lockState = CursorLockMode.Locked;
+            UIHudRoot.RequestCursorState(true);
             Cursor.visible = false;
             SetPlayerMovementLookEnabled(true);
 

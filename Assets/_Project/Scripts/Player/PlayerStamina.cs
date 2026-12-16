@@ -46,6 +46,28 @@ namespace Hellfire.Player
         public float CurrentStamina => _currentStamina;
         public float NormalizedStamina => MaxStamina > 0f ? Mathf.Clamp01(_currentStamina / MaxStamina) : 0f;
         public bool IsExhausted => _isExhausted;
+        public bool CanSprint => !_isExhausted && _currentStamina > 0.01f;
+        public bool CanSlide => !_isExhausted && _currentStamina >= 15f;
+        public void ResetStamina() { _currentStamina = MaxStamina; _isExhausted = false; }
+
+        public bool DrainSprintStamina(float amount)
+        {
+            if (amount <= 0f) return true;
+            if (_isExhausted || _currentStamina <= 0.01f) return false;
+            _currentStamina = Mathf.Max(0f, _currentStamina - amount);
+            _consumedThisFrame = true;
+            if (_currentStamina <= 0.01f) _isExhausted = true;
+            return true;
+        }
+
+        public bool TryConsumeSlideCost(float cost = 15f)
+        {
+            if (_isExhausted || _currentStamina < cost) return false;
+            _currentStamina = Mathf.Max(0f, _currentStamina - cost);
+            _consumedThisFrame = true;
+            if (_currentStamina <= 0.01f) _isExhausted = true;
+            return true;
+        }
 
         /// <summary>
         /// Sự kiện thông báo cho HUD khi Stamina thay đổi >= 0.01f hoặc đổi trạng thái kiệt sức (current, max, isExhausted).

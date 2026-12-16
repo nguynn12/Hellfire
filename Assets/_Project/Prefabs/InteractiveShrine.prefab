@@ -289,18 +289,18 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   _shrineId: 1
   _shrineType: 0
-  _shrineName: "Blessing Shrine"
+  _shrineName: Blessing Shrine
   _interactionDistance: 3
   _promptText: {fileID: 7839874199373391742}
   _flameVisual: {fileID: 4508283589535583063}
   _shrineLight: {fileID: 3051141530383767563}
-  _shrineRenderer: {fileID: 2293864501956647611}
-  _usedColor: {r: 0.3, g: 0.3, b: 0.3, a: 1}
   _glowController: {fileID: 0}
   _autoColorByType: 1
   _activeGlowColor: {r: 0.2, g: 0.8, b: 1, a: 1}
   _audioSource: {fileID: 7568226866933920923}
   _interactSound: {fileID: 0}
+  _enableFirstOpenBounty: 1
+  _firstOpenBountyAmount: 2
 --- !u!1 &4508283589535583063
 GameObject:
   m_ObjectHideFlags: 0
@@ -497,7 +497,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "Interact [E]"
+  m_text: 'Interact [E]'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4b8e8f766dfe14c1b81ff859b222d750, type: 2}
   m_sharedMaterial: {fileID: 2850530696213732360, guid: 4b8e8f766dfe14c1b81ff859b222d750, type: 2}
