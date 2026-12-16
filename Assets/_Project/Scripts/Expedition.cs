@@ -11,6 +11,7 @@ namespace Hellfire
     // A solo campaign uses a private host. Zero leaves the original LAN flow untouched.
     public sealed class Expedition : MonoBehaviour
     {
+        public const string CoopMine = "Floor01Coop";
         public const string Lava = "Floor02";
         public const string Ice = "Floor03";
         public static string PlayScene(string fallback) => Stage == 2 ? Lava : Stage == 3 ? Ice : fallback;
@@ -107,7 +108,7 @@ namespace Hellfire
             else LeaveMine(false);
         }
 
-        public static void NextDungeon() { Stage = 3; }
+
         public static void End() { Stage = 0; }
 
         Texture2D loadingArt;
@@ -119,7 +120,7 @@ namespace Hellfire
             if (!loadingArt) loadingArt = Resources.Load<Texture2D>("HellfireUI/Gate");
             if (loadingArt) GUI.DrawTexture(area,loadingArt,ScaleMode.ScaleAndCrop);
             FloorHud.Text(new Rect(Screen.width*.07f,Screen.height*.44f,Screen.width*.7f,80),
-                Stage == 2 ? "02   /   LAVA EMBER" : "03   /   FROZEN MIST", Mathf.RoundToInt(Screen.height*.055f),FloorHud.Gold);
+                Stage == 2 ? "02   /   LAVA EMBER + FROZEN MIST" : "03   /   FROZEN MIST", Mathf.RoundToInt(Screen.height*.055f),FloorHud.Gold);
         }
     }
 }

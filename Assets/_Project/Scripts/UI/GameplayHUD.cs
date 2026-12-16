@@ -886,7 +886,7 @@ namespace Hellfire.UI
                 {
                     _victoryReturnButton.gameObject.SetActive(isHost);
                     if (Expedition.Stage >= 2 && _victoryReturnButton.GetComponentInChildren<TMP_Text>(true) is { } label)
-                        label.text = Expedition.Stage == 2 ? "FROZEN MIST   >" : "MAIN MENU";
+                        label.text = "MAIN MENU";
                 }
 
                 if (_victoryWaitingText != null) _victoryWaitingText.gameObject.SetActive(!isHost);
@@ -1177,6 +1177,7 @@ namespace Hellfire.UI
 
         private void HandleAmmoDetailsChanged(int currentAmmo, int magSize, int reserveAmmo)
         {
+            if (!_playerHud) RefreshCompactWeaponHud();
             if (_playerHud != null)
                 _playerHud.UpdateWeaponAmmoText(currentAmmo, magSize, reserveAmmo,
                     _localWeaponController != null && _localWeaponController.IsReloading);
@@ -1187,10 +1188,27 @@ namespace Hellfire.UI
             RefreshWeaponHudSnapshot();
         }
 
+        // The authored floor uses two TMP labels without the optional PlayerHUD prefab.
+        private void RefreshCompactWeaponHud()
+        {
+            var controller = _localWeaponController;
+            var data = controller ? controller.CurrentWeaponData : null;
+            if (_weaponNameText) _weaponNameText.SetText(data ? data.WeaponName : "---");
+            if (!_ammoText) return;
+            if (!data) _ammoText.SetText("0 / 0");
+            else if (controller.IsReloading) _ammoText.SetText("RELOAD");
+            else _ammoText.SetText("{0} / {1}", controller.CurrentAmmo, controller.CurrentMagSize);
+        }
+
         private void RefreshWeaponHudSnapshot()
         {
             if (_playerHud == null) AutoResolveReferences();
-            if (_playerHud == null || _localWeaponController == null) return;
+            if (!_playerHud)
+            {
+                RefreshCompactWeaponHud();
+                return;
+            }
+            if (!_localWeaponController) return;
 
             var weaponData = _localWeaponController.CurrentWeaponData;
             int slotIndex = _localWeaponController.CurrentWeaponIndex;
@@ -1283,8 +1301,8 @@ namespace Hellfire.UI
         }
 
         private void HandleReloadStateChanged(bool isReloading)
-
         {
+            if (!_playerHud) RefreshCompactWeaponHud();
 
             if (_localWeaponController != null && _playerHud != null)
             {

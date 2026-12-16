@@ -10,7 +10,7 @@ using UnityEngine;
 namespace ExcavationGame.Combat
 {
     [DisallowMultipleComponent]
-    public class Health : NetworkBehaviour, IDamageable
+    public class Health : NetworkBehaviour, IDamageable, Hellfire.Combat.IDamageable
     {
         [Header("Health Settings")]
         [SerializeField] private float _maxHealth = 100f;
@@ -58,6 +58,14 @@ namespace ExcavationGame.Combat
         float IDamageable.CurrentHealthValue => CurrentHealth.Value;
         float IDamageable.MaxHealthValue => _maxHealth;
         bool IDamageable.IsPlayerTarget => _isPlayer;
+
+        bool Hellfire.Combat.IDamageable.IsDead => IsDead.Value;
+        bool Hellfire.Combat.IDamageable.IsDowned => IsDowned.Value;
+        float Hellfire.Combat.IDamageable.CurrentHealthValue => CurrentHealth.Value;
+        float Hellfire.Combat.IDamageable.MaxHealthValue => _maxHealth;
+        bool Hellfire.Combat.IDamageable.IsPlayerTarget => _isPlayer;
+        void Hellfire.Combat.IDamageable.TakeDamage(Hellfire.Combat.DamagePayload hit)
+            => TakeDamage(hit.RawDamage, HitboxType.Torso, hit.AttackerClientId);
 
         public float RunArmor { get; set; }
         public float MaxHealth => _maxHealth;
@@ -153,6 +161,11 @@ namespace ExcavationGame.Combat
                 return;
             }
 
+            if (_isPlayer && TryGetComponent<Hellfire.Combat.Health>(out var shared))
+            {
+                shared.TakeDamage(damage, Hellfire.Combat.HitboxType.Torso, attackerClientId);
+                return;
+            }
             if (IsInvulnerable || IsDead.Value || damage <= 0f)
             {
                 return;

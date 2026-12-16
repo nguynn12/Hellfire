@@ -34,7 +34,7 @@ namespace Hellfire.Combat
 
     [DisallowMultipleComponent]
 
-    public class WeaponController : NetworkBehaviour
+    public partial class WeaponController : NetworkBehaviour
 
     {
 
@@ -324,7 +324,7 @@ namespace Hellfire.Combat
 
                 float buffMult = _buffManager != null ? _buffManager.DamageMultiplier : 1.0f;
 
-                return _currentWeapon.BaseDamage * levelMult * GlobalDamageMultiplier * buffMult;
+                return _currentWeapon.BaseDamage * levelMult * GlobalDamageMultiplier * OperatorPower * buffMult;
 
             }
 
@@ -593,9 +593,11 @@ namespace Hellfire.Combat
                     _currentAmmo = starter.MagSize;
 
                     // [TEST LOADOUT] Lắp tạm khẩu thứ 2 vào Slot 2 (đầy đạn) để test chuyển đổi viền vàng WeaponSlot_1 <-> WeaponSlot_2
-                    if (_startWithTwoWeaponsForTest)
+                    if (Expedition.Stage == 2 || _startWithTwoWeaponsForTest)
                     {
-                        WeaponData secondary = ResolveSecondaryTestWeapon(starter);
+                        WeaponData secondary = Expedition.Stage == 2
+                            ? _weaponCatalog.Find(w => w && w.WeaponId == "rifle") ?? ResolveSecondaryTestWeapon(starter)
+                            : ResolveSecondaryTestWeapon(starter);
                         if (secondary != null)
                         {
                             _availableWeapons.Add(secondary);
@@ -828,9 +830,12 @@ namespace Hellfire.Combat
 
             HandleWeaponSwitching();
 
-            HandleReloading();
-
-            HandleAttackInput();
+            AdvanceDraw();
+            if (_pendingSlot < 0 && _drop <= 0f)
+            {
+                HandleReloading();
+                HandleAttackInput();
+            }
 
             HandleRecoilRecovery();
 
@@ -950,10 +955,22 @@ namespace Hellfire.Combat
 
             if (_currentViewmodelInstance != null && _currentWeapon != null)
             {
-                Vector3 basePos = Vector3.Lerp(_currentWeapon.ViewmodelOffset, _currentWeapon.AdsOffset, _currentAdsFactor);
+                Vector3 basePos = Vector3.Lerp(_currentWeapon.ViewmodelOffset + FloorViewOffset, _currentWeapon.AdsOffset, _currentAdsFactor);
                 Vector3 baseRot = _currentWeapon.ViewmodelRotation;
                 Vector3 motionOffset = (_currentSwayOffset + _bobOffset) * (1.0f - _currentAdsFactor * 0.75f);
 
+                if (FloorViewOffset != Vector3.zero)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, _drop);
+                    motionOffset += new Vector3(.045f, -.39f, -.075f) * t;
+                    baseRot += new Vector3(31f, -12f, -19f) * t;
+                    if (_isReloading)
+                    {
+                        var pose = WeaponPresentationMotion.Reload(_currentWeapon.WeaponId, ReloadProgress) + FloorReload.Presentation(_currentWeapon.WeaponId, ReloadProgress);
+                        motionOffset += pose.Position;
+                        baseRot += pose.Angles;
+                    }
+                }
                 _currentViewmodelInstance.transform.localPosition = basePos + _recoilOffset + motionOffset;
                 _currentViewmodelInstance.transform.localRotation = Quaternion.Euler(baseRot + _recoilRotation);
             }
@@ -1025,8 +1042,27 @@ namespace Hellfire.Combat
 
 
 
+        private int _pendingSlot = -1;
+        private float _drop;
+
+        private void AdvanceDraw()
+        {
+            bool lowering = _pendingSlot >= 0;
+            _drop = Mathf.MoveTowards(_drop, lowering ? 1f : 0f, Time.deltaTime / (lowering ? .23f : .32f));
+            if (!lowering || _drop < 1f) return;
+            int next = _pendingSlot;
+            _pendingSlot = -1;
+            ApplyLocalSlotSwitch(next, sendServerRpc: true, forceVisualRefresh: false);
+        }
+
         public void SwitchWeapon(int index)
         {
+            if (FloorViewOffset != Vector3.zero && ActiveVisual && !_isReloading)
+            {
+                if (index >= 0 && index < _availableWeapons.Count && _availableWeapons[index])
+                    _pendingSlot = index == _currentWeaponIndex ? -1 : index;
+                return;
+            }
             ApplyLocalSlotSwitch(index, sendServerRpc: true, forceVisualRefresh: false);
         }
 
@@ -1087,6 +1123,22 @@ namespace Hellfire.Combat
 
 
 
+        internal Vector3 FloorViewOffset { get; set; }
+        // Cosmetic pose in player space, independent of camera and world orientation.
+        public struct ArmPose : INetworkSerializeByMemcpy, System.IEquatable<ArmPose>
+        {
+            public Vector3 Position;
+            public Quaternion Rotation;
+            public float Reload;
+            public int Slot;
+            public bool Equals(ArmPose other) => Position.Equals(other.Position) && Rotation.Equals(other.Rotation)
+                && Reload.Equals(other.Reload) && Slot == other.Slot;
+        }
+        public NetworkVariable<ArmPose> SwatPose = new NetworkVariable<ArmPose>(
+            default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        internal Transform WorldVisual => _currentWorldModelInstance ? _currentWorldModelInstance.transform : null;
+        internal Transform ActiveVisual => _currentViewmodelInstance ? _currentViewmodelInstance.transform : null;
         private GameObject _currentViewmodelInstance;
 
         private GameObject _currentWorldModelInstance;
@@ -1196,6 +1248,7 @@ namespace Hellfire.Combat
             {
 
                 _currentViewmodelInstance = Instantiate(data.ViewmodelPrefab, _weaponHolder);
+                if (operatorOwner) AlignOperatorModel(_currentViewmodelInstance,data.WeaponId);
 
                 _currentViewmodelInstance.name = $"[Model]_{data.WeaponId}";
 
@@ -1367,6 +1420,7 @@ namespace Hellfire.Combat
             {
 
                 _currentWorldModelInstance = Instantiate(data.WorldModelPrefab, _worldWeaponHolder);
+                if (operatorOwner) AlignOperatorModel(_currentWorldModelInstance,data.WeaponId);
 
                 _currentWorldModelInstance.name = $"[WorldModel]_{data.WeaponId}";
 
@@ -1917,7 +1971,7 @@ namespace Hellfire.Combat
 
                 _reloadTimer -= Time.deltaTime;
 
-                if (_reloadTimer <= 0f)
+                if (_activeWeapon == null && _reloadTimer <= 0f)
 
                 {
 
@@ -2527,7 +2581,7 @@ namespace Hellfire.Combat
 
                     float attackDamage = rw.CalculateAttackDamage(
 
-                        GlobalDamageMultiplier,
+                        GlobalDamageMultiplier * OperatorPower,
 
                         GlobalAttackSpeedMultiplier,
 
@@ -3324,6 +3378,7 @@ namespace Hellfire.Combat
 
         private void HandleActiveWeaponReloadStarted()
         {
+            _reloadTimer = EffectiveReloadTime;
             _isReloading = true;
             OnReloadStateChanged?.Invoke(true);
             NotifyRemoteReloadAudio(true);

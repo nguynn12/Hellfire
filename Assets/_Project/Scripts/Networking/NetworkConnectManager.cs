@@ -30,7 +30,7 @@ namespace Hellfire.Networking
         public int MaxPlayers => _maxPlayers;
         public ushort CurrentPort => _currentPort;
         public string CurrentRoomName => _currentRoomName;
-        public string GameplaySceneName => Expedition.PlayScene(_gameplaySceneName);
+        public string GameplaySceneName => GameManager.Instance ? GameManager.Instance.GameplaySceneName : Expedition.PlayScene(_gameplaySceneName);
         public string DisconnectReason { get; private set; } = string.Empty;
 
         public event Action<ulong> OnPlayerConnected;

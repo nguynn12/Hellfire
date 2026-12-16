@@ -41,7 +41,9 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
-        public string GameplaySceneName => Expedition.PlayScene(_gameplaySceneName);
+        public NetworkVariable<bool> MineSelected = new NetworkVariable<bool>();
+        public NetworkVariable<int> MineGates = new NetworkVariable<int>();
+        public string GameplaySceneName => Expedition.PlayScene(MineSelected.Value ? Expedition.CoopMine : Expedition.Lava);
 
         public NetworkVariable<FixedString128Bytes> RoomDisplayName { get; } = new();
 
@@ -256,13 +258,8 @@ namespace Hellfire.Networking
             if (_returnSceneManager != null) return;
             if (Expedition.Stage >= 2)
             {
-                if (CurrentState.Value == GameState.Victory && Expedition.Stage == 2)
-                    Expedition.NextDungeon();
-                else
-                {
-                    NetworkConnectManager.Instance.Disconnect();
-                    return;
-                }
+                NetworkConnectManager.Instance.Disconnect();
+                return;
             }
             var sceneManager = NetworkManager.Singleton?.SceneManager;
             if (sceneManager != null)

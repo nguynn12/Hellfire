@@ -56,6 +56,17 @@ namespace Hellfire.UI
             RegisterButtonListeners();
             UpdateUI();
             InfernalLayouts.Lobby(GetComponentInParent<Canvas>().transform);
+            if (Expedition.Stage == 0 && _copyIpButton)
+            {
+                for (int i=0; i<3; i++)
+                {
+                    var choice = (PlayerIdentity.Operator)i;
+                    _operators[i] = Choice("Operator" + i, 44 + 176*i, -106, 168,
+                        () => OperatorDesk.Open(this, choice));
+                    _operators[i].interactable = OperatorKit.Installed(choice);
+                }
+                _mapChoice = Choice("SelectFloor", -304, -94, 322, ChooseNextFloor);
+            }
             InfernalTheme.Focus(NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer ? _startGameButton : _readyButton);
             AttachButtonFeedbacks();
 
@@ -218,8 +229,61 @@ namespace Hellfire.UI
                 GameManager.Instance.RoomDisplayName.OnValueChanged -= HandleRoomNameChanged;
         }
 
+        private readonly Button[] _operators = new Button[3];
+        private static readonly string[] OperatorNames = { "WINTER", "TACTICAL", "S.W.A.T." };
+        private Button _mapChoice;
+        private int _lastPick = -1;
+        private int _lastMap = -1;
+        private Button Choice(string id, float x, float y, float width, UnityEngine.Events.UnityAction callback)
+        {
+            var button = Instantiate(_copyIpButton, _copyIpButton.transform.parent);
+            button.name = id;
+            InfernalTheme.CardButton(button);
+            var rect = (RectTransform)button.transform;
+            rect.anchoredPosition = new Vector2(x, y);
+            rect.sizeDelta = new Vector2(width,50);
+            button.onClick = new Button.ButtonClickedEvent();
+            button.onClick.AddListener(callback);
+            button.gameObject.SetActive(true);
+            var label = button.GetComponentInChildren<TMP_Text>(true);
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 13;
+            label.fontSizeMax = 21;
+            return button;
+        }
+
+        public void ChooseNextFloor()
+        {
+            var game = GameManager.Instance;
+            if (game && game.IsServer && game.CurrentState.Value == GameState.Lobby)
+                game.MineSelected.Value = !game.MineSelected.Value;
+        }
+
         private void LateUpdate()
         {
+            if (_mapChoice && PlayerIdentity.LocalIdentity && GameManager.Instance)
+            {
+                var game = GameManager.Instance;
+                int pick = (int)PlayerIdentity.LocalIdentity.SelectedOperator.Value;
+                if (pick != _lastPick)
+                {
+                    _lastPick = pick;
+                    for (int i=0; i<3; i++)
+                    {
+                        var label = _operators[i].GetComponentInChildren<TMP_Text>(true);
+                        label.text = i == pick ? "[ " + OperatorNames[i] + " ]" : OperatorNames[i];
+                        label.color = i == pick ? new Color(1f,.76f,.39f) : Color.white;
+                    }
+                }
+                int map = game.MineSelected.Value ? 1 : 2;
+                if (_lastMap != map)
+                {
+                    _lastMap = map;
+                    _mapChoice.interactable = game.IsServer;
+                    string floor = map == 1 ? "01   /   MINE" : "02   /   FIRE + ICE";
+                    _mapChoice.GetComponentInChildren<TMP_Text>(true).text = game.IsServer ? "MAP    " + floor + "   >" : floor;
+                }
+            }
             if (!_playerSlotsDirty) return;
             _playerSlotsDirty = false;
             UpdatePlayerSlots();
@@ -402,6 +466,7 @@ namespace Hellfire.UI
             for (int i = 0; i < _playerSlotTexts.Count; i++)
             {
                 if (_playerSlotTexts[i] == null) continue;
+                if (i >= maxPlayers) { _playerSlotTexts[i].gameObject.SetActive(false); continue; }
 
                 if (i < connectedCount)
                 {
@@ -425,7 +490,7 @@ namespace Hellfire.UI
                         string youTag = isLocal ? " (You)" : "";
 
                         // Format chuẩn: Slot N: [Số] Tên [Trạng thái] (Mục 16.1)
-                        _playerSlotTexts[i].text = $"<color={hex}>[{number}]</color>   <b>{playerName}</b>   {statusTag}{youTag}";
+                        _playerSlotTexts[i].text = $"<color={hex}>[{number}]</color>   <b>{playerName}</b>   {statusTag}{youTag}  {OperatorNames[(int)identity.SelectedOperator.Value]}";
                         _playerSlotTexts[i].color = Color.white;
                     }
                     else
@@ -498,7 +563,7 @@ namespace Hellfire.UI
                 return;
             }
 
-            var playScene = Expedition.PlayScene(_gameplaySceneName);
+            var playScene = GameManager.Instance ? GameManager.Instance.GameplaySceneName : Expedition.PlayScene(_gameplaySceneName);
             var status = nm.SceneManager.LoadScene(playScene, LoadSceneMode.Single);
             if (status != SceneEventProgressStatus.Started)
             {
