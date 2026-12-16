@@ -1,0 +1,130 @@
+﻿=== [AUDIT START] TestMap_phuoc.unity ===
+
+--- 1. SCENE STRUCTURE, MISSING SCRIPTS, PREFABS & MATERIALS ---
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Player_Offline/PlayerBodyMesh' material 'Lit'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Player_Offline/CameraPivot/PlayerCamera/WeaponViewmodel/GunMesh' material 'Lit'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave2_Archer_1/Model' material 'M_EnemyArcher'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave2_Imp_1/Model' material 'M_EnemyImp'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/workbench.003' material 'Lit'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Material_Preview_Dummy' material 'Lit'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.055'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Steklo'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.003'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.028'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.029'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.024'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.030'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.027'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.008'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.002'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.016'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.019'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.005'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.011'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.032'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.004'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.012'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.015'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.006'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.009'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.020'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.001'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.033'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.014'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.007'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.017'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.010'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.022'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.048'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.057'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.051'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Lampa'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.044'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.054'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.036'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.040'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.042'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.041'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.049'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.050'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.052'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.053'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.034'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.037'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.038'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.043'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.056'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.026'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.031'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.039'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.035'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.045'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.047'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Material.046'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_05_WeaponWorkbenchHub/WeaponWorkbench/Model_Workbench/Cylinder.003' material 'Jija'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Boss_HellfireLord/Model' material 'M_BossHellfireLord'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave1_Ranged_1/Eye_Visor' material 'M_ArcherZombie_Test'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave1_Ranged_1/Model' material 'M_ArcherZombie_Test'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave1_Imp_2/Model' material 'M_EnemyImp'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave2_Brute_1/Model' material 'M_EnemyBrute'
+[WARNING] Missing _BaseMap on 'OfflinePlaytest_Entities/Wave1_Imp_1/Model' material 'M_EnemyImp'
+[WARNING] Missing _BaseMap on 'Dungeon_6Stage_Root/Stage_01_StartCorridor/Cube' material 'DarkSteel'
+[WARNING] Duplicate AudioListener: found 2
+[OK] EventSystem count: 0
+[SUMMARY] Objects=753, MissingScripts=0, MissingPrefabs=0, MissingMats=0, ErrorShaders=0, MissingBaseMaps=68
+
+--- 2. 6-STAGE DUNGEON, GATES, TRIGGERS & HEIGHTS ---
+[OK] Found 'Stage_01_StartCorridor' at (8.22, 0.00, 1.76)
+[OK] Found 'Connector_01' at (7.79, 0.00, 11.19)
+[OK] Found 'Stage_02_CombatRoom_1' at (7.79, 0.00, 28.93)
+[OK] Found 'Connector_02' at (7.79, 0.00, 48.03)
+[OK] Found 'Stage_03_StatsAltarHub' at (7.21, 0.00, 63.88)
+[OK] Found 'Connector_03' at (5.89, 0.00, 72.90)
+[OK] Found 'Stage_04_CombatRoom_2' at (6.26, 0.00, 89.55)
+[OK] Found 'Connector_04' at (6.42, 0.00, 108.36)
+[OK] Found 'Stage_05_WeaponWorkbenchHub' at (5.90, 0.00, 123.15)
+[OK] Found 'Connector_05' at (5.30, 0.00, 132.21)
+[OK] Found 'Stage_06_BossArena' at (5.30, 0.00, 152.95)
+[OK] RoomGate_01 starts OPEN (isLocked == false).
+[WARNING] RoomGate_01: sfxGateSlam is NULL.
+[WARNING] RoomGate_01: sfxGateOpen is NULL.
+[WARNING] RoomGate_01: sfxGateLockedBump is NULL.
+[WARNING] RoomGate_01: No BoxCollider with IsTrigger=true found for CharacterController bump.
+[OK] RoomGate_02 starts OPEN (isLocked == false).
+[WARNING] RoomGate_02: sfxGateSlam is NULL.
+[WARNING] RoomGate_02: sfxGateOpen is NULL.
+[WARNING] RoomGate_02: sfxGateLockedBump is NULL.
+[WARNING] RoomGate_02: No BoxCollider with IsTrigger=true found for CharacterController bump.
+[OK] RoomGate_03 starts OPEN (isLocked == false).
+[WARNING] RoomGate_03: sfxGateSlam is NULL.
+[WARNING] RoomGate_03: sfxGateOpen is NULL.
+[WARNING] RoomGate_03: sfxGateLockedBump is NULL.
+[WARNING] RoomGate_03: No BoxCollider with IsTrigger=true found for CharacterController bump.
+[OK] RoomGate_04 starts OPEN (isLocked == false).
+[WARNING] RoomGate_04: sfxGateSlam is NULL.
+[WARNING] RoomGate_04: sfxGateOpen is NULL.
+[WARNING] RoomGate_04: sfxGateLockedBump is NULL.
+[WARNING] RoomGate_04: No BoxCollider with IsTrigger=true found for CharacterController bump.
+[OK] RoomGate_05 starts OPEN (isLocked == false).
+[WARNING] RoomGate_05: sfxGateSlam is NULL.
+[WARNING] RoomGate_05: sfxGateOpen is NULL.
+[WARNING] RoomGate_05: sfxGateLockedBump is NULL.
+[WARNING] RoomGate_05: No BoxCollider with IsTrigger=true found for CharacterController bump.
+[ERROR] RoomEncounterTrigger_02: roomEnemies is EMPTY! Gates will lock permanently unless an external spawner calls NotifyRoomCleared().
+[WARNING] RoomEncounterTrigger_Boss: gatesToOpenOnClear is empty.
+[ERROR] RoomEncounterTrigger_Boss: roomEnemies is EMPTY! Gates will lock permanently unless an external spawner calls NotifyRoomCleared().
+[ERROR] RoomEncounterTrigger_01: roomEnemies is EMPTY! Gates will lock permanently unless an external spawner calls NotifyRoomCleared().
+[WARNING] Entity 'Player_Offline' not found.
+[OK] StatsAltar height OK (Y=0.00).
+[OK] WeaponWorkbench height OK (Y=0.00).
+[OK] Boss_HellfireLord height OK (Y=0.05).
+
+--- 3. CONNECTOR RAYCASTS & NAVMESH ---
+[OK] Connector_01 clear at Y=1.5m.
+[OK] Connector_02 clear at Y=1.5m.
+[OK] Connector_03 clear at Y=1.5m.
+[OK] Connector_04 clear at Y=1.5m.
+[OK] Connector_05 clear at Y=1.5m.
+[OK] NavMeshSurface 'NavMeshSurface' has NavMeshData 'NavMeshSurface'.
+[WARNING] Skipped NavMesh.CalculatePath (Player_Offline or Boss_HellfireLord missing).
+=== [AUDIT END] ===

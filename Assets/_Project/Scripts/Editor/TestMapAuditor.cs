@@ -17,6 +17,116 @@ public static class TestMapAuditor
     private const string ScenePath = "Assets/_Project/Scenes/TestMap_phuoc.unity";
     private const string ReportPath = "c:/School/LTG/Hellfire/audit_testmap_report.txt";
 
+    public static void SyncWallBrickMaterials()
+    {
+        Scene activeScene = SceneManager.GetActiveScene();
+        if (activeScene.path != ScenePath)
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            activeScene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        }
+
+        // 1. Find reference brick wall material from Stage_01_StartCorridor
+        Material refBrickMat = null;
+        GameObject stage1 = GameObject.Find("Stage_01_StartCorridor");
+        if (stage1 != null)
+        {
+            foreach (MeshRenderer mr in stage1.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                foreach (Material m in mr.sharedMaterials)
+                {
+                    if (m != null && !m.name.Contains("Floor") && !m.name.Contains("Roof"))
+                    {
+                        refBrickMat = m;
+                        break;
+                    }
+                }
+                if (refBrickMat != null) break;
+            }
+        }
+
+        if (refBrickMat == null)
+        {
+            Debug.LogError("[TestMapAuditor] Could not find reference brick Material in Stage_01_StartCorridor.");
+            return;
+        }
+
+        const string standardMatPath = "Assets/_Project/Art/Materials/CustomRooms/Mat_DungeonWall_Brick_Standard.mat";
+        Material standardMat = AssetDatabase.LoadAssetAtPath<Material>(standardMatPath);
+        if (standardMat == null)
+        {
+            standardMat = new Material(refBrickMat);
+            AssetDatabase.CreateAsset(standardMat, standardMatPath);
+            AssetDatabase.SaveAssets();
+        }
+
+        // Helper to apply material with scale-matched tiling
+        int updatedPrefabs = 0;
+        string[] prefabPaths = {
+            "Assets/_Project/Prefabs/Map/CustomRooms/Room_Combat_Rect.prefab",
+            "Assets/_Project/Prefabs/Map/CustomRooms/Room_Boss_Square.prefab",
+            "Assets/_Project/Prefabs/Map/CustomRooms/Connector_Doorway_4m.prefab"
+        };
+
+        foreach (string pPath in prefabPaths)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(pPath);
+            if (root == null) continue;
+            try
+            {
+                int count = ApplyBrickMaterialToChildren(root, standardMat, pPath);
+                if (count > 0)
+                {
+                    PrefabUtility.SaveAsPrefabAsset(root, pPath);
+                    updatedPrefabs++;
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        // Also update scene objects (e.g., Doorway_Blocker or overrides)
+        int updatedSceneObjs = 0;
+        string[] targetRoots = { "Stage_02_CombatRoom_1", "Stage_04_CombatRoom_2", "Stage_06_BossArena", "Connector_01", "Connector_02", "Connector_03", "Connector_04", "Connector_05", "Doorway_Blocker" };
+        foreach (string rName in targetRoots)
+        {
+            GameObject go = GameObject.Find(rName);
+            if (go != null) updatedSceneObjs += ApplyBrickMaterialToChildren(go, standardMat, "Scene");
+        }
+
+        EditorSceneManager.MarkSceneDirty(activeScene);
+        EditorSceneManager.SaveScene(activeScene);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"[TestMapAuditor] Synced brick wall material '{standardMatPath}' across {updatedPrefabs} prefabs and {updatedSceneObjs} scene renderers.");
+    }
+
+    private static int ApplyBrickMaterialToChildren(GameObject root, Material baseMat, string context)
+    {
+        int count = 0;
+        foreach (MeshRenderer mr in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            string n = mr.gameObject.name;
+            if (n.IndexOf("Floor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Roof", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Ceiling", StringComparison.OrdinalIgnoreCase) >= 0)
+                continue;
+
+            bool isWallOrPillar = n.IndexOf("Wall", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  n.IndexOf("Pillar", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  n.IndexOf("Column", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  n.IndexOf("Lintel", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  n.IndexOf("Blocker", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isWallOrPillar) continue;
+
+            mr.sharedMaterial = baseMat;
+            EditorUtility.SetDirty(mr);
+            count++;
+        }
+        return count;
+    }
+
     [MenuItem("Hellfire/Convert TestMap to Online")]
     public static void ConvertToOnline()
     {
