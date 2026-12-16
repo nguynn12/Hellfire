@@ -257,6 +257,8 @@ namespace Hellfire.Combat
 
             // 3. Hệ số giảm thương chính xác: DamageFactor = e^(-0.01053605 * EffectiveArmor) ~ (0.9)^(EffectiveArmor / 10)
             float damageFactor = Mathf.Exp(-0.01053605f * effectiveArmor);
+            if (_isPlayer && TryGetComponent<Hellfire.Player.PlayerIdentity>(out var identity) && identity.Shielded)
+                damageFactor *= .4f;
 
             // 4. Hệ số nhân vị trí trúng đòn Hitbox
             float hitboxMultiplier = 1.0f;

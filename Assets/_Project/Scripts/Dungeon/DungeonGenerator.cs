@@ -134,10 +134,10 @@ namespace Hellfire.Dungeon
                     throw new InvalidOperationException($"Invalid floor or duplicate cell on {room.name}");
                 var node = room.Read();
                 _activeGrid.AddRoom(node);
-                _roomArt.Add(room.Cell, BiomeArt(node, seed));
+                _roomArt.Add(room.Cell, room.Frozen ? _iceArt : BiomeArt(node, seed));
                 _roomGates[room.Cell] = new List<RoomGate>(room.GetComponentsInChildren<RoomGate>(true));
                 if (room.Kind == DungeonRoomType.Spawn) spawn = room;
-                if (room.Kind == DungeonRoomType.Boss) boss = room;
+                if (room.Kind == DungeonRoomType.Boss && !room.IntermediateBoss) boss = room;
             }
             if (!spawn || !boss) throw new InvalidOperationException("Each floor needs a spawn and a boss room.");
             _activeGrid.SetSpawnRoom(spawn.Cell);

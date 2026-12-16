@@ -635,11 +635,23 @@ namespace Hellfire.Dungeon
             return Vector3.zero;
         }
 
+        public DungeonRoomNode EncounterBoss
+        {
+            get
+            {
+                var grid = _generator?.ActiveGrid;
+                if (grid != null && _activeEncounter is Vector2Int cell &&
+                    grid.Rooms.TryGetValue(cell,out var room) && room.RoomType == DungeonRoomType.Boss)
+                    return room;
+                return grid?.BossRoom;
+            }
+        }
+
         public Vector3 GetBossRoomCenter()
         {
             if (_generator != null && _generator.ActiveGrid != null && _generator.ActiveGrid.BossRoom != null)
             {
-                return _generator.ActiveGrid.BossRoom.WorldCenter;
+                return EncounterBoss.WorldCenter;
             }
             return Vector3.zero;
         }
@@ -945,7 +957,7 @@ namespace Hellfire.Dungeon
 
             if (_generator != null && _generator.ActiveGrid != null && _generator.ActiveGrid.BossRoom != null)
             {
-                var bossRoom = _generator.ActiveGrid.BossRoom;
+                var bossRoom = EncounterBoss;
                 if (_roomLockStates.TryGetValue(bossRoom.GridPosition, out var state) && state != RoomLockState.Cleared)
                 {
                     ClearRoom(bossRoom, finishingDeath);

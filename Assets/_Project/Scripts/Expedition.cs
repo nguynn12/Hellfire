@@ -11,15 +11,19 @@ namespace Hellfire
     // A solo campaign uses a private host. Zero leaves the original LAN flow untouched.
     public sealed class Expedition : MonoBehaviour
     {
+        public const string CoopMine = "Floor01Coop";
+        public const string Fortress = "TestMap_phuoc";
         public const string Lava = "Floor02";
         public const string Ice = "Floor03";
-        public static string PlayScene(string fallback) => Stage == 2 ? Lava : Stage == 3 ? Ice : fallback;
+        public static string PlayScene(string fallback) => Stage == 2 ? Lava : Stage == 3 ? Fortress : fallback;
         public const string Mine = "Hellfire_Infected_Excavation_Floor01";
         public static int Stage { get; private set; }
         static Expedition runner;
         static bool loading;
+        internal static bool CreditsPending;
+        internal static bool CampaignStarted { get; private set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetSession() { Stage = 0; runner = null; loading = false; }
+        static void ResetSession() { Stage = 0; runner = null; loading = false; CreditsPending = CampaignStarted = false; }
 
 #if UNITY_EDITOR
         // Opening a floor directly in the Editor also needs the private player/network bootstrap.
@@ -27,7 +31,7 @@ namespace Hellfire
         static void PreviewFloor()
         {
             var scene = SceneManager.GetActiveScene().name;
-            if (Stage != 0 || (scene != Lava && scene != Ice)) return;
+            if (Stage != 0 || (scene != Lava && scene != Fortress)) return;
             Stage = scene == Lava ? 2 : 3;
             SwitchScene("MainMenu");
         }
@@ -36,6 +40,7 @@ namespace Hellfire
         public static void StartSolo()
         {
             if (loading) return;
+            CampaignStarted = true;
             Stage = 1;
             SwitchScene(Mine);
         }
@@ -43,6 +48,7 @@ namespace Hellfire
         public static void LeaveMine(bool cleared)
         {
             if (loading) return;
+            if (!cleared) CampaignStarted = false;
             Stage = cleared ? 2 : 0;
             SwitchScene("MainMenu");
         }
@@ -100,26 +106,32 @@ namespace Hellfire
                 var game = GameManager.Instance;
                 if (game == null || !game.IsSpawned || !game.IsServer) continue;
                 if (game.CurrentState.Value == GameState.Generating) yield break;
-                if (game.CurrentState.Value == GameState.Lobby) lobby.OnClickStartGame();
+                if (game.CurrentState.Value == GameState.Lobby)
+                {
+                    lobby.OnClickStartGame();
+                    if (game.IntroRunning) yield break;
+                }
             }
             // Never leave the loading art over an unusable lobby.
             if (NetworkConnectManager.Instance) NetworkConnectManager.Instance.Disconnect();
             else LeaveMine(false);
         }
 
-        public static void NextDungeon() { Stage = 3; }
-        public static void End() { Stage = 0; }
+
+        internal static void EnterFortress() => Stage = 3;
+
+        public static void End() { CampaignStarted = false; Stage = 0; }
 
         Texture2D loadingArt;
         void OnGUI()
         {
-            if (Stage < 2 || SceneManager.GetActiveScene().name == PlayScene("Gameplay")) return;
+            if (StoryIntro.IsOpen || Stage < 2 || SceneManager.GetActiveScene().name == PlayScene("Gameplay")) return;
             GUI.depth = -999;
             var area = new Rect(0,0,Screen.width,Screen.height);
             if (!loadingArt) loadingArt = Resources.Load<Texture2D>("HellfireUI/Gate");
             if (loadingArt) GUI.DrawTexture(area,loadingArt,ScaleMode.ScaleAndCrop);
             FloorHud.Text(new Rect(Screen.width*.07f,Screen.height*.44f,Screen.width*.7f,80),
-                Stage == 2 ? "02   /   LAVA EMBER" : "03   /   FROZEN MIST", Mathf.RoundToInt(Screen.height*.055f),FloorHud.Gold);
+                Stage == 2 ? "02   /   LAVA EMBER + FROZEN MIST" : "03   /   CITADEL", Mathf.RoundToInt(Screen.height*.055f),FloorHud.Gold);
         }
     }
 }

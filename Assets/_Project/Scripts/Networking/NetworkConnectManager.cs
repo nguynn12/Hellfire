@@ -30,7 +30,7 @@ namespace Hellfire.Networking
         public int MaxPlayers => _maxPlayers;
         public ushort CurrentPort => _currentPort;
         public string CurrentRoomName => _currentRoomName;
-        public string GameplaySceneName => Expedition.PlayScene(_gameplaySceneName);
+        public string GameplaySceneName => GameManager.Instance ? GameManager.Instance.GameplaySceneName : Expedition.PlayScene(_gameplaySceneName);
         public string DisconnectReason { get; private set; } = string.Empty;
 
         public event Action<ulong> OnPlayerConnected;
@@ -235,6 +235,12 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (GameManager.Instance && GameManager.Instance.IntroRunning)
+            {
+                response.Approved=false;
+                response.Reason="The party has started the mission.";
+                return;
+            }
             int currentConnected = nm.ConnectedClientsIds.Count;
             if (currentConnected >= _maxPlayers)
             {

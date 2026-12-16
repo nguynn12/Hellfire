@@ -53,8 +53,8 @@ namespace Hellfire
             Box(x,y,560,4,Won ? Gold : Red);
             void Center(float top,string value,int size,Color color) =>
                 Text(new Rect(x,y+top,560,44),value,size,color,TextAnchor.MiddleCenter);
-            Center(15,Expedition.Stage==2?"02   /   LAVA EMBER":Expedition.Stage==3?"03   /   FROZEN MIST":"HELLFIRE   /   LAN",16,Gold);
-            Center(55,!Won?"Thất bại":Expedition.Stage==2?"Vượt qua tầng 02":"Chiến thắng",32,Color.white);
+            Center(15,Expedition.Stage==2?"02   /   LAVA EMBER + FROZEN MIST":Expedition.Stage==3?"03   /   CITADEL":"HELLFIRE   /   LAN",16,Gold);
+            Center(55,!Won?"Thất bại":"Chiến thắng",32,Color.white);
             if (rows != null)
             {
                 Center(101,$"Thời gian   {(int)elapsed/60:00}:{(int)elapsed%60:00}",16,Pale);
@@ -64,11 +64,13 @@ namespace Hellfire
                     Center(137+i*30,$"{stat.PlayerName}     /     {stat.Kills} hạ gục     /     {stat.DamageDealt:0} sát thương",16,Pale);
                 }
             }
+            if (Won && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == Expedition.Fortress)
+                Center(234,"Cửa mở. Em gõ hai tiếng lên tay tôi. Bốn người cùng trở về.",16,Gold);
             if (game.IsServer)
             {
                 var area = new Rect(x+109,y+284,342,44);
                 Box(area.x,area.y,area.width,area.height,Gold);
-                string next = Expedition.Stage==0?"Về sảnh":Won && Expedition.Stage==2?"Tầng 03 · Frozen Mist":"Về menu";
+                string next = Expedition.Stage==0?"Về sảnh":Won && Expedition.Stage==2?"Tiếp tục đến thành trì":"Về menu";
                 Center(284,"Enter   /   "+next,18,Color.black);
                 if (GUI.Button(area,GUIContent.none,GUIStyle.none)) Advance();
             }

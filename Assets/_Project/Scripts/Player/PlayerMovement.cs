@@ -215,6 +215,7 @@ namespace Hellfire.Player
             {
                 SetupRemotePlayer();
             }
+            FloorAvatar.Attach(this, canControlLocally);
         }
 
         private void SetupLocalPlayer()

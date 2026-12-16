@@ -121,10 +121,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Networking.NetworkConnectManager
   _defaultPort: 7777
-  _maxPlayers: 4
+  _maxPlayers: 3
   _mainMenuSceneName: MainMenu
   _lobbySceneName: Lobby
-  _gameplaySceneName: Gameplay
+  _gameplaySceneName: Floor02
   _gameManagerPrefab: {fileID: 1600566983485244021, guid: bef69b5d6347b7441bd51034dc0fe676, type: 3}
   _connectTimeoutSeconds: 10
 --- !u!114 &577099677685327980

@@ -9,6 +9,8 @@ namespace Hellfire.Dungeon
     {
         public Vector2Int Cell;
         public DungeonRoomType Kind;
+        public bool Frozen;
+        public bool IntermediateBoss;
         public BoxCollider Floor;
         public List<FloorRoom> Exits = new();
         public RoomThemeData Theme;

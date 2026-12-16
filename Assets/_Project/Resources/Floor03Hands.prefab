@@ -1,0 +1,270 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &731886287833866617
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 874825493673183558}
+  - component: {fileID: 958838568206715041}
+  m_Layer: 0
+  m_Name: Floor03Hands
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &874825493673183558
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 731886287833866617}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &958838568206715041
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 731886287833866617}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4147e432a79543a6bfc7fbda78724124, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.FpsArmsPresenter
+  _armsPrefab: {fileID: 7431677118880192866, guid: d45cd6e3d47d788478d6ea94f133de71, type: 3}
+  _grips:
+  - MainWrist: {x: 0.035, y: -0.084, z: -0.074}
+    MainFingerDirection: {x: -0.13, y: 0.2, z: 1}
+    MainPalmBack: {x: 1, y: 0.12, z: -0.1}
+    SupportWrist: {x: -0.028, y: -0.09, z: -0.042}
+    SupportFingerDirection: {x: 0.83, y: 0.15, z: 0.5}
+    SupportPalmBack: {x: -0.3, y: -1, z: 0.18}
+    ReleaseOffset: {x: -0.2, y: 0.095, z: 0.055}
+    ReleaseRotation: {x: -40, y: 32, z: 24}
+    Release:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0.01
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.27
+        value: 0.92
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.5
+        value: 0.38
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.68
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.96
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    MainCurl: 69
+    SupportCurl: 50
+    HipLift: 0
+  - MainWrist: {x: 0.044, y: -0.236, z: -0.112}
+    MainFingerDirection: {x: -0.13, y: 0.2, z: 1}
+    MainPalmBack: {x: 1, y: 0.12, z: -0.1}
+    SupportWrist: {x: -0.055, y: -0.285, z: 0.228}
+    SupportFingerDirection: {x: 0.55, y: 0.12, z: 0.75}
+    SupportPalmBack: {x: -0.3, y: -1, z: 0.18}
+    ReleaseOffset: {x: -0.065, y: -0.035, z: -0.13}
+    ReleaseRotation: {x: 22, y: -26, z: 19}
+    Release:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0.1
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.34
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.64
+        value: 0.76
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.9
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    MainCurl: 70
+    SupportCurl: 47
+    HipLift: 0.066
+  - MainWrist: {x: 0.054, y: -0.278, z: -0.117}
+    MainFingerDirection: {x: -0.13, y: 0.2, z: 1}
+    MainPalmBack: {x: 1, y: 0.12, z: -0.1}
+    SupportWrist: {x: -0.073, y: -0.383, z: 0.182}
+    SupportFingerDirection: {x: 0.64, y: 0.14, z: 0.62}
+    SupportPalmBack: {x: -0.3, y: -1, z: 0.18}
+    ReleaseOffset: {x: -0.118, y: 0.035, z: -0.105}
+    ReleaseRotation: {x: 18, y: -24, z: 22}
+    Release:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0.11
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.4
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.57
+        value: 0.83
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.94
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    MainCurl: 72
+    SupportCurl: 50
+    HipLift: 0.119
+  - MainWrist: {x: 0.044, y: -0.221, z: -0.103}
+    MainFingerDirection: {x: -0.13, y: 0.2, z: 1}
+    MainPalmBack: {x: 1, y: 0.12, z: -0.1}
+    SupportWrist: {x: -0.038, y: -0.232, z: 0.212}
+    SupportFingerDirection: {x: 0.58, y: 0.1, z: 0.75}
+    SupportPalmBack: {x: -0.3, y: -1, z: 0.18}
+    ReleaseOffset: {x: -0.073, y: -0.016, z: -0.13}
+    ReleaseRotation: {x: 29, y: -21, z: 18}
+    Release:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0.15
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.39
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.6
+        value: 0.74
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.91
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    MainCurl: 72
+    SupportCurl: 48
+    HipLift: 0.073
+

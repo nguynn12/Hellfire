@@ -62,8 +62,19 @@ namespace ExcavationGame.Combat
             }
         }
 
+        public bool Coop;
+        public Vector3 CoopSpawn;
+        private Hellfire.Networking.GameManager party;
+        private GameObject[] gates;
+
         private void Start()
         {
+            if (Coop)
+            {
+                gates = new[] { HallGate, PumpExitGate, FinalGate, GalleryGate, CryptGate, LiftGate };
+                StartCoroutine(JoinParty());
+                return;
+            }
             var manager = GetComponent<NetworkManager>();
             foreach (var prefab in EnemyPrefabs) manager.AddNetworkPrefab(prefab);
             ushort port;
@@ -75,6 +86,7 @@ namespace ExcavationGame.Combat
                 Debug.LogError("[Excavation] Local host failed");
                 return;
             }
+            ConfigureWaves(1);
             var player = PlayerRoot.GetComponent<NetworkObject>();
             if (player.IsSpawned) player.Despawn(false);
             player.SpawnAsPlayerObject(manager.LocalClientId);
@@ -84,11 +96,76 @@ namespace ExcavationGame.Combat
             ready = true;
         }
 
-        private bool Result => ready && (Completed || PlayerHealth.IsDead.Value || PlayerHealth.IsDowned.Value);
+        private System.Collections.IEnumerator JoinParty()
+        {
+            while (!Hellfire.Networking.GameManager.Instance || !Hellfire.Player.PlayerMovement.LocalInstance)
+                yield return null;
+            party = Hellfire.Networking.GameManager.Instance;
+            while (!party.IsSpawned || party.CurrentState.Value == Hellfire.Networking.GameState.Lobby)
+                yield return null;
+            ConfigureWaves(party.LockedPlayerCount.Value);
+            var me = Hellfire.Player.PlayerMovement.LocalInstance;
+            var slot = me.GetComponent<Hellfire.Player.PlayerIdentity>().ColorIndex.Value;
+            me.Teleport(CoopSpawn + new Vector3((slot % 2 == 0 ? -.62f : .62f), .12f, -(slot / 2)));
+            me.transform.rotation = Quaternion.identity;
+            if (party.IsServer)
+            {
+                party.MineGates.Value = 0;
+                party.SetState(Hellfire.Networking.GameState.Playing);
+            }
+            ready = true;
+        }
+
+        private void ConfigureWaves(int players)
+        {
+            // Scene objects have the same serialized order on every peer. Keep the same
+            // subset for the whole run, including when a teammate disconnects.
+            int Count(int solo, int pair, int full) => players == 1 ? solo : players == 2 ? pair : full;
+            HallEnemies = SelectWave(HallEnemies, Count(3,5,6));
+            PumpEnemies = SelectWave(PumpEnemies, Count(6,8,11));
+            Gallery = SelectWave(Gallery, Count(4,6,8));
+            Crypt = SelectWave(Crypt, Count(4,6,8));
+            Guards = SelectWave(Guards, Count(1,2,3));
+            Debug.Log($"[MineWaves] players={players} waves={HallEnemies.Length}/{PumpEnemies.Length}/{Gallery.Length}/{Crypt.Length}/{Guards.Length}");
+        }
+
+        private static EnemyStateMachine[] SelectWave(EnemyStateMachine[] placed, int count)
+        {
+            if (placed.Length <= count) return placed;
+            // Even sampling preserves the mix of runners, archers and brutes.
+            var selected = new EnemyStateMachine[count];
+            int next = 0;
+            for (int i=0; i<placed.Length; i++)
+            {
+                if (next < count && i == (2 * next + 1) * placed.Length / (2 * count))
+                    selected[next++] = placed[i];
+                else if (placed[i]) placed[i].gameObject.SetActive(false);
+            }
+            return selected;
+        }
+
+        private void LateParty()
+        {
+            if (!ready || !party || !party.IsSpawned) return;
+            if (party.IsServer)
+            {
+                int flags = 0;
+                for (int i=0; i<gates.Length; i++)
+                    if (gates[i] && !gates[i].activeSelf) flags |= 1 << i;
+                party.MineGates.Value = flags;
+                if (Completed && party.CanPlayerMove()) party.TriggerVictory();
+            }
+            else
+                for (int i=0; i<gates.Length; i++)
+                    if (gates[i] && (party.MineGates.Value & (1 << i)) != 0) gates[i].SetActive(false);
+        }
+
+        private bool Result => !Coop && ready && (Completed || PlayerHealth.IsDead.Value || PlayerHealth.IsDowned.Value);
         private bool leaving;
 
         private void LateUpdate()
         {
+            if (Coop) { LateParty(); return; }
             if (!Result || leaving) return;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
@@ -107,7 +184,20 @@ namespace ExcavationGame.Combat
 
         private void Update()
         {
-            if (!ready || PlayerRoot == null || PlayerHealth.IsDead.Value) return;
+            if (Coop)
+            {
+                if (!ready || !party || !party.IsServer || !party.CanPlayerMove()) return;
+                PlayerRoot = null;
+                foreach (var id in Hellfire.Player.PlayerIdentity.All)
+                {
+                    if (!id || !id.IsSpawned) continue;
+                    var hp = id.GetComponent<Hellfire.Combat.Health>();
+                    if (!hp || hp.IsDeadValue || hp.IsDownedValue) continue;
+                    if (!PlayerRoot || id.transform.position.z > PlayerRoot.position.z) PlayerRoot = id.transform;
+                }
+                if (!PlayerRoot) return;
+            }
+            else if (!ready || PlayerRoot == null || PlayerHealth.IsDead.Value) return;
             float z = PlayerRoot.position.z;
             if (!CombatStarted && z > -12)
             {
@@ -123,10 +213,10 @@ namespace ExcavationGame.Combat
             {
                 PumpStarted = true;
                 SetActive(PumpEnemies, true);
-                PlayerHealth.IncreaseMaxHealthAndHeal(0);
+                HealParty();
             }
             // Bring the two side-room runners into the fight once the first pack thins out.
-            if (PumpStarted && !pumpFlanksCalled && PumpEnemies.Count(Dead) >= 5)
+            if (PumpStarted && !pumpFlanksCalled && PumpEnemies.Count(Dead) >= Mathf.Max(1, PumpEnemies.Length / 2))
             {
                 pumpFlanksCalled = true;
                 foreach (var enemy in PumpEnemies)
@@ -148,7 +238,7 @@ namespace ExcavationGame.Combat
                 BossAwakened = true;
                 bossHealth.IsInvulnerable = false;
                 Boss.enabled = true;
-                PlayerHealth.IncreaseMaxHealthAndHeal(0);
+                HealParty();
             }
             if (BossAwakened && !BossDefeated && Dead(Boss))
             {
@@ -182,6 +272,15 @@ namespace ExcavationGame.Combat
                         if (health.MaxHealth < 55f) health.SetMaxHealth(55f);
                     }
                 BeginWave(Crypt);
+                // Runners investigate the entry noise once, even behind cover.
+                // Normal sight checks still decide when to chase or attack.
+                foreach (var enemy in Crypt)
+                {
+                    if (!enemy || enemy.Type != EnemyType.Imp || !enemy.IsServer ||
+                        !enemy.TryGetComponent<UnityEngine.AI.NavMeshAgent>(out var agent) ||
+                        !agent.isActiveAndEnabled || !agent.isOnNavMesh) continue;
+                    if (agent.SetDestination(PlayerRoot.position)) agent.isStopped = false;
+                }
             }
             if (cryptStarted && !CryptCleared && Crypt.All(Dead))
             {
@@ -191,7 +290,7 @@ namespace ExcavationGame.Combat
             if (CryptCleared && !wardenStarted && z > 259)
             {
                 wardenStarted = true;
-                PlayerHealth.IncreaseMaxHealthAndHeal(0);
+                HealParty();
                 wardenHealth.SetMaxHealth(1100f);
                 wardenHealth.IsInvulnerable = false;
                 Warden.enabled = true;
@@ -209,9 +308,17 @@ namespace ExcavationGame.Combat
             if (WardenDefeated && z > 300) Completed = true;
         }
 
+        private void HealParty()
+        {
+            if (!Coop) { PlayerHealth.IncreaseMaxHealthAndHeal(0); return; }
+            foreach (var id in Hellfire.Player.PlayerIdentity.All)
+                if (id && id.IsSpawned && id.TryGetComponent<Hellfire.Combat.Health>(out var hp) &&
+                    !hp.IsDeadValue && !hp.IsDownedValue) hp.IncreaseMaxHealthAndHeal(0);
+        }
+
         private void BeginWave(EnemyStateMachine[] enemies, bool heal = true)
         {
-            if (heal) PlayerHealth.IncreaseMaxHealthAndHeal(0);
+            if (heal) HealParty();
             foreach (var enemy in enemies)
                 if (enemy != null) enemy.GetComponent<Health>().IsInvulnerable = false;
             SetActive(enemies, true);
@@ -248,7 +355,29 @@ namespace ExcavationGame.Combat
 
         private void OnGUI()
         {
+            if (Coop)
+            {
+                var me = Hellfire.Player.PlayerMovement.LocalInstance;
+                if (!ready || !me || !party || !party.CanPlayerMove()) return;
+                var weapon = me.GetComponent<Hellfire.Combat.WeaponController>();
+                var partyHealth = me.GetComponent<Hellfire.Combat.Health>();
+                int opened = party.MineGates.Value;
+                string next = opened < 1 ? "Đại sảnh" : opened < 3 ? "Trạm bơm" : opened < 7 ? "Hạ trùm" :
+                    opened < 15 ? "Phòng trưng bày" : opened < 31 ? "Hầm mộ" : opened < 63 ? "Cai ngục" : "Thang máy";
+                Box(16,16,250,44,Glass);
+                Text(new Rect(28,20,228,36),"01   /   " + next,18,Gold);
+                Box(16,Screen.height-68,146,48,Glass);
+                Text(new Rect(28,Screen.height-64,130,40),"+ " + Mathf.CeilToInt(partyHealth.CurrentHealthValue),22,Color.white);
+                if (weapon && weapon.CurrentWeaponData)
+                {
+                    Box(Screen.width-226,Screen.height-68,210,48,Glass);
+                    Text(new Rect(Screen.width-214,Screen.height-64,195,40),weapon.CurrentWeaponData.WeaponId.ToUpperInvariant() +
+                        "    " + (weapon.IsReloading ? "..." : weapon.CurrentAmmo.ToString()),20,Color.white);
+                }
+                return;
+            }
             if (Result)
+
             {
                 GUI.depth = -200;
                 var bg = new Rect(0,0,Screen.width,Screen.height);

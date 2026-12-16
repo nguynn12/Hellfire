@@ -29,10 +29,40 @@ namespace ExcavationGame.Combat
             data = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByID(0), sources,
                 BuildBounds, Vector3.zero, Quaternion.identity);
             if (data != null) instance = NavMesh.AddNavMeshData(data);
+            if (!instance.valid)
+            {
+                Debug.LogError("Could not build runtime NavMesh", this);
+                return;
+            }
+
+            // Mine scenes serialize enemy agents disabled until the runtime surface exists.
+            var run = FindAnyObjectByType<ExcavationRunController>();
+            bool mine = run != null && run.gameObject.scene == gameObject.scene;
+            var network = NetworkManager.Singleton;
+            bool client = network != null && network.IsListening && !network.IsServer;
+            int ready = 0;
             foreach (var agent in FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None))
-                if (agent.enabled && NavMesh.SamplePosition(agent.transform.position, out var hit, 3, agent.areaMask))
-                    agent.Warp(hit.position);
-            Debug.Log("[CodexZombieQA] Runtime test-scene NavMesh built: " + instance.valid);
+            {
+                if (agent.gameObject.scene != gameObject.scene) continue;
+                if (!agent.enabled && (!mine || client || !agent.TryGetComponent<ExcavationGame.AI.EnemyStateMachine>(out _)))
+                    continue;
+
+                var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+                if (!NavMesh.SamplePosition(agent.transform.position, out var hit, 3f, filter))
+                {
+                    Debug.LogError($"No walkable spawn near {agent.name} at {agent.transform.position}", agent);
+                    continue;
+                }
+                if (agent.enabled) agent.Warp(hit.position);
+                else
+                {
+                    agent.transform.position = hit.position;
+                    agent.enabled = true;
+                }
+                if (agent.isOnNavMesh) ready++;
+                else Debug.LogError($"Agent could not join NavMesh: {agent.name}", agent);
+            }
+            Debug.Log($"Runtime NavMesh ready for {ready} agents", this);
         }
         private void OnDestroy()
         {

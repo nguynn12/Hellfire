@@ -192,6 +192,7 @@ namespace Hellfire.UI
             for (int i = 1; i <= 4; i++)
             {
                 var slot = Find(panel, "PlayerSlot_" + i);
+                if (i == 4) { if(slot) slot.gameObject.SetActive(false); continue; }
                 if (slot == null) continue;
                 float y = 142 - 62 * i;
                 var row = Ornament(panel, "Panel", Centre, 220, y, 538, 54);

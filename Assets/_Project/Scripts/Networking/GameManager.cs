@@ -41,7 +41,9 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
-        public string GameplaySceneName => Expedition.PlayScene(_gameplaySceneName);
+        public NetworkVariable<int> SelectedFloor = new NetworkVariable<int>(2);
+        public NetworkVariable<int> MineGates = new NetworkVariable<int>();
+        public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value == 3 ? Expedition.Fortress : SelectedFloor.Value == 1 ? Expedition.CoopMine : Expedition.Lava);
 
         public NetworkVariable<FixedString128Bytes> RoomDisplayName { get; } = new();
 
@@ -107,6 +109,10 @@ namespace Hellfire.Networking
                 StopCoroutine(_bossRewardWindow);
                 _bossRewardWindow = null;
             }
+            StopWaitingForCitadel();
+            afterIntro=null;
+            introPending.Clear();
+            UI.StoryIntro.Close();
             CurrentState.OnValueChanged -= HandleStateChanged;
             StopWaitingForLobby();
         }
@@ -117,9 +123,55 @@ namespace Hellfire.Networking
             OnGameStateChanged?.Invoke(previousState, newState);
         }
 
+        readonly HashSet<ulong> introPending = new();
+        Action afterIntro;
+        float introTimeout;
+        int introId;
+        public bool IntroRunning => afterIntro!=null;
+
+        public void BeginIntro(Action loadMap)
+        {
+            if (!IsServer || !IsSpawned || IntroRunning || CurrentState.Value!=GameState.Lobby) return;
+            afterIntro=loadMap;
+            introPending.Clear();
+            foreach (var id in NetworkManager.ConnectedClientsIds) introPending.Add(id);
+            introTimeout=Time.realtimeSinceStartup+105;
+            PlayIntroClientRpc(++introId, Expedition.Stage >= 2 ? Expedition.Stage : SelectedFloor.Value);
+        }
+
+        [ClientRpc]
+        void PlayIntroClientRpc(int id, int chapter)
+        {
+            UI.StoryIntro.Play(()=>{
+                if (this && IsSpawned) IntroDoneServerRpc(id);
+            },true,chapter);
+        }
+
+        [ServerRpc(RequireOwnership=false)]
+        void IntroDoneServerRpc(int id,ServerRpcParams rpc=default)
+        {
+            if (IntroRunning && id==introId) introPending.Remove(rpc.Receive.SenderClientId);
+        }
+
+        [ClientRpc]
+        void CloseIntroClientRpc() => UI.StoryIntro.Close();
+
+        void CheckIntro()
+        {
+            if(!IntroRunning) return;
+            introPending.RemoveWhere(id=>!NetworkManager.ConnectedClients.ContainsKey(id));
+            if(introPending.Count>0 && Time.realtimeSinceStartup<introTimeout) return;
+            var load=afterIntro;
+            afterIntro=null;
+            introPending.Clear();
+            CloseIntroClientRpc();
+            if(CurrentState.Value==GameState.Lobby) load();
+        }
+
         private void Update()
         {
             if (!IsServer || _bossRewardWindow != null) return;
+            CheckIntro();
 
             // Kiểm tra điều kiện thất bại (GameOver) định kỳ mỗi 0.5s (Mục 3.3 & 10.2)
             if (CurrentState.Value == GameState.Playing || CurrentState.Value == GameState.BossFight)
@@ -242,7 +294,56 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (GameplaySceneName == Expedition.Fortress)
+            {
+                _citadelLoader = NetworkManager.SceneManager;
+                _citadelLoader.OnLoadEventCompleted += EnterCitadel;
+            }
             SetState(GameState.Generating);
+        }
+
+        // This hand-built map has no procedural DungeonManager to start the party.
+        private NetworkSceneManager _citadelLoader;
+        private void StopWaitingForCitadel()
+        {
+            if (_citadelLoader == null) return;
+            _citadelLoader.OnLoadEventCompleted -= EnterCitadel;
+            _citadelLoader = null;
+        }
+
+        private void EnterCitadel(string scene, LoadSceneMode mode, List<ulong> loaded, List<ulong> timedOut)
+        {
+            if (scene != Expedition.Fortress) return;
+            StopWaitingForCitadel();
+            if (!IsServer || CurrentState.Value != GameState.Generating) return;
+            int index = 0;
+            foreach (var client in NetworkManager.ConnectedClientsList)
+            {
+                if (!client.PlayerObject || !loaded.Contains(client.ClientId)) continue;
+                var movement = client.PlayerObject.GetComponent<Hellfire.Player.PlayerMovement>();
+                if (!movement) continue;
+                var position = new Vector3(7.87f + (index % 2) * 1.15f, .12f, -3.24f + index / 2 * 1.25f);
+                movement.TeleportOwnerClientRpc(position, Quaternion.identity, new ClientRpcParams {
+                    Send = new ClientRpcSendParams { TargetClientIds = new[] { client.ClientId } }
+                });
+                index++;
+            }
+            // The baked navigation surface is available only after the scene loads.
+            foreach (var mob in FindObjectsByType<Hellfire.AI.EnemyStateMachine>(FindObjectsSortMode.None))
+            {
+                if (mob.gameObject.scene.name != scene) continue;
+                if (mob.TryGetComponent<UnityEngine.AI.NavMeshAgent>(out var agent)) agent.enabled = true;
+                // Give the archer a clear view along the inside of the pillar row.
+                if (mob is Hellfire.AI.HellspawnArcherAI && agent && agent.isOnNavMesh)
+                    agent.Warp(new Vector3(4.4f, mob.transform.position.y, 94f));
+                if (!mob.TryGetComponent<Health>(out var health)) continue;
+                if (mob is Hellfire.AI.BossStateMachine)
+                    health.SetMaxHealth(800f * Dungeon.DungeonEnemySpawner.GetDefaultBossHpMultiplier(LockedPlayerCount.Value));
+                else if (health.MaxHealthValue <= 1f) // Original offline test wave had 1 HP.
+                    health.SetMaxHealth(mob is Hellfire.AI.RangedZombieAI ? 25f : 60f);
+            }
+            CurrentFloor.Value = 3;
+            SetState(GameState.Playing);
         }
 
         /// <summary>
@@ -254,15 +355,12 @@ namespace Hellfire.Networking
                 return;
 
             if (_returnSceneManager != null) return;
-            if (Expedition.Stage >= 2)
+            if (Expedition.CampaignStarted && Expedition.Stage == 3 && CurrentState.Value == GameState.Victory)
+                Expedition.CreditsPending = true;
+            if (Expedition.Stage >= 2 && !(Expedition.Stage == 2 && CurrentState.Value == GameState.Victory))
             {
-                if (CurrentState.Value == GameState.Victory && Expedition.Stage == 2)
-                    Expedition.NextDungeon();
-                else
-                {
-                    NetworkConnectManager.Instance.Disconnect();
-                    return;
-                }
+                NetworkConnectManager.Instance.Disconnect();
+                return;
             }
             var sceneManager = NetworkManager.Singleton?.SceneManager;
             if (sceneManager != null)
@@ -295,6 +393,7 @@ namespace Hellfire.Networking
         {
             if (sceneName != _lobbySceneName || mode != LoadSceneMode.Single) return;
             StopWaitingForLobby();
+            if (Expedition.Stage == 2 && CurrentState.Value == GameState.Victory) Expedition.EnterFortress();
             var network = NetworkManager.Singleton;
             var prefab = network.NetworkConfig.PlayerPrefab?.GetComponent<NetworkObject>();
             if (prefab != null)

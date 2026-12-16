@@ -69,6 +69,8 @@ namespace Hellfire.Dungeon
 
         public int ScaleEnemyCount(int rolled, int playerCount)
         {
+            if (gameObject.scene.name == Expedition.Lava)
+                return Mathf.Clamp(2 + 2 * Mathf.Clamp(playerCount,1,3), 1, _maxEnemiesPerRoom);
             float multiplier = _scalingData != null ? _scalingData.GetEnemyCountMultiplier(playerCount) : GetDefaultEnemyCountMultiplier(playerCount);
             return Mathf.Clamp(Mathf.RoundToInt(rolled * multiplier), 1, _maxEnemiesPerRoom);
         }
@@ -147,10 +149,8 @@ namespace Hellfire.Dungeon
             int playerCount = (GameManager.Instance != null)
                 ? GameManager.Instance.LockedPlayerCount.Value
                 : 1;
-            float enemyMultiplier = _scalingData != null
-                ? _scalingData.GetEnemyCountMultiplier(playerCount)
-                : GetDefaultEnemyCountMultiplier(playerCount);
             int enemyCount = ScaleEnemyCount(rolledCount, playerCount);
+            float enemyMultiplier = enemyCount / (float)Mathf.Max(1,rolledCount);
             Debug.Log($"[DungeonEnemySpawner] floor={floor} room={room.GridPosition} baseRange={minCount}..{maxCount} rolled={rolledCount} players={playerCount} multiplier={enemyMultiplier:F2} final={enemyCount} cap={_maxEnemiesPerRoom}");
 
             if (!_roomAliveEnemies.ContainsKey(room.GridPosition))
@@ -282,7 +282,7 @@ namespace Hellfire.Dungeon
                 : null;
             if (grid == null || grid.BossRoom == null) return;
 
-            Vector2Int bossPos = grid.BossRoom.GridPosition;
+            Vector2Int bossPos = _dungeonManager.EncounterBoss.GridPosition;
             if (!_roomAliveEnemies.ContainsKey(bossPos))
             {
                 _roomAliveEnemies[bossPos] = new HashSet<GameObject>();
@@ -369,7 +369,7 @@ namespace Hellfire.Dungeon
         {
             position = default;
             if (!CanSpawnEncounterEnemies || _dungeonManager?.Generator?.ActiveGrid?.BossRoom == null) return false;
-            var room = _dungeonManager.Generator.ActiveGrid.BossRoom;
+            var room = _dungeonManager.EncounterBoss;
             if (!_dungeonManager.IsRoomLocked(room.GridPosition)) return false;
             var rng = new System.Random(DungeonRoomNode.Seed(_dungeonManager.DungeonSeed.Value, room.GridPosition,
                 0xB056 + GetAliveEnemyCountInRoom(room.GridPosition)));
@@ -473,7 +473,7 @@ namespace Hellfire.Dungeon
             }
         }
 
-        private float GetDefaultBossHpMultiplier(int playerCount)
+        internal static float GetDefaultBossHpMultiplier(int playerCount)
         {
             switch (playerCount)
             {

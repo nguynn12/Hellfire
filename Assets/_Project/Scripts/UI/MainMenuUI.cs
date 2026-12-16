@@ -94,7 +94,7 @@ namespace Hellfire.UI
             var solo = Instantiate(_mainHostButton, _mainPanel.transform);
             solo.name = "CampaignButton";
             solo.onClick = new Button.ButtonClickedEvent();
-            solo.onClick.AddListener(() => { SavePlayerName(); Expedition.StartSolo(); });
+            solo.onClick.AddListener(() => { SavePlayerName(); StoryIntro.Play(Expedition.StartSolo); });
             solo.GetComponentInChildren<TMP_Text>(true).text = "SOLO CAMPAIGN";
             InfernalTheme.Place(solo.transform, new Vector2(.5f,.5f), -526, -13, 476, 62);
             InfernalTheme.Place(_mainHostButton.transform, new Vector2(.5f,.5f), -526, -86, 476, 60);
@@ -104,7 +104,13 @@ namespace Hellfire.UI
             nav = solo.navigation;
             nav.selectOnDown = _mainHostButton;
             solo.navigation = nav;
-            InfernalTheme.Focus(solo);
+            BuildAbout();
+            if (Expedition.CreditsPending)
+            {
+                Expedition.CreditsPending = false;
+                ShowTeam(true);
+            }
+            else InfernalTheme.Focus(solo);
             AttachButtonFeedbacks();
             StartCoroutine(Expedition.Resume(this));
 
@@ -304,6 +310,95 @@ namespace Hellfire.UI
             }
         }
 
+        private GameObject _aboutPanel;
+        private Button _aboutButton, _teamBack;
+        private GameObject _advisor;
+        private Text _teamHeading;
+
+        private void ShowTeam(bool ending)
+        {
+            _advisor.SetActive(ending);
+            _teamHeading.text = ending ? "SINH VIÊN THỰC HIỆN" : "THÀNH VIÊN NHÓM";
+            InfernalTheme.Place(_aboutPanel.transform, new Vector2(.5f,.5f), 0, 0, 780, ending ? 720 : 570);
+            InfernalTheme.Place(_teamBack.transform, new Vector2(.5f,.5f), 0, ending ? -292 : -200, 230, 50);
+            SetPanelActive(_aboutPanel);
+            InfernalTheme.Focus(_teamBack);
+        }
+
+        private void BuildAbout()
+        {
+            var center = new Vector2(.5f, .5f);
+            Button ActionButton(Transform parent, string id, string caption, float x, float y, float width)
+            {
+                var button = Instantiate(_mainSettingsButton, parent);
+                button.name = id;
+                button.onClick = new Button.ButtonClickedEvent();
+                button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
+                button.GetComponentInChildren<TMP_Text>(true).text = caption;
+                InfernalTheme.Place(button.transform, center, x, y, width, 50);
+                return button;
+            }
+
+            _aboutButton = ActionButton(_mainPanel.transform, "AboutButton", "ABOUT", -526, -317, 462);
+            _aboutPanel = new GameObject("AboutPanel", typeof(RectTransform), typeof(Image));
+            var panel = _aboutPanel.transform;
+            panel.SetParent(_mainPanel.transform.parent, false);
+            InfernalTheme.Place(panel, center, 0, 0, 780, 570);
+            InfernalTheme.Paint(panel, "Panel", Color.white);
+            InfernalTheme.Ornament(panel, "Sigil", center, 0, 220, 52, 52);
+            var title = InfernalTheme.Label(panel, "Title", "HELLFIRE", 0, 158, 640, 72, 56);
+            InfernalTheme.Display(title);
+            var font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Noto Sans", "Arial", "DejaVu Sans" }, 30);
+            Text Caption(Transform parent, string id, string value, float x, float y, float width, int size, Color color)
+            {
+                var label = new GameObject(id, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                label.transform.SetParent(parent, false);
+                InfernalTheme.Place(label.transform, center, x, y, width, 52);
+                label.font = font;
+                label.fontSize = size;
+                label.color = color;
+                label.alignment = TextAnchor.MiddleCenter;
+                label.raycastTarget = false;
+                label.text = value;
+                return label;
+            }
+
+            _teamHeading = Caption(panel, "Team", "", 0, 98, 600, 24, InfernalTheme.Gold);
+            InfernalTheme.Rule(panel, 0, 66, 558);
+            void Member(string number, string fullName, float y)
+            {
+                Caption(panel, "ID" + number, number, -195, y, 160, 28, InfernalTheme.Ember).alignment = TextAnchor.MiddleLeft;
+                Caption(panel, "Name" + number, fullName, 98, y, 390, 29, InfernalTheme.Bone).alignment = TextAnchor.MiddleLeft;
+            }
+            Member("2312704", "Tạ Nhật Nguyên", 28);
+            Member("2312687", "Võ Hùng Mạnh", -35);
+            Member("2312719", "Trần Ngọc Bảo Phước", -98);
+            InfernalTheme.Rule(panel, 0, -138, 558);
+            _advisor = new GameObject("EndingCredits", typeof(RectTransform));
+            _advisor.transform.SetParent(panel, false);
+            InfernalTheme.Place(_advisor.transform, center, 0, 0, 700, 650);
+            Caption(_advisor.transform, "Complete", "HOÀN THÀNH CHIẾN DỊCH", 0, 288, 620, 24, InfernalTheme.Ember);
+            Caption(_advisor.transform, "AdvisorRole", "Giảng viên hướng dẫn", 0, -174, 600, 24, InfernalTheme.Gold);
+            Caption(_advisor.transform, "Advisor", "ThS. Thái Duy Quý", 0, -219, 600, 32, InfernalTheme.Bone);
+            _teamBack = ActionButton(panel, "AboutBackButton", "BACK", 0, -200, 230);
+            _teamBack.onClick.AddListener(CloseAbout);
+            _aboutButton.onClick.AddListener(() => ShowTeam(false));
+            _aboutPanel.SetActive(false);
+        }
+
+        private void CloseAbout()
+        {
+            ShowMainPanel();
+            InfernalTheme.Focus(_aboutButton);
+        }
+
+        private void Update()
+        {
+            if (_aboutPanel && _aboutPanel.activeInHierarchy &&
+                UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                CloseAbout();
+        }
+
         public void ShowMainPanel()
         {
             SetPanelActive(_mainPanel);
@@ -349,6 +444,7 @@ namespace Hellfire.UI
         private void SetPanelActive(GameObject targetPanel)
         {
             SetStatus(string.Empty);
+            if (_aboutPanel != null) _aboutPanel.SetActive(_aboutPanel == targetPanel);
             if (_mainPanel != null) _mainPanel.SetActive(_mainPanel == targetPanel);
             if (_hostPanel != null) _hostPanel.SetActive(_hostPanel == targetPanel);
             if (_joinIpPanel != null) _joinIpPanel.SetActive(_joinIpPanel == targetPanel);
