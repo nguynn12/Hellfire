@@ -12,4 +12,56 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 442beea20d68b4b898aea2ba80b64da4, type: 3}
   m_Name: Lava_Dressing
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.DungeonDressingProfile
-  _entries: []
+  _entries:
+  - Room: 0
+    Anchor: 0
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 0
+    Anchor: 4
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 3
+    Anchor: 0
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 3
+    Anchor: 4
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 4
+    Anchor: 0
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 4
+    Anchor: 4
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 2
+    Anchor: 0
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 2
+    Anchor: 4
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 5
+    Anchor: 0
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 5
+    Anchor: 4
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 1
+    Anchor: 3
+    Prefab: {fileID: 502534072685247112, guid: 244446fdf27cf4aa9bdf5e0713a99547, type: 3}
+    SocketVfx: {fileID: 9109005270398194668, guid: df97805feb6b1469e9a163926f23cc06, type: 3}
+  - Room: 1
+    Anchor: 1
+    Prefab: {fileID: 1657655427511274341, guid: e648d463ac661434fa250555bb8d6248, type: 3}
+    SocketVfx: {fileID: 0}
+  - Room: 1
+    Anchor: 0
+    Prefab: {fileID: 1628218207383854479, guid: e1c35a11351db45b994b52c17c053632, type: 3}
+    SocketVfx: {fileID: 0}

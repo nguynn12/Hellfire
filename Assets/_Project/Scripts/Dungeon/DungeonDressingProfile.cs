@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hellfire.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -16,12 +17,14 @@ namespace Hellfire.Dungeon
             public DungeonRoomType Room;
             public Mount Anchor;
             public GameObject Prefab;
+            public GameObject SocketVfx;
         }
 
         [SerializeField] private Entry[] _entries = Array.Empty<Entry>();
         private const int MaxInRoom = 2;
 
-        internal void Dress(DungeonRoomNode room, Transform parent, int seed, Vector3 entry)
+        internal void Dress(DungeonRoomNode room, Transform parent, int seed, Vector3 entry,
+            DungeonEnvironmentVfx vfx)
         {
             if (_entries.Length == 0) return;
             int start = (int)((uint)DungeonRoomNode.Seed(seed, room.GridPosition, 0x593) % (uint)_entries.Length);
@@ -58,8 +61,12 @@ namespace Hellfire.Dungeon
                         Mount.FocalWall => 0f,
                         _ => width * .35f
                     };
-                    Vector3 center = room.WorldCenter + outward * (half - (onGround ? 1.42f : 1.07f))
-                        + right * along + Vector3.up * (onGround ? model.extents.y : 2.37f + model.extents.y);
+                    // Room wall colliders are one metre deep. Seat the rear of reliefs just
+                    // inside the uneven inner course to keep the mounting plate in contact.
+                    float inset = onGround ? 1.42f : .48f + model.extents.z;
+                    float height = onGround ? .012f : item.SocketVfx != null ? 1.72f : 1.55f;
+                    Vector3 center = room.WorldCenter + outward * (half - inset)
+                        + right * along + Vector3.up * (height + model.extents.y);
                     if (item.Anchor == Mount.PillarSide)
                     {
                         if (room.ObstacleBounds.Count == 0) continue;
@@ -82,6 +89,11 @@ namespace Hellfire.Dungeon
                         renderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
                     }
                     occupied.Add(space);
+                    if (item.SocketVfx != null && vfx != null)
+                    {
+                        var socket = instance.transform.Find("FlameSocket");
+                        if (socket != null) vfx.AddMounted(room, item.SocketVfx, socket, seed, i);
+                    }
                     break;
                 }
             }
@@ -89,7 +101,8 @@ namespace Hellfire.Dungeon
 
         private static bool Fits(DungeonRoomNode room, Bounds bounds, List<Bounds> occupied, Mount mount)
         {
-            if (!room.Contains(bounds.min, .74f) || !room.Contains(bounds.max, .74f) ||
+            float margin = mount is Mount.Corner or Mount.PillarSide ? .74f : .42f;
+            if (!room.Contains(bounds.min, margin) || !room.Contains(bounds.max, margin) ||
                 RoomThemeBuilder.DistanceXZ(bounds, new Bounds(room.WorldCenter, Vector3.zero)) < 3.9f)
                 return false;
 

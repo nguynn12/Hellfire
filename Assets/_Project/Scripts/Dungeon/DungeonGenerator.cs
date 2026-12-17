@@ -363,7 +363,7 @@ namespace Hellfire.Dungeon
                 }
             }
             if (art != null && art.Dressing != null)
-                art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry);
+                art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry, EnvironmentVfx);
             EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
         }
 
