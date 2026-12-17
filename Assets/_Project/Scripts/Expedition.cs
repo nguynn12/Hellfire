@@ -12,7 +12,7 @@ namespace Hellfire
     public sealed class Expedition : MonoBehaviour
     {
         public const string CoopMine = "Floor01Coop";
-        public const string Fortress = "TestMap_phuoc";
+        public const string Fortress = "Floor4";
         public const string Lava = "Floor02";
         public const string Ice = "Floor03";
         public static string PlayScene(string fallback) => Stage == 2 ? Lava : Stage == 3 ? Fortress : fallback;

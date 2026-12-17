@@ -33,7 +33,7 @@ EditorBuildSettings:
     path: Assets/_Project/Scenes/Floor01Coop.unity
     guid: 6527f89c7e1fc0d40871e6b17b5930fa
   - enabled: 1
-    path: Assets/_Project/Scenes/TestMap_phuoc.unity
+    path: Assets/_Project/Scenes/Floor4.unity
     guid: 577dd096a428d8b4f83239a135bacd56
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

@@ -23,8 +23,6 @@ namespace Hellfire.UI
         [SerializeField] private GameplayHUD _gameplayHud;
         [SerializeField] private CanvasGroup _playerHudCanvasGroup;
         [SerializeField] private TabStatusHUD _tabStatusHud;
-        [SerializeField] private ShrineChoiceModalUI _shrineChoiceModal;
-        [SerializeField] private ShrineChoiceModalUI _weaponChoiceModal;
 
         [Header("Cursor Relock")]
         [SerializeField] private int _relockCursorFrames = 3;
@@ -37,16 +35,12 @@ namespace Hellfire.UI
         public GameplayHUD GameplayHud => _gameplayHud;
         public CanvasGroup PlayerHudCanvasGroup => _playerHudCanvasGroup;
         public TabStatusHUD TabStatusHud => _tabStatusHud;
-        public ShrineChoiceModalUI ShrineChoiceModal => _shrineChoiceModal;
-        public ShrineChoiceModalUI WeaponChoiceModal => _weaponChoiceModal;
 
         /// <summary>
         /// Kiểm tra có bất kỳ modal nâng cấp (Tế Đàn / Bàn Vũ Khí) nào đang mở không.
         /// </summary>
         public bool IsAnyChoiceModalOpen =>
-            (_shrineChoiceModal != null && _shrineChoiceModal.IsOpen) ||
-            (_weaponChoiceModal != null && _weaponChoiceModal.IsOpen) ||
-            (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen);
+            ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen;
 
         /// <summary>
         /// Thuộc tính dùng chung cho WeaponController và PlayerMovement:
@@ -198,25 +192,6 @@ namespace Hellfire.UI
                 _playerHudCanvasGroup = _playerHud.GetComponent<CanvasGroup>();
             }
             if (_tabStatusHud == null) _tabStatusHud = GetComponentInChildren<TabStatusHUD>(true);
-
-            if (_shrineChoiceModal == null || _weaponChoiceModal == null)
-            {
-                var modals = GetComponentsInChildren<ShrineChoiceModalUI>(true);
-                for (int i = 0; i < modals.Length; i++)
-                {
-                    var m = modals[i];
-                    if (m == null) continue;
-                    bool isWeaponModal = m.gameObject.name.IndexOf("Weapon", System.StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (isWeaponModal && _weaponChoiceModal == null)
-                    {
-                        _weaponChoiceModal = m;
-                    }
-                    else if (!isWeaponModal && _shrineChoiceModal == null)
-                    {
-                        _shrineChoiceModal = m;
-                    }
-                }
-            }
         }
 
         /// <summary>
@@ -267,39 +242,8 @@ namespace Hellfire.UI
                 }
             }
 
-            // Đánh dấu cả 2 modal được UIHudRoot quản lý để không tự Destroy lẫn nhau khi cùng active
-            if (_shrineChoiceModal != null)
-            {
-                _shrineChoiceModal.SetManagedByHudRoot(true);
-            }
-
-            if (_weaponChoiceModal != null)
-            {
-                _weaponChoiceModal.SetManagedByHudRoot(true);
-            }
-
             _playerHudVisibilityInitialized = false;
             RefreshPlayerHudVisibility();
-        }
-
-        /// <summary>
-        /// Trả về modal nâng cấp phù hợp theo loại Tế Đàn / Bàn Vũ Khí (tự kích hoạt nếu đang ẩn).
-        /// </summary>
-        public ShrineChoiceModalUI GetChoiceModal(ShrineType shrineType)
-        {
-            ShrineChoiceModalUI target = shrineType == ShrineType.WeaponModifierShrine
-                ? (_weaponChoiceModal != null ? _weaponChoiceModal : _shrineChoiceModal)
-                : (_shrineChoiceModal != null ? _shrineChoiceModal : _weaponChoiceModal);
-
-            if (target == null) return null;
-
-            target.SetManagedByHudRoot(true);
-            if (!target.gameObject.activeSelf)
-            {
-                target.gameObject.SetActive(true);
-            }
-
-            return target;
         }
 
         /// <summary>
