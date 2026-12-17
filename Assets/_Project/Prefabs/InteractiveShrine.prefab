@@ -288,6 +288,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Items.InteractiveShrine
   ShowTopMostFoldoutHeaderGroup: 1
   _shrineId: 1
+  _shrineChoiceModalPrefab: {fileID: 7192664984547664506, guid: 1422a7385679b0e43952a73b71ba14d8, type: 3}
+  _weaponChoiceModalPrefab: {fileID: 6324266357749570088, guid: 68b6ca912656b9c4d80b57347e9df7c9, type: 3}
   _shrineType: 0
   _shrineName: "Blessing Shrine"
   _interactionDistance: 3
