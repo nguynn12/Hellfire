@@ -470,15 +470,14 @@ namespace Hellfire.AI
 
         private IEnumerator SummonImpMinionsRoutine(int count)
         {
-
+            var spawner = Hellfire.Dungeon.DungeonEnemySpawner.Instance;
             for (int i = 0; i < count; i++)
             {
                 Vector3 spawnPos;
-                var spawner = Hellfire.Dungeon.DungeonEnemySpawner.Instance;
-                if (spawner == null || !spawner.CanSpawnEncounterEnemies) yield break;
-                while (!spawner.TryGetBossSummonPosition(out spawnPos))
+                while (true)
                 {
-                    if (!spawner.CanSpawnEncounterEnemies || GetComponent<Health>().IsDead.Value) yield break;
+                    if (!IsSpawned || _health.IsDead.Value || spawner == null || !spawner.CanSpawnEncounterEnemies) yield break;
+                    if (spawner.TryGetBossSummonPosition(out spawnPos)) break;
                     yield return new WaitForSeconds(spawner.SpawnRetryDelay);
                 }
 

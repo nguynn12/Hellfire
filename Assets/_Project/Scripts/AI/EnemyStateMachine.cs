@@ -118,7 +118,8 @@ namespace Hellfire.AI
         protected virtual void Update()
         {
             // BẮT BUỘC: Logic AI chỉ chạy duy nhất trên Server hoặc khi Offline Test, tạm dừng khi đang tạo hầm ngục (Mục 15.1)
-            if (!GameModeHelper.IsServerOrOffline || _currentState == EnemyState.Dead || (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameState.Generating))
+            if (!GameModeHelper.IsServerOrOffline || _currentState == EnemyState.Dead || _health.IsDead.Value ||
+                (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameState.Generating))
             {
                 return;
             }
@@ -205,7 +206,7 @@ namespace Hellfire.AI
 
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
 
-            if (distToTarget <= _attackRange)
+            if (distToTarget <= _attackRange && HasLineOfSightTo(_currentTarget))
             {
                 SetState(EnemyState.Attack);
                 return;
@@ -228,8 +229,8 @@ namespace Hellfire.AI
 
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
 
-            // Nếu người chơi chạy ra khỏi tầm tấn công -> quay lại Chase
-            if (distToTarget > _attackRange * 1.25f)
+            // Leaving range or losing sight cancels a pending swing through SetState.
+            if (distToTarget > _attackRange * 1.25f || !HasLineOfSightTo(_currentTarget))
             {
                 SetState(EnemyState.Chase);
                 return;
@@ -478,11 +479,7 @@ namespace Hellfire.AI
             // Raycast kiểm tra vật cản tường (không nhìn xuyên tường)
             if (Physics.Raycast(eyePos, dir.normalized, out RaycastHit hit, dist, _sightObstacleMask, QueryTriggerInteraction.Ignore))
             {
-                // Nếu va chạm không phải là Player thì bị cản bởi tường
-                if (!hit.collider.CompareTag("Player") && hit.transform != target && !hit.transform.IsChildOf(target))
-                {
-                    return false;
-                }
+                return hit.transform == target || hit.transform.IsChildOf(target);
             }
 
             return true;
