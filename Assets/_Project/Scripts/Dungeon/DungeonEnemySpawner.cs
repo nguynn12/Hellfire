@@ -485,7 +485,7 @@ namespace Hellfire.Dungeon
             }
         }
 
-        private float GetDefaultBossHpMultiplier(int playerCount)
+        internal static float GetDefaultBossHpMultiplier(int playerCount)
         {
             switch (playerCount)
             {

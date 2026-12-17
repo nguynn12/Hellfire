@@ -334,6 +334,7 @@ GameObject:
   - component: {fileID: 5011223344556677883}
   - component: {fileID: 489218598500552374}
   - component: {fileID: 7697313995765019312}
+  - component: {fileID: 8386529912396077591}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -2262,3 +2263,18 @@ MonoBehaviour:
     MainCurl: 72
     SupportCurl: 48
     HipLift: 0.073
+--- !u!114 &8386529912396077591
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fd98bf8021957b8a3139f9e3aa5dfed, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::ExcavationGame.Combat.Health
+  _maxHealth: 100
+  _isPlayer: 1
+  _downedDuration: 60

@@ -92,6 +92,8 @@ namespace Hellfire.UI
                 _hostRoomNameInput.onValidateInput = (_, _, value) => InfernalTheme.SupportedNameCharacter(value);
             }
             AttachButtonFeedbacks();
+            var about = InfernalTheme.ActionButton(_mainPanel.transform, "AboutButton", "ABOUT", 546, -365, 220, 52);
+            about.onClick.AddListener(() => ExpeditionAbout.Open(GetComponentInParent<Canvas>().rootCanvas.transform));
 
             if (LanDiscovery.Instance != null)
             {

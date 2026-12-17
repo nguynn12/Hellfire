@@ -102,6 +102,15 @@ namespace Hellfire.Player
         private Coroutine _shakeCoroutine;
         private float _stamina;
         private float _staminaRecoveryAt;
+        private float _standingHeight;
+        private Vector3 _standingCenter;
+        private float _standingCameraHeight;
+        private float _slideUntil;
+        private float _slideReadyAt;
+        private Vector3 _slideDirection;
+        private readonly Collider[] _stanceClearance = new Collider[16];
+        public readonly NetworkVariable<bool> ExpeditionCrouched = new(false,
+            NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private bool _staminaExhausted;
         private bool _wasNetworkSpawned;
 
@@ -463,8 +472,9 @@ namespace Hellfire.Player
 
             // 2. Xác định tốc độ (đi bộ, chạy nhanh, đi lùi)
             bool wantsSprint = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            bool posed = UpdateExpeditionStance(keyboard, wantsSprint && moveInput.y > 0.1f);
             bool isMovingBackward = moveInput.y < -0.1f;
-            IsSprinting = UpdateSprintStamina(wantsSprint && !isMovingBackward && moveInput.sqrMagnitude > 0.01f);
+            IsSprinting = UpdateSprintStamina(wantsSprint && !posed && !isMovingBackward && moveInput.sqrMagnitude > 0.01f);
 
             float currentSpeed;
             if (isMovingBackward)
@@ -496,6 +506,13 @@ namespace Hellfire.Player
             // 3. Tính hướng di chuyển theo local transform
             Vector3 moveDirection = (transform.forward * moveInput.y + transform.right * moveInput.x).normalized;
 
+            if (posed) currentSpeed = Mathf.Min(currentSpeed, 2f);
+            if (Time.time < _slideUntil)
+            {
+                moveDirection = _slideDirection;
+                currentSpeed = Mathf.Lerp(2f, 9.5f, Mathf.Clamp01((_slideUntil - Time.time) / .85f));
+            }
+
             // 4. Xử lý trọng lực và tiếp đất
             bool grounded = _characterController.isGrounded;
             if (grounded && _verticalVelocity < 0f)
@@ -506,7 +523,7 @@ namespace Hellfire.Player
 
             // 5. Xử lý nhảy: v = sqrt(2 * |g| * h) (Mục 1.3)
             bool jumpPressed = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
-            if (jumpPressed && grounded)
+            if (jumpPressed && grounded && !posed)
             {
                 _verticalVelocity = Mathf.Sqrt(2f * Mathf.Abs(_gravity) * _jumpHeight);
             }
@@ -517,6 +534,62 @@ namespace Hellfire.Player
             // 6. Di chuyển CharacterController
             Vector3 velocity = moveDirection * currentSpeed + Vector3.up * _verticalVelocity;
             _characterController.Move(velocity * Time.deltaTime);
+        }
+
+        private bool UpdateExpeditionStance(Keyboard keyboard, bool sprintingForward)
+        {
+            var map = GameManager.Instance?.SelectedMap.Value;
+            if (map != ExpeditionMap.Mine && map != ExpeditionMap.Citadel) return false;
+            if (_standingHeight <= 0f)
+            {
+                _standingHeight = _characterController.height;
+                _standingCenter = _characterController.center;
+                _standingCameraHeight = _cameraPivot ? _cameraPivot.localPosition.y : 0f;
+            }
+
+            bool held = keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.cKey.isPressed);
+            bool pressed = held && (keyboard.leftCtrlKey.wasPressedThisFrame || keyboard.cKey.wasPressedThisFrame);
+            float now = Time.time;
+            if (pressed && sprintingForward && _characterController.isGrounded && !_staminaExhausted &&
+                _stamina >= 20f && now >= _slideReadyAt)
+            {
+                _stamina -= 20f;
+                _staminaRecoveryAt = now + _staminaRecoveryDelay;
+                _slideUntil = now + .85f;
+                _slideReadyAt = _slideUntil + .5f;
+                _slideDirection = transform.forward;
+            }
+
+            bool sliding = now < _slideUntil;
+            bool crouch = held || sliding || (ExpeditionCrouched.Value && !HasStandingClearance());
+            float height = crouch ? Mathf.Min(_standingHeight, sliding ? .8f : 1.1f) : _standingHeight;
+            _characterController.height = height;
+            _characterController.center = _standingCenter + Vector3.up * ((height - _standingHeight) * .5f);
+            if (_cameraPivot)
+            {
+                var camera = _cameraPivot.localPosition;
+                camera.y = Mathf.MoveTowards(camera.y, crouch ? (sliding ? .65f : .85f) : _standingCameraHeight,
+                    Time.deltaTime * 9f);
+                _cameraPivot.localPosition = camera;
+            }
+
+            if (IsSpawned && IsOwner && ExpeditionCrouched.Value != crouch)
+                ExpeditionCrouched.Value = crouch;
+            return crouch;
+        }
+
+        private bool HasStandingClearance()
+        {
+            float radius = Mathf.Max(.05f, _characterController.radius - .04f);
+            float top = _standingCenter.y + _standingHeight * .5f - radius;
+            float currentTop = _characterController.center.y + _characterController.height * .5f - radius;
+            int count = Physics.OverlapCapsuleNonAlloc(
+                transform.TransformPoint(new Vector3(_standingCenter.x, currentTop, _standingCenter.z)),
+                transform.TransformPoint(new Vector3(_standingCenter.x, top, _standingCenter.z)),
+                radius, _stanceClearance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (_stanceClearance[i] && !_stanceClearance[i].transform.IsChildOf(transform)) return false;
+            return count < _stanceClearance.Length;
         }
 
         private bool UpdateSprintStamina(bool wantsSprint)

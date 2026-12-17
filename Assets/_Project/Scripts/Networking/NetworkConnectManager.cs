@@ -30,7 +30,7 @@ namespace Hellfire.Networking
         public int MaxPlayers => _maxPlayers;
         public ushort CurrentPort => _currentPort;
         public string CurrentRoomName => _currentRoomName;
-        public string GameplaySceneName => _gameplaySceneName;
+        public string GameplaySceneName => GameManager.Instance ? GameManager.Instance.GameplaySceneName : _gameplaySceneName;
         public string DisconnectReason { get; private set; } = string.Empty;
 
         public event Action<ulong> OnPlayerConnected;
@@ -83,6 +83,8 @@ namespace Hellfire.Networking
             nm.OnServerStarted -= HandleServerStarted;
             nm.OnServerStopped -= HandleServerStopped;
         }
+
+        private const string ExpeditionProtocol = "HELLFIRE-G09-EXPEDITIONS-1";
 
         public bool StartHost(string roomName = "Hellfire Room", ushort port = 7777)
         {
@@ -144,6 +146,7 @@ namespace Hellfire.Networking
                 return false;
             }
 
+            nm.NetworkConfig.ConnectionData = System.Text.Encoding.ASCII.GetBytes(ExpeditionProtocol);
             bool success = nm.StartClient();
             if (success)
             {
@@ -231,6 +234,23 @@ namespace Hellfire.Networking
             {
                 response.Approved = false;
                 response.Reason = "Network service unavailable.";
+                return;
+            }
+
+            if (request.ClientNetworkId != Unity.Netcode.NetworkManager.ServerClientId &&
+                (request.Payload == null || System.Text.Encoding.ASCII.GetString(request.Payload) != ExpeditionProtocol))
+            {
+                response.Approved = false;
+                response.Reason = "Use the same Hellfire expedition build as the host.";
+                return;
+            }
+
+            if (request.ClientNetworkId != Unity.Netcode.NetworkManager.ServerClientId &&
+                GameManager.Instance is { } game && game.IsSpawned &&
+                (game.CurrentState.Value != GameState.Lobby || game.IntroPlaying.Value || game.CampaignLocked.Value))
+            {
+                response.Approved = false;
+                response.Reason = "The expedition has already started.";
                 return;
             }
 

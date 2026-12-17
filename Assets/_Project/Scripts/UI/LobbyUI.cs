@@ -68,6 +68,7 @@ namespace Hellfire.UI
 
             PlayerIdentity.OnAnyPlayerIdentityChanged += HandleIdentityChanged;
             BindLobbyState();
+            gameObject.AddComponent<ExpeditionLobbyPanel>();
         }
 
         private void AutoResolveReferences()
@@ -538,15 +539,7 @@ namespace Hellfire.UI
                 return;
             }
 
-            var status = nm.SceneManager.LoadScene(_gameplaySceneName, LoadSceneMode.Single);
-            if (status != SceneEventProgressStatus.Started)
-            {
-                Debug.LogWarning($"[LobbyUI] Chưa thể tải {_gameplaySceneName} ({status}). Host có thể thử lại.");
-                return;
-            }
-
-            GameManager.Instance?.StartGameFromLobby();
-            Debug.Log($"[LobbyUI] Host bắt đầu chuyển scene sang {_gameplaySceneName} qua NetworkSceneManager.");
+            GameManager.Instance?.LaunchExpedition();
         }
 
         public void OnClickLeaveRoom()

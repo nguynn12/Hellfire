@@ -81,6 +81,11 @@ namespace Hellfire.Player
         private int _slot = NoWeapon;
         private int _lastColor = -1;
 
+        internal void UseOperatorSkin()
+        {
+            if (_skin) _skin.enabled = false;
+        }
+
         internal bool HasRig => _rig != null && _rig.runtimeAnimatorController != null;
 
         internal static byte WeaponSlot(string id) => id switch

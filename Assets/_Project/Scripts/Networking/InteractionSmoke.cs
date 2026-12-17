@@ -242,6 +242,13 @@ namespace Hellfire.Networking
                     if (player != null) player.OnPowerUpApplied -= RecordPowerUp;
             }
             Debug.Log(Tag + " HOLD_E_BOSS_REWARD_CONFIRMED");
+            if (_host && Environment.GetEnvironmentVariable("HELLFIRE_QA_RELIC_SHOT") == "1")
+            {
+                var deadline = Time.realtimeSinceStartup + 2f;
+                while (GameObject.Find("UltimateRelicPresentation") == null && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                if (GameObject.Find("UltimateRelicPresentation")) yield return Capture("Ultimate-Relic");
+            }
         }
 
         private void CaptureHoldStep(int percent)

@@ -106,7 +106,7 @@ namespace Hellfire.UI
         internal static bool BlocksPauseOrMapInput => _activeHud != null &&
             (_activeHud._isPaused || _activeHud._showingOutcome ||
                 (_activeHud._dungeonMapUI != null ? _activeHud._dungeonMapUI.IsMapOpen : DungeonMapUI.Instance?.IsMapOpen == true));
-        public static bool BlocksGameplayInput => BlocksPauseOrMapInput ||
+        public static bool BlocksGameplayInput => BlocksPauseOrMapInput || PlayerStats.IsFacilityOpen ||
             (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
             (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen);
 
@@ -652,7 +652,7 @@ namespace Hellfire.UI
             }
 
             // Phím ESC mở Pause Menu (Mục 7)
-            if (UnityEngine.InputSystem.Keyboard.current != null &&
+            if (!PlayerStats.IsFacilityOpen && UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (_isPaused && _pauseSettings != null && _pauseSettings.activeSelf)
@@ -840,7 +840,12 @@ namespace Hellfire.UI
                 ShowOutcomePanel(_victoryOverlayPanel);
                 if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
 
-                if (_victoryReturnButton != null) _victoryReturnButton.gameObject.SetActive(isHost);
+                if (_victoryReturnButton != null)
+                {
+                    _victoryReturnButton.gameObject.SetActive(isHost);
+                    if (_victoryReturnButton.GetComponentInChildren<TMP_Text>(true) is { } label)
+                        label.text = GameManager.Instance?.NextChapter == true ? "Continue Campaign" : "Return to Lobby";
+                }
                 if (_victoryWaitingText != null) _victoryWaitingText.gameObject.SetActive(!isHost);
                 if (isHost) InfernalTheme.Focus(_victoryReturnButton);
             }

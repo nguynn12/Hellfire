@@ -178,6 +178,13 @@ namespace Hellfire.Networking
                 .OrderBy(room => room.GridPosition.x).ThenBy(room => room.GridPosition.y)
                 .Select(room => $"{room.GridPosition}:{room.RoomType}:{room.Theme?.name}:{room.Size}:{room.ObstacleBounds.Count}"));
             Debug.Log($"{Tag} PLAYING seed={dungeon.DungeonSeed.Value} rooms={grid.Rooms.Count} signature={signature}");
+            if (Environment.GetEnvironmentVariable("HELLFIRE_QA_BIOME_SHOTS") == "1")
+            {
+                if (_host) yield return CaptureBiomes(dungeon.Generator, grid);
+                else yield return new WaitForSecondsRealtime(6f);
+                if (!_finished) Application.Quit(0);
+                yield break;
+            }
             if (Environment.GetEnvironmentVariable("HELLFIRE_QA_HOLD_EDGES") == "1")
             {
                 yield return CheckHoldInteractionEdges(grid);
@@ -544,10 +551,15 @@ namespace Hellfire.Networking
             {
                 foreach (string biome in new[] { "Lava", "Ice" })
                 {
-                    var room = grid.Rooms.Values.First(candidate => candidate.RoomType == DungeonRoomType.Combat &&
+                    var room = grid.Rooms.Values.FirstOrDefault(candidate => candidate.RoomType == DungeonRoomType.Combat &&
                         candidate.ObstacleBounds.Count > 0 && generator.GeometryRoot
                             .Find($"Room_{candidate.GridPosition.x}_{candidate.GridPosition.y}_{candidate.RoomType}")
-                            .Find(biome + "Pillar(Clone)") != null);
+                            ?.Find(biome + "Pillar(Clone)") != null);
+                    if (room == null)
+                    {
+                        Debug.Log($"{Tag} No {biome} combat room with a pillar at this seed");
+                        continue;
+                    }
                     Vector2Int exit = room.ConnectedNeighbors[0] - room.GridPosition;
                     Vector3 forward = new Vector3(exit.x, 0f, exit.y);
                     Vector3 right = Vector3.Cross(Vector3.up, forward);
@@ -905,6 +917,8 @@ namespace Hellfire.Networking
             if (GameObject.Find("BossHealthBarRoot") == null)
             { Fail("Boss health HUD missing during encounter"); yield break; }
             if (_host) yield return Capture("Boss");
+            if (_host && !string.IsNullOrEmpty(_motionDirectory))
+                StartCoroutine(CaptureMotion("Boss-Combat", 5f));
             float startingHealth = boss.CurrentHealth.Value;
             int hits = 0;
             void CountHit(bool _) => hits++;

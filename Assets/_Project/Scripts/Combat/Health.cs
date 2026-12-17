@@ -242,8 +242,12 @@ namespace Hellfire.Combat
 
             // 5. Tính sát thương cuối cùng: làm tròn số nguyên gần nhất (Mathf.Round), tối thiểu 1 sát thương
             float calculatedDamage = payload.RawDamage * damageFactor * hitboxMultiplier;
+            if (_isPlayer && TryGetComponent<PlayerIdentity>(out var operatorIdentity) && operatorIdentity.Shielded)
+                calculatedDamage *= .4f;
             int finalDamage = Mathf.Max(1, Mathf.RoundToInt(calculatedDamage));
 
+            if (_isPlayer && _playerStats != null) finalDamage = _playerStats.AbsorbSupplyDamage(finalDamage);
+            if (finalDamage <= 0) return;
             float newHealth = Mathf.Max(0f, CurrentHealth.Value - finalDamage);
             CurrentHealth.Value = newHealth;
 

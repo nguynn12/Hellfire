@@ -99,6 +99,14 @@ namespace Hellfire.Combat
         public IReadOnlyList<IWeaponModifier> GlobalModifiers => _globalModifiers;
 
         public int CurrentAmmo => _currentAmmo;
+        public readonly NetworkVariable<float> ReloadSpeedBonus = new();
+        public readonly NetworkVariable<float> AccuracyBonus = new();
+        public readonly NetworkVariable<float> MagazineBonus = new();
+        public readonly NetworkVariable<float> RecoilBonus = new();
+        public int CurrentMagSize => MagazineSize(_currentWeapon);
+
+        private int MagazineSize(WeaponData weapon) => weapon ? Mathf.RoundToInt(weapon.MagSize * (1f + MagazineBonus.Value)) : 0;
+
         public bool IsReloading => _isReloading;
         // Gameplay owns the sole reload clock. Cosmetic presenters only sample this progress.
         public float ActiveReloadDuration => _activeReloadDuration;
@@ -156,7 +164,7 @@ namespace Hellfire.Combat
                 _currentWeaponIndex = _availableWeapons.FindIndex(weapon => weapon != null);
                 _currentWeapon = _currentWeaponIndex >= 0 ? _availableWeapons[_currentWeaponIndex] : null;
             }
-            _currentAmmo = _currentWeapon != null ? _currentWeapon.MagSize : 0;
+            _currentAmmo = _currentWeapon != null ? CurrentMagSize : 0;
             _nextFireTime = 0f;
             _requireFireRelease = false;
             IsAimingDownSights = false;
@@ -232,6 +240,30 @@ namespace Hellfire.Combat
             else if (Keyboard.current.digit4Key.wasPressedThisFrame && _availableWeapons.Count > 3) SwitchWeapon(3);
         }
 
+        internal static void AlignOperatorModel(GameObject instance, string id)
+        {
+            if ((id == "shotgun" || id == "smg") && instance.transform.Find("Model_Mesh") is Transform model)
+                model.localRotation = Quaternion.Euler(0, id == "smg" ? 90 : 0, 0);
+        }
+
+        internal void ApplyExpeditionKit(WeaponData primary, WeaponData secondary)
+        {
+            if (!primary || !secondary) return;
+            CancelReload();
+            _magazineByWeapon.Clear();
+            _availableWeapons.Clear();
+            _availableWeapons.Add(primary);
+            _availableWeapons.Add(secondary);
+            _runtimeWeapons.Clear();
+            _runtimeWeapons.Add(new RuntimeWeapon(primary));
+            _runtimeWeapons.Add(new RuntimeWeapon(secondary));
+            _currentWeaponIndex = 0;
+            _currentWeapon = primary;
+            _currentAmmo = MagazineSize(primary);
+            _requireFireRelease = true;
+            if (IsOwner) NotifyWeaponUI();
+        }
+
         public void SwitchWeapon(int index)
         {
             if (index < 0 || index >= _availableWeapons.Count || _availableWeapons[index] == null) return;
@@ -243,7 +275,7 @@ namespace Hellfire.Combat
             _currentWeaponIndex = index;
             _currentWeapon = _availableWeapons[index];
             _currentAmmo = _magazineByWeapon.TryGetValue(_currentWeapon, out int rounds)
-                ? rounds : _currentWeapon.MagSize;
+                ? rounds : CurrentMagSize;
             _isReloading = false;
             _nextFireTime = Time.time + 0.15f;
 
@@ -301,7 +333,7 @@ namespace Hellfire.Combat
             // Bấm R để nạp đạn bất cứ khi nào đạn chưa đầy băng
             if (allowInput && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
             {
-                if (_currentAmmo < _currentWeapon.MagSize)
+                if (_currentAmmo < CurrentMagSize)
                 {
                     StartReload();
                 }
@@ -320,7 +352,7 @@ namespace Hellfire.Combat
         private void StartReload()
         {
             _isReloading = true;
-            _activeReloadDuration = _currentWeapon.ReloadTime;
+            _activeReloadDuration = _currentWeapon.ReloadTime / (1f + ReloadSpeedBonus.Value);
             _reloadTimer = _activeReloadDuration;
             OnReloadStateChanged?.Invoke(true);
         }
@@ -330,10 +362,10 @@ namespace Hellfire.Combat
             _isReloading = false;
             if (_currentWeapon != null)
             {
-                _currentAmmo = _currentWeapon.MagSize; // Luôn nạp đầy băng, đạn dự trữ là vô hạn!
+                _currentAmmo = CurrentMagSize; // Luôn nạp đầy băng, đạn dự trữ là vô hạn!
             }
             OnReloadStateChanged?.Invoke(false);
-            OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon != null ? _currentWeapon.MagSize : 0);
+            OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon != null ? CurrentMagSize : 0);
         }
 
         public void CancelReload()
@@ -385,7 +417,7 @@ namespace Hellfire.Combat
         private void ExecuteRangedFire()
         {
             _currentAmmo = Mathf.Max(0, _currentAmmo - 1);
-            OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
+            OnAmmoChanged?.Invoke(_currentAmmo, CurrentMagSize);
 
             // Tính toán tốc độ ra đòn kết hợp hệ số tốc bắn toàn cục
             float finalAps = _currentWeapon.AttackRateAPS * GlobalAttackSpeedMultiplierNet.Value;
@@ -506,7 +538,7 @@ namespace Hellfire.Combat
 
                     // 2. Tính sát thương (kết hợp Global Stats và Modifier toàn cục)
                     float attackDamage = rw.CalculateAttackDamage(
-                        GlobalDamageMultiplierNet.Value,
+                        GlobalDamageMultiplierNet.Value * (TryGetComponent<PlayerIdentity>(out var operatorIdentity) && operatorIdentity.Enraged ? 1.4f : 1f),
                         GlobalAttackSpeedMultiplierNet.Value,
                         GlobalArmorPenetrationNet.Value,
                         GlobalCritChanceBonusNet.Value,
@@ -639,8 +671,8 @@ namespace Hellfire.Combat
             }
         }
 
-        private static float GetShotSpread(WeaponData weapon, bool shotAimed) =>
-            weapon.Spread * (shotAimed ? AimedSpreadMultiplier : 1f);
+        private float GetShotSpread(WeaponData weapon, bool shotAimed) =>
+            weapon.Spread * (shotAimed ? AimedSpreadMultiplier : 1f) / (1f + AccuracyBonus.Value);
 
         private static Vector3 CalculateSpreadDirection(Vector3 baseDirection, float spread, int seed)
         {
@@ -725,7 +757,7 @@ namespace Hellfire.Combat
                 }
 
                 OnWeaponChanged?.Invoke(displayName);
-                OnAmmoChanged?.Invoke(_currentAmmo, _currentWeapon.MagSize);
+                OnAmmoChanged?.Invoke(_currentAmmo, CurrentMagSize);
             }
         }
     }

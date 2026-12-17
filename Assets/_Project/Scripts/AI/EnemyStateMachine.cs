@@ -380,6 +380,13 @@ namespace Hellfire.AI
 
         protected virtual void HandleDeath(ulong killerId)
         {
+            if (IsServer && this is not BossStateMachine && GameManager.Instance?.SelectedMap.Value == ExpeditionMap.Citadel &&
+                UnityEngine.Random.value <= .15f)
+            {
+                bool green = UnityEngine.Random.value < .5f;
+                Player.PlayerStats.GrantCitadelCrystals(green ? 0 : 1, green ? 1 : 0);
+            }
+
             SetState(EnemyState.Dead);
             if (IsSpawned) PlayDeathFeedbackClientRpc();
             else ShowDeathFeedback();
