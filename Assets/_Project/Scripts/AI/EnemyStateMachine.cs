@@ -25,6 +25,7 @@ namespace Hellfire.AI
         [SerializeField] protected float _attackRange = 2f;
         [SerializeField] protected float _attackCooldown = 1.0f;
         [SerializeField] protected float _detectionRange = 15f;
+        [SerializeField, Min(0f)] private float _meleeWindupSeconds;
 
         [Header("Line of Sight & Targeting")]
         [SerializeField] protected LayerMask _sightObstacleMask = ~0; // Layer kiểm tra vật cản tầm nhìn
@@ -39,18 +40,23 @@ namespace Hellfire.AI
 
         protected NavMeshAgent _navAgent;
         protected Health _health;
+        protected Hellfire.Presentation.CharacterAnimationPresentation AnimationPresentation { get; private set; }
         protected Transform _currentTarget;
         protected Health _currentTargetHealth;
 
         private EnemyState _currentState = EnemyState.Idle;
         private float _lastTargetSearchTime;
         protected float _lastAttackTime;
+        private Health _meleeWindupTarget;
+        private float _meleeImpactTime;
         private Vector3 _spawnPosition;
+        private bool _offlineSimulation;
+        private Vector3 _pathDestination;
+        private float _nextPathRequestTime;
+        private float _normalStoppingDistance;
 
-        private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
-        private static readonly int LegacyColorPropId = Shader.PropertyToID("_Color");
-        private MaterialPropertyBlock _propBlock;
-        private Coroutine _flashCoroutine;
+        private const float PathRequestInterval = .25f;
+        private const float PathDestinationToleranceSquared = .25f * .25f;
 
         public EnemyState CurrentState => _currentState;
         public EnemyType Type => _enemyType;
@@ -64,8 +70,9 @@ namespace Hellfire.AI
         protected virtual void Awake()
         {
             _navAgent = GetComponent<NavMeshAgent>();
+            _normalStoppingDistance = _navAgent.stoppingDistance;
             _health = GetComponent<Health>();
-            _propBlock = new MaterialPropertyBlock();
+            AnimationPresentation = GetComponent<Hellfire.Presentation.CharacterAnimationPresentation>();
 
             if (_renderers == null || _renderers.Length == 0)
             {
@@ -77,6 +84,7 @@ namespace Hellfire.AI
         {
             if (GameModeHelper.IsOffline && !IsSpawned)
             {
+                _offlineSimulation = true;
                 _spawnPosition = transform.position;
                 if (_navAgent != null) _navAgent.speed = _moveSpeed;
                 if (_health != null)
@@ -90,6 +98,12 @@ namespace Hellfire.AI
 
         public override void OnNetworkSpawn()
         {
+            if (_offlineSimulation)
+            {
+                _health.OnDied -= HandleDeath;
+                _health.OnDamageTaken -= HandleDamageTaken;
+                _offlineSimulation = false;
+            }
             if (IsServer)
             {
                 _spawnPosition = transform.position;
@@ -108,6 +122,10 @@ namespace Hellfire.AI
 
         public override void OnNetworkDespawn()
         {
+            _meleeWindupTarget = null;
+            _currentTarget = null;
+            _currentTargetHealth = null;
+            StopAllCoroutines();
             if (IsServer)
             {
                 _health.OnDied -= HandleDeath;
@@ -118,7 +136,9 @@ namespace Hellfire.AI
         protected virtual void Update()
         {
             // BẮT BUỘC: Logic AI chỉ chạy duy nhất trên Server hoặc khi Offline Test, tạm dừng khi đang tạo hầm ngục (Mục 15.1)
-            if (!GameModeHelper.IsServerOrOffline || _currentState == EnemyState.Dead || (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameState.Generating))
+            if (!(IsSpawned ? IsServer : _offlineSimulation && GameModeHelper.IsOffline) ||
+                _currentState == EnemyState.Dead || _health.IsDead.Value ||
+                (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameState.Generating))
             {
                 return;
             }
@@ -149,6 +169,7 @@ namespace Hellfire.AI
             if (_currentState == newState) return;
 
             _currentState = newState;
+            if (newState != EnemyState.Attack) _meleeWindupTarget = null;
 
             switch (_currentState)
             {
@@ -161,10 +182,12 @@ namespace Hellfire.AI
                     break;
 
                 case EnemyState.Chase:
+                    _nextPathRequestTime = 0f;
                     if (_navAgent.isOnNavMesh)
                     {
                         _navAgent.isStopped = false;
                         _navAgent.speed = _moveSpeed;
+                        _navAgent.stoppingDistance = _normalStoppingDistance;
                     }
                     break;
 
@@ -204,16 +227,32 @@ namespace Hellfire.AI
 
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
 
-            if (distToTarget <= _attackRange)
+            if (distToTarget <= _attackRange && HasLineOfSightTo(_currentTarget))
             {
                 SetState(EnemyState.Attack);
                 return;
             }
 
-            if (_navAgent.isOnNavMesh)
-            {
-                _navAgent.SetDestination(_currentTarget.position);
-            }
+            NavigateTo(_currentTarget.position, _normalStoppingDistance);
+        }
+
+        protected float NormalStoppingDistance => _normalStoppingDistance;
+
+        protected void NavigateTo(Vector3 destination, float stoppingDistance)
+        {
+            if (!_navAgent.isOnNavMesh) return;
+
+            bool changedIntent = _navAgent.stoppingDistance != stoppingDistance;
+            _navAgent.stoppingDistance = stoppingDistance;
+            if (!changedIntent && (_navAgent.pathPending || Time.time < _nextPathRequestTime)) return;
+            if (!changedIntent && _navAgent.hasPath && _navAgent.pathStatus == NavMeshPathStatus.PathComplete &&
+                (destination - _pathDestination).sqrMagnitude < PathDestinationToleranceSquared)
+                return;
+
+            _nextPathRequestTime = Time.time + PathRequestInterval;
+            _pathDestination = destination;
+            _navAgent.isStopped = false;
+            _navAgent.SetDestination(destination);
         }
 
         protected virtual void UpdateAttackState()
@@ -227,8 +266,8 @@ namespace Hellfire.AI
 
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
 
-            // Nếu người chơi chạy ra khỏi tầm tấn công -> quay lại Chase
-            if (distToTarget > _attackRange * 1.25f)
+            // Leaving range or losing sight cancels a pending swing through SetState.
+            if (distToTarget > _attackRange || !HasLineOfSightTo(_currentTarget))
             {
                 SetState(EnemyState.Chase);
                 return;
@@ -242,12 +281,35 @@ namespace Hellfire.AI
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), Time.deltaTime * 8f);
             }
 
-            // Thực hiện đòn đánh theo nhịp cooldown
-            if (Time.time - _lastAttackTime >= _attackCooldown)
+            // The server owns both the cadence and impact. Leaving Attack clears a pending swing.
+            if (_meleeWindupTarget != null)
             {
-                _lastAttackTime = Time.time;
-                ExecuteAttack();
+                if (Time.time < _meleeImpactTime) return;
+
+                var target = _meleeWindupTarget;
+                _meleeWindupTarget = null;
+                if (target != _currentTargetHealth || !IsTargetAliveAndValid(target)) return;
+
+                ApplyMeleeDamage(target);
+                Vector3 contact = target.transform.position + Vector3.up;
+                if (GameModeHelper.IsOffline) ShowMeleeImpact(contact);
+                else PlayMeleeImpactClientRpc(contact);
+                return;
             }
+
+            if (Time.time - _lastAttackTime < _attackCooldown) return;
+
+            _lastAttackTime = Time.time;
+            if (_meleeWindupSeconds <= 0f)
+            {
+                ExecuteAttack();
+                return;
+            }
+
+            _meleeWindupTarget = _currentTargetHealth;
+            _meleeImpactTime = Time.time + _meleeWindupSeconds;
+            if (GameModeHelper.IsOffline) AnimationPresentation?.PlayAttack();
+            else BeginMeleeWindupClientRpc();
         }
 
         protected virtual void ExecuteAttack()
@@ -255,19 +317,38 @@ namespace Hellfire.AI
             if (_currentTargetHealth != null && IsTargetAliveAndValid(_currentTargetHealth))
             {
                 // Gây sát thương cận chiến Server-Authoritative lên người chơi qua DamagePayload
-                var payload = new DamagePayload(_attackDamage, 0f, HitboxType.Torso, NetworkObjectId);
-                _currentTargetHealth.TakeDamage(payload);
+                ApplyMeleeDamage(_currentTargetHealth);
 
                 // Phát hiệu ứng đòn đánh cho client
-                PlayAttackFeedbackClientRpc();
+                Vector3 contact = _currentTargetHealth.transform.position + Vector3.up;
+                if (GameModeHelper.IsOffline) ShowAttackFeedback(contact);
+                else PlayAttackFeedbackClientRpc(contact);
             }
         }
 
-        [ClientRpc]
-        protected void PlayAttackFeedbackClientRpc()
+        protected virtual void ApplyMeleeDamage(Health target)
         {
-            // Hiệu ứng đòn đánh ngắn hạn
-            StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
+            var payload = new DamagePayload(_attackDamage, 0f, HitboxType.Torso, NetworkObjectId);
+            target.TakeDamage(payload);
+        }
+
+        [ClientRpc]
+        private void BeginMeleeWindupClientRpc() => AnimationPresentation?.PlayAttack();
+
+        [ClientRpc]
+        private void PlayMeleeImpactClientRpc(Vector3 contact) => ShowMeleeImpact(contact);
+
+        private void ShowMeleeImpact(Vector3 contact)
+            => CombatEffects.Emit(contact, contact - transform.position,
+                new Color(1f, .54f, .19f, .84f), _enemyType == EnemyType.Brute);
+
+        [ClientRpc]
+        private void PlayAttackFeedbackClientRpc(Vector3 contact) => ShowAttackFeedback(contact);
+
+        private void ShowAttackFeedback(Vector3 contact)
+        {
+            AnimationPresentation?.PlayAttack();
+            ShowMeleeImpact(contact);
         }
 
         protected virtual void HandleDamageTaken(float dmg, HitboxType hitbox, ulong attackerId)
@@ -295,58 +376,13 @@ namespace Hellfire.AI
                 }
             }
 
-            if (GameModeHelper.IsOffline)
-            {
-                if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
-                _flashCoroutine = StartCoroutine(FlashMaterialRoutine(Color.red, 0.12f));
-            }
-            else
-            {
-                PlayDamageFeedbackClientRpc();
-            }
-        }
-
-        [ClientRpc]
-        private void PlayDamageFeedbackClientRpc()
-        {
-            if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
-            _flashCoroutine = StartCoroutine(FlashMaterialRoutine(Color.red, 0.12f));
-        }
-
-        protected IEnumerator FlashMaterialRoutine(Color flashColor, float duration)
-        {
-            if (_renderers == null) yield break;
-            if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
-
-            for (int i = 0; i < _renderers.Length; i++)
-            {
-                if (_renderers[i] != null)
-                {
-                    _renderers[i].GetPropertyBlock(_propBlock);
-                    _propBlock.SetColor(BaseColorPropId, flashColor);
-                    _propBlock.SetColor(LegacyColorPropId, flashColor);
-                    _renderers[i].SetPropertyBlock(_propBlock);
-                }
-            }
-
-            yield return new WaitForSeconds(duration);
-
-            for (int i = 0; i < _renderers.Length; i++)
-            {
-                if (_renderers[i] != null)
-                {
-                    _renderers[i].GetPropertyBlock(_propBlock);
-                    _propBlock.Clear();
-                    _renderers[i].SetPropertyBlock(_propBlock);
-                }
-            }
-            _flashCoroutine = null;
         }
 
         protected virtual void HandleDeath(ulong killerId)
         {
             SetState(EnemyState.Dead);
-            PlayDeathFeedbackClientRpc();
+            if (IsSpawned) PlayDeathFeedbackClientRpc();
+            else ShowDeathFeedback();
 
             // Thưởng tiền Linh hồn cho tất cả người chơi còn sống (Mục 17.7)
             if (IsServer && _soulsReward > 0)
@@ -378,8 +414,13 @@ namespace Hellfire.AI
         }
 
         [ClientRpc]
-        private void PlayDeathFeedbackClientRpc()
+        private void PlayDeathFeedbackClientRpc() => ShowDeathFeedback();
+
+        private void ShowDeathFeedback()
         {
+            CombatEffects.Emit(transform.position + Vector3.up * .48f, Vector3.up,
+                new Color(.92f, .43f, .18f, .66f));
+            if (AnimationPresentation != null && AnimationPresentation.PresentsDeath) return;
             if (_meshRoot != null)
             {
                 _meshRoot.localRotation = Quaternion.Euler(75f, 0f, 0f);
@@ -478,11 +519,7 @@ namespace Hellfire.AI
             // Raycast kiểm tra vật cản tường (không nhìn xuyên tường)
             if (Physics.Raycast(eyePos, dir.normalized, out RaycastHit hit, dist, _sightObstacleMask, QueryTriggerInteraction.Ignore))
             {
-                // Nếu va chạm không phải là Player thì bị cản bởi tường
-                if (!hit.collider.CompareTag("Player") && hit.transform != target && !hit.transform.IsChildOf(target))
-                {
-                    return false;
-                }
+                return hit.transform == target || hit.transform.IsChildOf(target);
             }
 
             return true;

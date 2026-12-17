@@ -363,7 +363,7 @@ namespace Hellfire.Dungeon
 
             Vector3 shrinePos = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "Upgrade");
 
-            var shrineObj = Instantiate(_shrinePrefab, shrinePos, Quaternion.identity);
+            var shrineObj = Instantiate(_shrinePrefab, shrinePos, FaceRoomEntrance(room));
             int shrineId = room.GridPosition.x * 1000 + room.GridPosition.y;
 
             var shrine = shrineObj.GetComponent<Hellfire.Items.InteractiveShrine>();
@@ -427,7 +427,7 @@ namespace Hellfire.Dungeon
             GameObject stationObj = null;
             if (_shopStationPrefab != null)
             {
-                stationObj = Instantiate(_shopStationPrefab, stationPos, Quaternion.identity);
+                stationObj = Instantiate(_shopStationPrefab, stationPos, FaceRoomEntrance(room));
             }
             else
             {
@@ -441,6 +441,12 @@ namespace Hellfire.Dungeon
             }
 
             Debug.Log($"[DungeonManager] Đã spawn ShopStation tại tâm phòng Shop {room.GridPosition} ({stationPos})");
+        }
+
+        private Quaternion FaceRoomEntrance(DungeonRoomNode room)
+        {
+            Vector3 direction = _generator.EntranceDirection(room);
+            return direction.sqrMagnitude > .1f ? Quaternion.LookRotation(direction) : Quaternion.identity;
         }
 
         private GameObject CreateDefaultShopStationObject(Vector3 pos)
@@ -506,7 +512,7 @@ namespace Hellfire.Dungeon
             promptObj.transform.SetParent(root.transform, false);
             promptObj.transform.localPosition = new Vector3(0f, 1.9f, 0f);
             var promptTmp = promptObj.AddComponent<TMPro.TextMeshPro>();
-            promptTmp.text = "[E] Mở Cửa Hàng (Shop)";
+            promptTmp.text = "Open Shop [E]";
             promptTmp.fontSize = 4f;
             promptTmp.alignment = TMPro.TextAlignmentOptions.Center;
             promptTmp.color = new Color(1f, 0.85f, 0.2f);
@@ -906,7 +912,7 @@ namespace Hellfire.Dungeon
             Debug.Log($"[DungeonManager] Đã đặt cờ phòng {room.GridPosition} ({room.RoomType}) đã spawn xong.");
         }
 
-        private void ClearRoom(DungeonRoomNode room)
+        private void ClearRoom(DungeonRoomNode room, GameObject finishingDeath = null)
         {
             _roomLockStates[room.GridPosition] = RoomLockState.Cleared;
             if (_activeEncounter == room.GridPosition) _activeEncounter = null;
@@ -922,7 +928,7 @@ namespace Hellfire.Dungeon
             {
                 if (_enemySpawner != null)
                 {
-                    _enemySpawner.ClearAllEnemiesInRoom(room.GridPosition);
+                    _enemySpawner.ClearAllEnemiesInRoom(room.GridPosition, finishingDeath);
                 }
                 Debug.Log($"[DungeonManager] [Cleared] Phòng Boss {room.GridPosition} đã Cleared! Toàn bộ quái còn lại đã dọn sạch.");
             }
@@ -931,7 +937,7 @@ namespace Hellfire.Dungeon
         /// <summary>
         /// Được gọi khi Boss chết để mở cổng phòng Boss và dọn sạch quái triệu hồi còn sót (Mục 17.4).
         /// </summary>
-        public void NotifyBossDied()
+        public void NotifyBossDied(GameObject finishingDeath)
         {
             if (!IsServer) return;
 
@@ -940,7 +946,7 @@ namespace Hellfire.Dungeon
                 var bossRoom = _generator.ActiveGrid.BossRoom;
                 if (_roomLockStates.TryGetValue(bossRoom.GridPosition, out var state) && state != RoomLockState.Cleared)
                 {
-                    ClearRoom(bossRoom);
+                    ClearRoom(bossRoom, finishingDeath);
                 }
             }
         }

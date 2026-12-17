@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
   m_Name: Rifle_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
-  _weaponName: "S\xFAng tr\u01B0\u1EDDng (Rifle)"
+  _weaponName: "Obsidian Fang"
   _weaponId: rifle
   _weaponIcon: {fileID: 0}
   _baseDamage: 35
@@ -26,7 +26,7 @@ MonoBehaviour:
   _isAutomatic: 0
   _magSize: 10
   _reloadTime: 1.8
-  _adsPosition: {x: 0, y: 0.065, z: 0.41}
+  _adsPosition: {x: 0, y: 0.1, z: 0.41}
   _viewmodelPrefab: {fileID: 3308963332136527666, guid: 00b14c24e7ba84053a3eb453ff860988, type: 3}
   _worldModelPrefab: {fileID: 0}
   _fireSound: {fileID: 8300000, guid: 04f2ad2e0c988dc42b7874ae0489b488, type: 3}

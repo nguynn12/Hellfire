@@ -13,9 +13,8 @@ MonoBehaviour:
   m_Name: GuardianShield_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Items.PowerUpData
   _powerUpType: 3
-  _powerUpName: "Khi\xEAn B\u1EA3o V\u1EC7"
-  _description: "Mi\u1EC5n nhi\u1EC5m s\xE1t th\u01B0\u01A1ng ho\xE0n to\xE0n trong
-    8 gi\xE2y"
+  _powerUpName: "Guardian Shield"
+  _description: "Immune to damage for 8 seconds"
   _icon: {fileID: 0}
   _pickupColor: {r: 1, g: 0.9, b: 0.1, a: 1}
   _value: 0

@@ -28,17 +28,18 @@ namespace Hellfire.UI
         [SerializeField] private TextMeshProUGUI _titleText;
         [SerializeField] private TextMeshProUGUI _readyStatusText;
         [SerializeField] private TextMeshProUGUI _tipText;
+        private RectTransform _progressFill;
 
         [Header("Tips (Mục 16.4: tối thiểu 6 mẹo tiếng Việt)")]
         private static readonly string[] GameplayTips = new string[]
         {
-            "Mẹo: Bắn vào đầu (Headshot) gây sát thương gấp đôi lên hầu hết mọi loại quái vật!",
-            "Mẹo: Hãy luôn đi cùng đồng đội. Khi đồng đội gục, tiến lại gần và giữ phím E để cứu!",
-            "Mẹo: Nhặt các bùa lợi (Power-Up) trong phòng để tăng tốc độ chạy, tăng máu hoặc nhận Khiên Bất Tử 8s!",
-            "Mẹo: Nhấn phím Tab để bật Bản đồ hầm ngục và kiểm tra vị trí phòng Boss bất cứ lúc nào!",
-            "Mẹo: Súng sẽ tự động nạp khi hết đạn, nhưng chủ động bấm R nạp trước sẽ giúp bạn an toàn hơn!",
-            "Mẹo: Ở Pha 2, Chúa Tể Địa Ngục sẽ di chuyển nhanh hơn, bắn cầu lửa và liên tục triệu hồi tay sai!",
-            "Mẹo: Bạn có thể tùy chỉnh góc nhìn FOV (70-110), âm lượng và bật Giảm Rung Màn Hình trong Cài đặt!"
+            "Headshots deal extra damage.",
+            "Stay close to your allies. Hold E near a downed ally to revive them.",
+            "Power-ups can restore health, boost speed, or grant temporary immunity.",
+            "Press Tab to open the dungeon map and locate the boss.",
+            "Press R to reload before entering a fight.",
+            "The Hellfire Lord grows faster and summons reinforcements in his second phase.",
+            "Adjust field of view, volume, and screen shake in Settings."
         };
 
         private int _currentTipIndex = 0;
@@ -84,16 +85,27 @@ namespace Hellfire.UI
             BuildUIHierarchyIfMissing();
             InfernalTheme.Paint(_loadingPanel.transform, "Loading", Color.white, false);
             var centre = new Vector2(.5f, .5f);
-            InfernalTheme.Panel(_loadingPanel.transform, 890, 350, 0, -232);
+            var panel = _loadingPanel.transform;
+            InfernalTheme.Panel(panel, 948, 272, -406, -272);
             InfernalTheme.Paint(_spinnerRect, "Sigil", Color.white, false);
-            InfernalTheme.Place(_spinnerRect, centre, 0, -148, 41, 41);
-            InfernalTheme.Place(_titleText.transform, centre, 0, -88, 680, 65);
-            InfernalTheme.Type(_titleText, 55, InfernalTheme.Gold, true);
+            InfernalTheme.Place(_spinnerRect, centre, -808, -189, 45, 45);
+            InfernalTheme.Place(_titleText.transform, centre, -444, -187, 668, 78);
+            InfernalTheme.Type(_titleText, 52, InfernalTheme.Bone, true);
             InfernalTheme.Display(_titleText);
-            InfernalTheme.Place(_readyStatusText.transform, centre, 0, -227, 750, 44);
-            InfernalTheme.Type(_readyStatusText, 28, InfernalTheme.Bone, true);
-            InfernalTheme.Place(_tipText.transform, centre, 0, -311, 765, 72);
-            InfernalTheme.Type(_tipText, 22, InfernalTheme.Bone);
+            _titleText.alignment = TextAlignmentOptions.MidlineLeft;
+            InfernalTheme.Place(_readyStatusText.transform, centre, -406, -250, 850, 41);
+            InfernalTheme.Type(_readyStatusText, 26, InfernalTheme.Gold, true);
+            _readyStatusText.alignment = TextAlignmentOptions.MidlineLeft;
+            InfernalTheme.Place(_tipText.transform, centre, -406, -354, 850, 67);
+            InfernalTheme.Type(_tipText, 24, InfernalTheme.Muted);
+            _tipText.alignment = TextAlignmentOptions.MidlineLeft;
+            var track = InfernalTheme.Surface(panel, "LoadingProgress", InfernalTheme.DarkPanel);
+            InfernalTheme.Place(track.transform, centre, -406, -291, 852, 7);
+            var fill = InfernalTheme.Surface(track.transform, "ProgressFill", InfernalTheme.Gold);
+            _progressFill = fill.rectTransform;
+            _progressFill.anchorMin = Vector2.zero;
+            _progressFill.anchorMax = Vector2.up;
+            _progressFill.offsetMin = _progressFill.offsetMax = Vector2.zero;
             SceneManager.sceneLoaded += HandleSceneLoaded;
         }
 
@@ -129,12 +141,6 @@ namespace Hellfire.UI
 
         private void Update()
         {
-            // 1. Spinner xoay 360°/giây bằng Time.unscaledDeltaTime (Mục 16.4)
-            if (_spinnerRect != null && _loadingPanel != null && _loadingPanel.activeSelf)
-            {
-                _spinnerRect.Rotate(0f, 0f, -360f * Time.unscaledDeltaTime);
-            }
-
             // 2. Cập nhật mẹo chơi đổi mỗi 4 giây (Mục 16.4)
             if (_loadingPanel != null && _loadingPanel.activeSelf)
             {
@@ -185,8 +191,13 @@ namespace Hellfire.UI
             if (status == _lastReadyStatus) return;
             _lastReadyStatus = status;
             _readyStatusText.text = shaderPercent >= 0
-                ? $"Đang chuẩn bị đồ họa... {shaderPercent}%"
-                : $"Đang tạo hầm ngục... {ready}/{total} sẵn sàng";
+                ? $"Preparing graphics {shaderPercent}%"
+                : $"Building the dungeon | {ready}/{total} ready";
+            if (_progressFill != null)
+            {
+                float fraction = shaderPercent >= 0 ? shaderPercent * .01f : ready / (float)total;
+                _progressFill.anchorMax = new Vector2(Mathf.Clamp01(fraction), 1f);
+            }
         }
 
         private void HandleGameStateChanged(GameState prev, GameState next)
@@ -360,7 +371,7 @@ namespace Hellfire.UI
                 rRect.anchorMax = new Vector2(0.5f, 0.45f);
                 rRect.sizeDelta = new Vector2(600f, 40f);
                 _readyStatusText = readyObj.GetComponent<TextMeshProUGUI>();
-                _readyStatusText.text = "Đang tạo hầm ngục... 0/1 sẵn sàng";
+                _readyStatusText.text = "Building the dungeon | 0/1 ready";
                 _readyStatusText.fontSize = 22;
                 _readyStatusText.alignment = TextAlignmentOptions.Center;
                 _readyStatusText.color = new Color(0.9f, 0.9f, 0.9f, 1f);

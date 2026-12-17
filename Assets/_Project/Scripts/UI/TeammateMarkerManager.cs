@@ -3,10 +3,8 @@
 // Môi trường thực thi: Client-only.
 
 using System.Collections.Generic;
-using Hellfire.Combat;
 using Hellfire.Player;
 using TMPro;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,30 +18,24 @@ namespace Hellfire.UI
         [SerializeField] private GameObject _markerPrefab;
 
         private readonly List<TeammateMarkerItem> _markerPool = new List<TeammateMarkerItem>();
+        private readonly List<PlayerIdentity> _teammates = new(3);
+        private readonly HashSet<ulong> _teammateOwners = new();
         private Camera _mainCamera;
 
         private void Start()
         {
             InitializePool();
 
-            PlayerIdentity.OnAnyPlayerIdentityChanged += HandlePlayerListChanged;
-            if (NetworkManager.Singleton != null)
-            {
-                NetworkManager.Singleton.OnClientConnectedCallback += HandleClientEvent;
-                NetworkManager.Singleton.OnClientDisconnectCallback += HandleClientEvent;
-            }
+            PlayerIdentity.OnPlayerIdentityAdded += HandleRosterChange;
+            PlayerIdentity.OnPlayerIdentityRemoved += HandleRosterChange;
 
             HandlePlayerListChanged();
         }
 
         private void OnDestroy()
         {
-            PlayerIdentity.OnAnyPlayerIdentityChanged -= HandlePlayerListChanged;
-            if (NetworkManager.Singleton != null)
-            {
-                NetworkManager.Singleton.OnClientConnectedCallback -= HandleClientEvent;
-                NetworkManager.Singleton.OnClientDisconnectCallback -= HandleClientEvent;
-            }
+            PlayerIdentity.OnPlayerIdentityAdded -= HandleRosterChange;
+            PlayerIdentity.OnPlayerIdentityRemoved -= HandleRosterChange;
         }
 
         private void InitializePool()
@@ -122,14 +114,12 @@ namespace Hellfire.UI
             var distObj = new GameObject("DistanceText", typeof(RectTransform), typeof(TextMeshProUGUI));
             distObj.transform.SetParent(root.transform, false);
             var distTmp = distObj.GetComponent<TextMeshProUGUI>();
-            distTmp.fontSize = 12;
-            InfernalTheme.UseBodyFont(distTmp);
-            distTmp.fontStyle = FontStyles.Bold;
+            InfernalTheme.Type(distTmp, 14, InfernalTheme.Bone, true);
             distTmp.alignment = TextAlignmentOptions.Center;
             distTmp.color = Color.white;
             var distRect = distObj.GetComponent<RectTransform>();
-            distRect.anchoredPosition = new Vector2(0f, -20f);
-            distRect.sizeDelta = new Vector2(60f, 16f);
+            distRect.anchoredPosition = new Vector2(0f, -25f);
+            distRect.sizeDelta = new Vector2(92f, 23f);
 
             var markerComp = root.AddComponent<TeammateMarkerItem>();
             markerComp.Configure(
@@ -144,35 +134,27 @@ namespace Hellfire.UI
             return root;
         }
 
-        private void HandleClientEvent(ulong clientId)
+        private void HandleRosterChange(PlayerIdentity identity)
         {
             HandlePlayerListChanged();
         }
 
         private void HandlePlayerListChanged()
         {
-            var identities = PlayerIdentity.All;
-            var teammates = new List<PlayerIdentity>();
-
-            for (int i = 0; i < identities.Count; i++)
-            {
-                var id = identities[i];
-                if (id != null && !id.IsOwner)
-                {
-                    teammates.Add(id);
-                }
-            }
+            PlayerIdentity.CollectRemoteTeammates(_teammates, _teammateOwners);
 
             // Gán các đồng đội vào pool
             for (int i = 0; i < _markerPool.Count; i++)
             {
-                if (i < teammates.Count)
+                var marker = _markerPool[i];
+                if (marker == null) continue;
+                if (i < _teammates.Count)
                 {
-                    _markerPool[i].Bind(teammates[i]);
+                    marker.Bind(_teammates[i]);
                 }
                 else
                 {
-                    _markerPool[i].Unbind();
+                    marker.Unbind();
                 }
             }
         }

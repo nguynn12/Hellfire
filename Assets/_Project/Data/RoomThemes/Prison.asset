@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ec1db806fa440c18f50512dbe8cd2ce, type: 3}
   m_Name: Prison
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.RoomThemeData
-  _themeName: Nhà ngục
+  _themeName: "Prison"
   _floorColor: {r: 0.12, g: 0.13, b: 0.14, a: 1}
   _wallColor: {r: 0.2, g: 0.22, b: 0.23, a: 1}
   _obstacles:

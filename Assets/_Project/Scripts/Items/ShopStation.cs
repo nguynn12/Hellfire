@@ -25,7 +25,7 @@ namespace Hellfire.Items
     {
         public int ItemId;
         public string Name;
-        public string Category; // "VŨ KHÍ" hoặc "BÙA LỢI"
+        public string Category; // "Weapon" hoặc "Power-up"
         public string Description;
         public int Price;
         public Color ThemeColor;
@@ -142,6 +142,14 @@ namespace Hellfire.Items
             _localPurchasedOfferIndices.Clear();
         }
 
+        public override void OnNetworkDespawn()
+        {
+            var modal = ShopModalUI.Instance;
+            if (modal != null && modal.CurrentStation == this) modal.CloseModal();
+            _localPurchasedOfferIndices.Clear();
+            _purchasedByClient.Clear();
+        }
+
         private void SelectOffersFromSeed()
         {
             int seed = 12345;
@@ -183,16 +191,18 @@ namespace Hellfire.Items
             }
 
             var modal = ShopModalUI.Instance;
-            var player = NetworkManager.Singleton?.LocalClient?.PlayerObject;
-            if (modal != null && modal.IsOpen && modal.CurrentStation == this &&
-                (player == null || Vector3.Distance(transform.position, player.transform.position) > _interactionDistance + 1.5f))
+            if (modal == null || !modal.IsOpen || modal.CurrentStation != this) return;
+            var player = NetworkManager?.LocalClient?.PlayerObject;
+            if (player == null || !player.IsSpawned ||
+                (player.transform.position - transform.position).sqrMagnitude > _interactionDistance * _interactionDistance ||
+                !player.TryGetComponent<Health>(out var health) || health.IsDowned.Value || health.IsDead.Value)
                 modal.CloseModal();
         }
 
         private void OnEnable() => InteractionPrompt.Register(this);
         private void OnDisable() => InteractionPrompt.Unregister(this);
 
-        string IWorldInteraction.Prompt => "Mở cửa hàng";
+        string IWorldInteraction.Prompt => "Open Shop";
         float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
         Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up;
         bool IWorldInteraction.Confirmed => ShopModalUI.Instance?.CurrentStation == this && ShopModalUI.Instance.IsOpen;
@@ -228,7 +238,7 @@ namespace Hellfire.Items
         {
             ulong senderClientId = rpcParams.Receive.SenderClientId;
 
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client))
+            if (!IsSpawned || !NetworkManager.ConnectedClients.TryGetValue(senderClientId, out var client))
             {
                 return;
             }
@@ -240,7 +250,7 @@ namespace Hellfire.Items
             var health = playerObj.GetComponent<Health>();
             if (health == null || health.IsDead.Value || health.IsDowned.Value)
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Bạn đang gục hoặc đã chết!");
+                SendBuyResult(senderClientId, offerIndex, false, "You cannot buy items while downed or dead.");
                 return;
             }
 
@@ -248,22 +258,21 @@ namespace Hellfire.Items
             float dist = Vector3.Distance(transform.position, playerObj.transform.position);
             if (dist > _interactionDistance + 1.5f)
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Bạn ở quá xa cửa hàng!");
+                SendBuyResult(senderClientId, offerIndex, false, "Move closer to the shop.");
                 return;
             }
 
             // 3. Kiểm tra: GameState là Playing hoặc BossFight (Mục 17.8)
-            var state = GameManager.Instance != null ? GameManager.Instance.CurrentState.Value : GameState.Playing;
-            if (state != GameState.Playing && state != GameState.BossFight)
+            if (GameManager.Instance?.CanPlayerMove() != true)
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Cửa hàng chỉ mở trong trận đấu!");
+                SendBuyResult(senderClientId, offerIndex, false, "The shop is only available during an expedition.");
                 return;
             }
 
             // 4. Kiểm tra: offerIndex hợp lệ (0-4 và nằm trong OfferIds) (Mục 17.8)
             if (offerIndex < 0 || offerIndex >= OfferIds.Count)
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Món hàng không tồn tại!");
+                SendBuyResult(senderClientId, offerIndex, false, "This item is no longer available.");
                 return;
             }
 
@@ -279,7 +288,7 @@ namespace Hellfire.Items
 
             if (clientPurchased.Contains(itemId))
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Bạn đã mua món này rồi!");
+                SendBuyResult(senderClientId, offerIndex, false, "You already purchased this item.");
                 return;
             }
 
@@ -287,18 +296,26 @@ namespace Hellfire.Items
             var wallet = playerObj.GetComponent<PlayerWallet>();
             if (wallet == null || wallet.Souls.Value < itemInfo.Price)
             {
-                SendBuyResult(senderClientId, offerIndex, false, $"Không đủ Linh hồn! (Cần {itemInfo.Price})");
+                SendBuyResult(senderClientId, offerIndex, false, $"You need {itemInfo.Price} souls for this item.");
                 return;
             }
 
             // 7. Kiểm tra: Nếu là vũ khí thì người này chưa sở hữu khẩu đó (Mục 17.8)
             var weaponController = playerObj.GetComponent<WeaponController>();
-            if (itemInfo.IsWeapon && itemInfo.WeaponData != null)
+            var buffManager = playerObj.GetComponent<PlayerBuffManager>();
+            if (itemInfo.IsWeapon ? itemInfo.WeaponData == null || weaponController == null :
+                itemInfo.PowerUpData == null || buffManager == null)
+            {
+                SendBuyResult(senderClientId, offerIndex, false, "This item is no longer available.");
+                return;
+            }
+
+            if (itemInfo.IsWeapon)
             {
                 if (HasWeapon(weaponController, itemInfo.WeaponData))
                 {
                     // Từ chối, KHÔNG trừ tiền, báo "Bạn đã có vũ khí này" (Mục 17.8)
-                    SendBuyResult(senderClientId, offerIndex, false, "Bạn đã có vũ khí này!");
+                    SendBuyResult(senderClientId, offerIndex, false, "You already own this weapon.");
                     return;
                 }
             }
@@ -306,34 +323,25 @@ namespace Hellfire.Items
             // HỢP LỆ: Trừ Linh hồn
             if (!wallet.TrySpendSouls(itemInfo.Price))
             {
-                SendBuyResult(senderClientId, offerIndex, false, "Không thể trừ Linh hồn!");
+                SendBuyResult(senderClientId, offerIndex, false, "The purchase could not be completed.");
                 return;
             }
 
             // Trao món qua đúng đường trao vật phẩm đang có (Mục 17.8)
-            if (itemInfo.IsWeapon && itemInfo.WeaponData != null)
+            if (itemInfo.IsWeapon)
             {
-                if (weaponController != null)
-                {
-                    weaponController.AddOrSwitchWeapon(itemInfo.WeaponData);
-                    Debug.Log($"[ShopStation] Client {senderClientId} đã mua và trang bị: {itemInfo.WeaponData.WeaponName}");
-                }
+                weaponController.AddOrSwitchWeapon(itemInfo.WeaponData);
             }
-            else if (!itemInfo.IsWeapon && itemInfo.PowerUpData != null)
+            else
             {
-                var buffManager = playerObj.GetComponent<PlayerBuffManager>();
-                if (buffManager != null)
-                {
-                    buffManager.ApplyPowerUp(itemInfo.PowerUpData);
-                    Debug.Log($"[ShopStation] Client {senderClientId} đã mua và kích hoạt bùa lợi: {itemInfo.PowerUpData.PowerUpName}");
-                }
+                buffManager.ApplyPowerUp(itemInfo.PowerUpData);
             }
 
             // Đánh dấu đã mua riêng cho người chơi này (Mục 17.8)
             clientPurchased.Add(itemId);
 
             // Gửi kết quả thành công cho đúng người mua bằng ClientRpc nhắm chủ nhân
-            SendBuyResult(senderClientId, offerIndex, true, $"Đã mua thành công {itemInfo.Name}!");
+            SendBuyResult(senderClientId, offerIndex, true, $"Purchased {itemInfo.Name}.");
         }
 
         private void SendBuyResult(ulong targetClientId, int offerIndex, bool success, string message)
@@ -367,7 +375,7 @@ namespace Hellfire.Items
                 }
             }
 
-            if (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen)
+            if (ShopModalUI.Instance != null && ShopModalUI.Instance.CurrentStation == this && ShopModalUI.Instance.IsOpen)
             {
                 ShopModalUI.Instance.OnPurchaseResult(offerIndex, success, message);
             }
@@ -386,9 +394,9 @@ namespace Hellfire.Items
                 case 0: // Pistol (80 Souls)
                     info.WeaponData = FindWeapon("pistol");
                     info.IsWeapon = true;
-                    info.Category = "VŨ KHÍ";
-                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Súng Lục (Pistol)";
-                    info.Description = "Sát thương cơ bản: 15 | Băng đạn: 12 viên\nVũ khí phụ khởi đầu nhanh nhẹn.";
+                    info.Category = "Weapon";
+                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Hell's Whisper";
+                    info.Description = "Reliable sidearm.";
                     info.Price = info.WeaponData != null ? info.WeaponData.ShopPrice : 80;
                     info.ThemeColor = new Color(1f, 0.65f, 0.1f);
                     break;
@@ -396,9 +404,9 @@ namespace Hellfire.Items
                 case 1: // SMG (80 Souls)
                     info.WeaponData = FindWeapon("smg");
                     info.IsWeapon = true;
-                    info.Category = "VŨ KHÍ";
-                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Tiểu Liên (SMG)";
-                    info.Description = "Tốc bắn cực nhanh | Băng đạn: 30 viên\nÁp đảo số lượng lớn quái vật cự ly gần.";
+                    info.Category = "Weapon";
+                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "The Iron Shredder";
+                    info.Description = "Fast automatic fire.";
                     info.Price = info.WeaponData != null ? info.WeaponData.ShopPrice : 80;
                     info.ThemeColor = new Color(1f, 0.65f, 0.1f);
                     break;
@@ -406,9 +414,9 @@ namespace Hellfire.Items
                 case 2: // Shotgun (80 Souls)
                     info.WeaponData = FindWeapon("shotgun");
                     info.IsWeapon = true;
-                    info.Category = "VŨ KHÍ";
+                    info.Category = "Weapon";
                     info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Shotgun";
-                    info.Description = "Bắn chùm đạn uy lực mạnh | Băng đạn: 8 viên\nSát thương bùng nổ cực mạnh cận chiến.";
+                    info.Description = "Wide pellet spread.";
                     info.Price = info.WeaponData != null ? info.WeaponData.ShopPrice : 80;
                     info.ThemeColor = new Color(1f, 0.65f, 0.1f);
                     break;
@@ -416,9 +424,9 @@ namespace Hellfire.Items
                 case 3: // Rifle (80 Souls)
                     info.WeaponData = FindWeapon("rifle");
                     info.IsWeapon = true;
-                    info.Category = "VŨ KHÍ";
-                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Súng Trường (Rifle)";
-                    info.Description = "Tầm bắn xa, độ chính xác cao | Băng đạn: 25 viên\nSát thương đầm và ổn định từ xa.";
+                    info.Category = "Weapon";
+                    info.Name = info.WeaponData != null ? info.WeaponData.WeaponName : "Obsidian Fang";
+                    info.Description = "Precision at range.";
                     info.Price = info.WeaponData != null ? info.WeaponData.ShopPrice : 80;
                     info.ThemeColor = new Color(1f, 0.65f, 0.1f);
                     break;
@@ -426,9 +434,9 @@ namespace Hellfire.Items
                 case 4: // Max Health Up (50 Souls)
                     info.PowerUpData = FindPowerUp(PowerUpType.MaxHealthUp);
                     info.IsWeapon = false;
-                    info.Category = "BÙA LỢI";
+                    info.Category = "Power-up";
                     info.Name = info.PowerUpData != null ? info.PowerUpData.PowerUpName : "Max Health Up";
-                    info.Description = "+25 Máu tối đa và hồi đầy máu ngay lập tức.\nHiệu ứng vĩnh viễn suốt lượt chơi.";
+                    info.Description = "Gain +25 max health and heal to full.";
                     info.Price = info.PowerUpData != null ? info.PowerUpData.ShopPrice : 50;
                     info.ThemeColor = new Color(0.2f, 0.9f, 0.4f);
                     break;
@@ -436,9 +444,9 @@ namespace Hellfire.Items
                 case 5: // Swift Boots (50 Souls)
                     info.PowerUpData = FindPowerUp(PowerUpType.SwiftBoots);
                     info.IsWeapon = false;
-                    info.Category = "BÙA LỢI";
+                    info.Category = "Power-up";
                     info.Name = info.PowerUpData != null ? info.PowerUpData.PowerUpName : "Swift Boots";
-                    info.Description = "+20% Tốc độ di chuyển vĩnh viễn.\nGiúp né tránh đạn và truy kích dễ dàng hơn.";
+                    info.Description = "Gain +20% move speed for the expedition.";
                     info.Price = info.PowerUpData != null ? info.PowerUpData.ShopPrice : 50;
                     info.ThemeColor = new Color(0.2f, 0.75f, 1f);
                     break;
@@ -446,9 +454,9 @@ namespace Hellfire.Items
                 case 6: // Berserker Charm (50 Souls)
                     info.PowerUpData = FindPowerUp(PowerUpType.BerserkerCharm);
                     info.IsWeapon = false;
-                    info.Category = "BÙA LỢI";
+                    info.Category = "Power-up";
                     info.Name = info.PowerUpData != null ? info.PowerUpData.PowerUpName : "Berserker Charm";
-                    info.Description = "+30% Sát thương gây ra vĩnh viễn.\nTăng mạnh uy lực cho mọi vũ khí súng.";
+                    info.Description = "Deal +30% weapon damage for the expedition.";
                     info.Price = info.PowerUpData != null ? info.PowerUpData.ShopPrice : 50;
                     info.ThemeColor = new Color(1f, 0.3f, 0.3f);
                     break;
@@ -456,17 +464,17 @@ namespace Hellfire.Items
                 case 7: // Guardian Shield (30 Souls)
                     info.PowerUpData = FindPowerUp(PowerUpType.GuardianShield);
                     info.IsWeapon = false;
-                    info.Category = "BÙA LỢI";
+                    info.Category = "Power-up";
                     info.Name = info.PowerUpData != null ? info.PowerUpData.PowerUpName : "Guardian Shield";
-                    info.Description = "Miễn dịch sát thương hoàn toàn trong 8 giây.\nKích hoạt ngay khi vừa mua.";
+                    info.Description = "Grants 8s of damage immunity on purchase.";
                     info.Price = info.PowerUpData != null ? info.PowerUpData.ShopPrice : 30;
                     info.ThemeColor = new Color(0.85f, 0.5f, 1f);
                     break;
 
                 default:
-                    info.Name = "Vật Phẩm Bí Ẩn";
-                    info.Category = "KHÁC";
-                    info.Description = "Không có mô tả.";
+                    info.Name = "Unknown Item";
+                    info.Category = "Other";
+                    info.Description = "No details available.";
                     info.Price = 50;
                     info.ThemeColor = Color.white;
                     break;

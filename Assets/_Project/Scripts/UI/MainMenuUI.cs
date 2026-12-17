@@ -86,7 +86,11 @@ namespace Hellfire.UI
             CheckForDisconnectNotice();
             LoadSettings();
             LoadPlayerName();
-            if (_hostRoomNameInput != null) _hostRoomNameInput.characterLimit = 30;
+            if (_hostRoomNameInput != null)
+            {
+                _hostRoomNameInput.characterLimit = 30;
+                _hostRoomNameInput.onValidateInput = (_, _, value) => InfernalTheme.SupportedNameCharacter(value);
+            }
             AttachButtonFeedbacks();
 
             if (LanDiscovery.Instance != null)
@@ -167,7 +171,7 @@ namespace Hellfire.UI
                     }
                     if (_playerNameInput.placeholder is TextMeshProUGUI placeholder)
                     {
-                        placeholder.text = "Tên người chơi (16 ký tự)...";
+                        placeholder.text = "Player name (16 characters)";
                     }
                 }
             }
@@ -329,6 +333,7 @@ namespace Hellfire.UI
 
         private void SetPanelActive(GameObject targetPanel)
         {
+            SetStatus(string.Empty);
             if (_mainPanel != null) _mainPanel.SetActive(_mainPanel == targetPanel);
             if (_hostPanel != null) _hostPanel.SetActive(_hostPanel == targetPanel);
             if (_joinIpPanel != null) _joinIpPanel.SetActive(_joinIpPanel == targetPanel);
@@ -347,13 +352,13 @@ namespace Hellfire.UI
             string roomName = _hostRoomNameInput != null ? _hostRoomNameInput.text : "Hellfire LAN Match";
             if (!ReadPort(_hostPortInput, out ushort port)) return;
 
-            SetStatus("Đang khởi tạo Host...");
+            SetStatus("Starting the host...");
             if (NetworkConnectManager.Instance != null)
             {
                 bool ok = NetworkConnectManager.Instance.StartHost(roomName, port);
                 if (!ok)
                 {
-                    SetStatus("Khởi tạo Host thất bại! Vui lòng kiểm tra lại cổng mạng.");
+                    SetStatus("Could not host the game. Check the port and try again.");
                 }
             }
             else
@@ -367,19 +372,19 @@ namespace Hellfire.UI
             SavePlayerName();
             if (!System.Net.IPAddress.TryParse(_joinIpInput?.text.Trim(), out var ip))
             {
-                SetStatus("Địa chỉ IP không hợp lệ.");
+                SetStatus("Enter a valid IPv4 address.");
                 InfernalTheme.Focus(_joinIpInput);
                 return;
             }
             if (!ReadPort(_joinPortInput, out ushort port)) return;
 
-            SetStatus($"Đang kết nối tới {ip}:{port}...");
+            SetStatus($"Connecting to {ip}:{port}...");
             if (NetworkConnectManager.Instance != null)
             {
                 bool ok = NetworkConnectManager.Instance.StartClient(ip.ToString(), port);
                 if (!ok)
                 {
-                    SetStatus("Không thể kết nối tới máy chủ.");
+                    SetStatus("Could not connect to the host.");
                 }
             }
         }
@@ -388,7 +393,7 @@ namespace Hellfire.UI
         {
             port = 7777;
             if (field == null || (ushort.TryParse(field.text, out port) && port > 0)) return true;
-            SetStatus("Cổng mạng phải từ 1 đến 65535.");
+            SetStatus("Enter a port from 1 to 65535.");
             InfernalTheme.Focus(field);
             return false;
         }
@@ -397,7 +402,7 @@ namespace Hellfire.UI
         {
             if (LanDiscovery.Instance != null)
             {
-                SetScanStatus("Đang quét các phòng trong mạng LAN...");
+                SetScanStatus("Looking for games on your network...");
                 ClearRoomList();
                 LanDiscovery.Instance.StartListening();
             }
@@ -409,11 +414,11 @@ namespace Hellfire.UI
 
             if (rooms == null || rooms.Count == 0)
             {
-                SetScanStatus("Chưa tìm thấy phòng nào trong mạng LAN.");
+                SetScanStatus("No local games found.");
                 return;
             }
 
-            SetScanStatus($"Tìm thấy {rooms.Count} phòng trong mạng LAN:");
+            SetScanStatus($"{rooms.Count} local games found");
 
             foreach (var room in rooms)
             {
@@ -437,7 +442,7 @@ namespace Hellfire.UI
                 var txtObj = new GameObject("Text");
                 txtObj.transform.SetParent(roomItemObj.transform, false);
                 var tmp = txtObj.AddComponent<TextMeshProUGUI>();
-                tmp.text = $"{room.RoomName} ({room.HostIp}:{room.Port}) [{room.CurrentPlayers}/{room.MaxPlayers}]";
+                tmp.text = $"{InfernalTheme.DisplayName(room.RoomName)} ({room.HostIp}:{room.Port}) [{room.CurrentPlayers}/{room.MaxPlayers}]";
                 tmp.fontSize = 16;
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
@@ -456,7 +461,7 @@ namespace Hellfire.UI
                 btn.onClick.AddListener(() =>
                 {
                     SavePlayerName();
-                    SetStatus($"Đang tham gia phòng {capturedRoom.RoomName}...");
+                    SetStatus($"Joining {InfernalTheme.DisplayName(capturedRoom.RoomName)}...");
                     if (NetworkConnectManager.Instance != null)
                     {
                         NetworkConnectManager.Instance.StartClient(capturedRoom.HostIp, capturedRoom.Port);
@@ -512,9 +517,9 @@ namespace Hellfire.UI
             if (_settingsPanel == null || _mouseSensitivitySlider == null) return;
             var panel = _settingsPanel.transform;
             if (_fovSlider == null)
-                _fovSlider = CreateSettingSlider(panel, "Fov", "Góc nhìn", out _fovValueText);
+                _fovSlider = CreateSettingSlider(panel, "Fov", "Field of View", out _fovValueText);
             if (_masterVolumeSlider == null)
-                _masterVolumeSlider = CreateSettingSlider(panel, "Volume", "Âm lượng tổng", out _masterVolumeValueText);
+                _masterVolumeSlider = CreateSettingSlider(panel, "Volume", "Master Volume", out _masterVolumeValueText);
             if (_reduceScreenShakeToggle == null)
             {
                 var row = new GameObject("ScreenShakeToggle", typeof(RectTransform), typeof(Image), typeof(Toggle));
@@ -529,7 +534,7 @@ namespace Hellfire.UI
                 box.pixelsPerUnitMultiplier = 5f;
                 box.raycastTarget = false;
                 toggle.graphic = InfernalTheme.Ornament(box.transform, "Sigil", centre, 0, 0, 25, 25);
-                var label = InfernalTheme.Label(row.transform, "Label", "Giảm rung màn hình", -101, 0, 305, 44, 24);
+                var label = InfernalTheme.Label(row.transform, "Label", "Reduce Screen Shake", -101, 0, 305, 44, 24);
                 label.alignment = TextAlignmentOptions.MidlineLeft;
                 _shakeStateText = InfernalTheme.Label(row.transform, "ShakeStateText", "", 208, 0, 65, 44, 21);
                 _reduceScreenShakeToggle = toggle;
@@ -578,25 +583,19 @@ namespace Hellfire.UI
         private void UpdateGraphicsProfileLabel()
         {
             if (_graphicsProfileText != null)
-                _graphicsProfileText.text = GameSettings.UsesPerformanceProfile ? "Đồ họa: HIỆU NĂNG" : "Đồ họa: CHUẨN";
+                _graphicsProfileText.text = InfernalSettingsPanel.GraphicsCaption;
         }
 
         private void UpdateEnvironmentVfxLabel()
         {
             if (_environmentVfxText == null) return;
-            string prefix = _graphicsProfileText == null ? "Hiệu ứng môi trường: " : "Hiệu ứng: ";
-            _environmentVfxText.text = prefix + (GameSettings.EnvironmentVfx switch
-            {
-                EnvironmentVfxQuality.High => "CAO",
-                EnvironmentVfxQuality.Low => "THẤP",
-                _ => "TẮT"
-            });
+            _environmentVfxText.text = InfernalSettingsPanel.VfxCaption;
         }
 
         private void UpdateShakeState(bool on)
         {
             if (_shakeStateText == null) return;
-            _shakeStateText.text = on ? "BẬT" : "TẮT";
+            _shakeStateText.text = on ? "On" : "Off";
             _shakeStateText.color = on ? InfernalTheme.Gold : InfernalTheme.Bone;
         }
 
@@ -683,8 +682,9 @@ namespace Hellfire.UI
             string savedName = PlayerPrefs.GetString(PlayerIdentity.PlayerNamePrefKey, "Player");
             if (_playerNameInput != null)
             {
-                _playerNameInput.text = savedName;
+                _playerNameInput.SetTextWithoutNotify(InfernalTheme.DisplayName(savedName));
                 _playerNameInput.characterLimit = PlayerIdentity.MaxNameLength;
+                _playerNameInput.onValidateInput = (_, _, value) => InfernalTheme.SupportedNameCharacter(value);
                 _playerNameInput.onValueChanged.RemoveAllListeners();
                 _playerNameInput.onValueChanged.AddListener((val) => SavePlayerName(val));
             }

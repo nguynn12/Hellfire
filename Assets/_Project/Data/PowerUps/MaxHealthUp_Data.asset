@@ -13,9 +13,8 @@ MonoBehaviour:
   m_Name: MaxHealthUp_Data
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Items.PowerUpData
   _powerUpType: 0
-  _powerUpName: "Tr\xE1i Tim M\xE1u L\u1EDBn"
-  _description: "+25 HP t\u1ED1i \u0111a, h\u1ED3i \u0111\u1EA7y m\xE1u ngay khi
-    nh\u1EB7t"
+  _powerUpName: "Greater Bloodheart"
+  _description: "+25 max health and a full heal"
   _icon: {fileID: 0}
   _pickupColor: {r: 0.1, g: 0.9, b: 0.3, a: 1}
   _value: 25

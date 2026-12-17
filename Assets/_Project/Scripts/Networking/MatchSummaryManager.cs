@@ -111,7 +111,7 @@ namespace Hellfire.Networking
             if (!Instance._serverStats.ContainsKey(clientId))
             {
                 var identity = PlayerIdentity.GetByClientId(clientId);
-                string name = identity != null ? identity.PlayerName.Value.ToString() : $"Người chơi {clientId + 1}";
+                string name = identity != null ? identity.PlayerName.Value.ToString() : $"Player {clientId + 1}";
                 int colorIdx = identity != null ? identity.ColorIndex.Value : (int)(clientId % 4);
 
                 Instance._serverStats[clientId] = new PlayerMatchStats

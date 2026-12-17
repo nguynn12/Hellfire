@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -7,31 +10,66 @@ namespace Hellfire.UI
 {
     internal static class InfernalTheme
     {
-        public static readonly Color Obsidian = new Color32(16, 16, 20, 255);
-        public static readonly Color Bone = new Color32(232, 222, 208, 255);
-        public static readonly Color Gold = new Color32(204, 167, 105, 255);
-        public static readonly Color Ember = new Color32(229, 106, 41, 255);
-        public static readonly Color Blood = new Color32(158, 37, 37, 255);
-        private static TMP_FontAsset _body;
-        private static TMP_FontAsset Body => _body != null ? _body : _body = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        public static readonly Color Obsidian = new Color32(13, 13, 16, 255);
+        public static readonly Color DarkPanel = new Color32(25, 25, 31, 255);
+        public static readonly Color Bone = new Color32(232, 224, 210, 255);
+        public static readonly Color Muted = new Color32(183, 173, 158, 255);
+        public static readonly Color Gold = new Color32(184, 155, 96, 255);
+        public static readonly Color Ember = new Color32(211, 133, 77, 255);
+        public static readonly Color Blood = new Color32(140, 37, 44, 255);
+        public static readonly Color DangerText = new Color32(247, 166, 153, 255);
+        public static readonly Color FramedPanel = new Color32(171, 165, 157, 255);
+        private const string FontPath = "Infernal/Fonts/Cinzel-";
+        private static readonly Dictionary<string, Sprite> Artwork = new();
+        private static TMP_FontAsset _regular, _bold, _black;
+        public static TMP_FontAsset Regular => _regular ??= Resources.Load<TMP_FontAsset>(FontPath + "Regular SDF");
+        public static TMP_FontAsset Bold => _bold ??= Resources.Load<TMP_FontAsset>(FontPath + "Bold SDF");
+        private static TMP_FontAsset Black => _black ??= Resources.Load<TMP_FontAsset>(FontPath + "Black SDF");
 
-        private static TMP_FontAsset _displayFont;
         public static void Display(TMP_Text label)
         {
-            if (label == null) return;
-            if (_displayFont == null)
-            {
-                var source = Resources.Load<Font>("Infernal/Fonts/Cinzel");
-                if (source == null) return;
-                _displayFont = TMP_FontAsset.CreateFontAsset(source, 64, 8,
-                    UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
-                if (Body != null) _displayFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { Body };
-            }
-            label.font = _displayFont;
-            label.fontStyle = FontStyles.Bold;
+            ApplyFont(label, Black);
         }
 
-        public static Sprite Art(string file) => Resources.Load<Sprite>("Infernal/" + file);
+        private static void ApplyFont(TMP_Text label, TMP_FontAsset font)
+        {
+            if (label == null || font == null) return;
+            if (label.font != font)
+            {
+                label.font = font;
+                label.fontSharedMaterial = font.material;
+            }
+            label.fontStyle &= ~FontStyles.Bold;
+            label.fontWeight = FontWeight.Regular;
+            label.raycastTarget = false;
+        }
+
+        public static Sprite Art(string file)
+        {
+            if (!Artwork.TryGetValue(file, out var sprite))
+                Artwork.Add(file, sprite = Resources.Load<Sprite>("Infernal/" + file));
+            return sprite;
+        }
+
+        public static string DisplayName(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            var name = new StringBuilder(value.Length);
+            foreach (char raw in value.Normalize(NormalizationForm.FormD))
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(raw) == UnicodeCategory.NonSpacingMark ||
+                    char.IsLowSurrogate(raw)) continue;
+                name.Append(SupportedNameCharacter(raw));
+            }
+            return name.ToString();
+        }
+
+        public static char SupportedNameCharacter(char value)
+        {
+            if (value == 'Đ') return 'D';
+            if (value == 'đ') return 'd';
+            return value >= ' ' && value <= '~' && value != '<' && value != '>' ? value : '?';
+        }
 
         public static Transform Find(Transform root, string name)
         {
@@ -93,6 +131,39 @@ namespace Hellfire.UI
             return image;
         }
 
+        public static Image Surface(Transform parent, string name, Color color)
+        {
+            var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            image.transform.SetParent(parent, false);
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        public static Transform Modal(Transform parent, string name, float w, float h)
+        {
+            var overlay = Surface(parent, name, new Color(Obsidian.r, Obsidian.g, Obsidian.b, .89f));
+            overlay.raycastTarget = true;
+            overlay.rectTransform.anchorMin = Vector2.zero;
+            overlay.rectTransform.anchorMax = Vector2.one;
+            overlay.rectTransform.offsetMin = overlay.rectTransform.offsetMax = Vector2.zero;
+            Panel(overlay.transform, w, h);
+            return overlay.transform;
+        }
+
+        public static Button ActionButton(Transform parent, string name, string caption, float x, float y,
+            float width, float height, bool primary = false)
+        {
+            var image = Surface(parent, name, Color.white);
+            image.raycastTarget = true;
+            Place(image.transform, new Vector2(.5f, .5f), x, y, width, height);
+            var button = image.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            Label(image.transform, "Label", caption, 0, 0, width - 28, height - 6, 23);
+            Button(button, primary);
+            return button;
+        }
+
         public static void Panel(Transform parent, float w, float h, float x = 0f, float y = 0f)
         {
             if (parent == null || Art("Panel") == null) return;
@@ -102,12 +173,17 @@ namespace Hellfire.UI
             image.transform.SetSiblingIndex(aboveBackdrop ? 1 : 0);
             Place(image.transform, new Vector2(.5f, .5f), x, y, w, h);
             image.raycastTarget = false;
-            Paint(image.transform, "Panel", Color.white);
+            Paint(image.transform, "Panel", FramedPanel);
         }
 
         public static void UseBodyFont(TMP_Text label)
         {
-            if (label != null && Body != null && label.font != Body) label.font = Body;
+            if (label == null) return;
+            var current = label.font;
+            var body = current == Black || current == Bold ||
+                current == Regular && (label.fontStyle & FontStyles.Bold) == 0
+                ? current : (label.fontStyle & FontStyles.Bold) != 0 ? Bold : Regular;
+            ApplyFont(label, body);
         }
 
         public static void UseBodyFonts(Transform root)
@@ -119,10 +195,10 @@ namespace Hellfire.UI
         public static void Type(TMP_Text label, float size, Color color, bool heading = false)
         {
             if (label == null) return;
-            UseBodyFont(label);
+            ApplyFont(label, heading ? Bold : Regular);
             label.fontSize = size;
             label.color = color;
-            label.fontStyle = heading ? FontStyles.Bold : FontStyles.Normal;
+            label.fontStyle = FontStyles.Normal;
         }
 
         public static void Type(Transform parent, string name, float size, Color color, bool heading = false) =>
@@ -149,6 +225,9 @@ namespace Hellfire.UI
             foreach (var input in root.GetComponentsInChildren<TMP_InputField>(true))
             {
                 StyleSelectable(input, "Panel");
+                input.selectionColor = new Color32(125, 77, 48, 242);
+                input.customCaretColor = true;
+                input.caretColor = Bone;
                 Type(input.textComponent, 22, Bone);
                 if (input.placeholder is TMP_Text placeholder) Type(placeholder, 22, Gold);
                 if (input.textViewport != null)
@@ -166,30 +245,35 @@ namespace Hellfire.UI
             }
             foreach (var toggle in root.GetComponentsInChildren<Toggle>(true))
                 StyleSelectable(toggle, "Panel");
+            foreach (var dropdown in root.GetComponentsInChildren<TMP_Dropdown>(true))
+                StyleSelectable(dropdown, "Panel");
         }
 
-        public static void Button(Button button)
+        public static void Button(Button button, bool primary = false)
         {
-            StyleSelectable(button, "Button");
+            if (button == null) return;
+            StyleSelectable(button, "Button", primary);
             if (button.GetComponentInChildren<TMP_Text>(true) is { } label)
             {
                 Type(label, 23, Bone, true);
-                label.overflowMode = TextOverflowModes.Ellipsis;
+                label.overflowMode = TextOverflowModes.Truncate;
                 label.raycastTarget = false;
             }
         }
 
-        private static void StyleSelectable(Selectable selectable, string art)
+        public static void CardButton(Button button) => StyleSelectable(button, "Panel", true);
+
+        private static void StyleSelectable(Selectable selectable, string art, bool primary = false)
         {
             if (selectable.targetGraphic is Image graphic)
                 Paint(graphic.transform, art, Color.white);
 
             var colors = selectable.colors;
-            colors.normalColor = new Color(.83f, .79f, .74f);
-            colors.highlightedColor = new Color(1f, .94f, .83f);
-            colors.selectedColor = colors.highlightedColor;
-            colors.pressedColor = new Color(.67f, .46f, .33f);
-            colors.disabledColor = new Color(.40f, .39f, .38f);
+            colors.normalColor = primary ? new Color(1f, .88f, .73f) : new Color(.74f, .71f, .67f);
+            colors.highlightedColor = new Color(1f, .98f, .90f);
+            colors.selectedColor = new Color(.93f, .81f, .63f);
+            colors.pressedColor = new Color(.73f, .48f, .37f);
+            colors.disabledColor = new Color(.48f, .46f, .44f);
             colors.colorMultiplier = 1f;
             colors.fadeDuration = .1f;
             selectable.transition = Selectable.Transition.ColorTint;
@@ -224,6 +308,16 @@ namespace Hellfire.UI
         {
             if (selectable != null && selectable.isActiveAndEnabled && EventSystem.current != null)
                 EventSystem.current.SetSelectedGameObject(selectable.gameObject);
+        }
+
+        public static void Rule(Transform parent, float x, float y, float width)
+        {
+            if (parent == null) return;
+            var image = new GameObject("Rule", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            image.transform.SetParent(parent, false);
+            Place(image.transform, new Vector2(.5f, .5f), x, y, width, 1f);
+            image.color = new Color(Gold.r, Gold.g, Gold.b, .46f);
+            image.raycastTarget = false;
         }
 
         public static void Dim(Transform element, float alpha)

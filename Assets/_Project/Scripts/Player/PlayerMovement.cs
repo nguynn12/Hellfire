@@ -5,16 +5,20 @@
 using System.Collections;
 using Hellfire.Combat;
 using Hellfire.Networking;
+using Hellfire.UI;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace Hellfire.Player
 {
     [DisallowMultipleComponent]
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(NetworkObject))]
+    // Publish the local pose before consumers of the player camera run their Update.
+    [DefaultExecutionOrder(-50)]
     public class PlayerMovement : NetworkBehaviour
     {
         [Header("References")]
@@ -87,14 +91,21 @@ namespace Hellfire.Player
         }
 
         private float _cameraPitch;
+        private float _cameraKickPitch;
         private float _verticalVelocity;
         private bool _isCursorLocked = true;
+        private bool _waitingForGameplay;
+        private ulong _cursorSceneHandle = ulong.MaxValue;
+        private bool _cursorSceneIsMenu;
         private PlayerBuffManager _buffManager;
         private Vector3 _originalCamLocalPos;
         private Coroutine _shakeCoroutine;
         private float _stamina;
         private float _staminaRecoveryAt;
         private bool _staminaExhausted;
+        private bool _wasNetworkSpawned;
+
+        internal bool CanReadLocalInput => IsSpawned ? IsOwner : !_wasNetworkSpawned && GameModeHelper.IsOffline;
 
         private void Reset()
         {
@@ -131,8 +142,8 @@ namespace Hellfire.Player
 
         private void Start()
         {
-            // Nếu tắt chế độ Online hoặc đối tượng chưa spawn qua mạng: tự động kích hoạt điều khiển Offline
-            if (!_isOnlineMode || !IsSpawned || GameModeHelper.IsOffline)
+            // A spawned player was already configured by OnNetworkSpawn.
+            if (!IsSpawned)
             {
                 ApplyModeSettings();
             }
@@ -158,6 +169,7 @@ namespace Hellfire.Player
 
         public override void OnNetworkSpawn()
         {
+            _wasNetworkSpawned = true;
             AutoResolveReferences();
             if (IsOwner)
             {
@@ -186,7 +198,7 @@ namespace Hellfire.Player
         private void ApplyModeSettings()
         {
             // Cho phép điều khiển nếu: GameModeHelper cho phép hoặc IsOwner
-            bool canControlLocally = GameModeHelper.CanLocalControl(this);
+            bool canControlLocally = CanReadLocalInput;
 
             if (canControlLocally)
             {
@@ -212,6 +224,7 @@ namespace Hellfire.Player
             {
                 _playerCamera.gameObject.SetActive(true);
                 _playerCamera.fieldOfView = GameSettings.FieldOfView;
+                GameSettings.OnFOVChanged -= HandleFOVChanged;
                 GameSettings.OnFOVChanged += HandleFOVChanged;
 
                 // Culling Mask: Ẩn layer PlayerBody của chính mình, hiện layer Viewmodel
@@ -264,6 +277,9 @@ namespace Hellfire.Player
 
         private void SetupRemotePlayer()
         {
+            GameSettings.OnFOVChanged -= HandleFOVChanged;
+            if (LocalInstance == this) LocalInstance = null;
+
             // Trên máy client khác: tắt CharacterController để NetworkTransform nội suy vị trí mượt mà
             if (_characterController != null)
             {
@@ -295,13 +311,14 @@ namespace Hellfire.Player
 
         public override void OnNetworkDespawn()
         {
-            GameSettings.OnFOVChanged -= HandleFOVChanged;
+            SetupRemotePlayer();
+            base.OnNetworkDespawn();
         }
 
 
         private void HandleFOVChanged(float newFov)
         {
-            if (_playerCamera != null && IsOwner)
+            if (_playerCamera != null && CanReadLocalInput)
             {
                 _playerCamera.fieldOfView = newFov;
             }
@@ -310,15 +327,32 @@ namespace Hellfire.Player
         private void Update()
         {
             IsSprinting = false;
-            if (!GameModeHelper.CanLocalControl(this))
+            if (!CanReadLocalInput)
             {
                 return;
             }
 
-            if (Hellfire.UI.GameplayHUD.BlocksGameplayInput)
+            if (IsMenuScene())
+            {
+                _waitingForGameplay = true;
+                if (_isCursorLocked || Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+                    SetCursorLock(false);
+                return;
+            }
+
+            var keyboard = Keyboard.current;
+            if (GameplayHUD.BlocksGameplayInputThisFrame ||
+                (_health != null && (_health.IsDowned.Value || _health.IsDead.Value)) ||
+                (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove()))
             {
                 ApplyGravityOnly();
                 return;
+            }
+
+            if (_waitingForGameplay)
+            {
+                _waitingForGameplay = false;
+                SetCursorLock(true);
             }
 
             // Click chuột trái vào màn hình Game tự động khóa chuột
@@ -327,33 +361,19 @@ namespace Hellfire.Player
                 SetCursorLock(true);
             }
 
-            if (!Hellfire.UI.GameplayHUD.HandlesPause) HandleCursorToggle();
-
-            // Vô hiệu hóa di chuyển khi đang Gục (Downed) hoặc Chết (Dead) theo Mục 3.3 (chỉ check khi đã spawn mạng)
-            if (_health != null && _health.IsSpawned && (_health.IsDowned.Value || _health.IsDead.Value))
-            {
-                ApplyGravityOnly();
-                return;
-            }
-
-            // Kiểm tra trạng thái GameManager trước khi cho phép di chuyển
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove())
-            {
-                ApplyGravityOnly();
-                return;
-            }
+            if (!GameplayHUD.HandlesPause) HandleCursorToggle(keyboard);
 
             if (_isCursorLocked)
             {
                 HandleLook();
             }
 
-            HandleMovement();
+            HandleMovement(keyboard);
         }
 
-        private void HandleCursorToggle()
+        private void HandleCursorToggle(Keyboard keyboard)
         {
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
                 SetCursorLock(!_isCursorLocked);
             }
@@ -361,9 +381,26 @@ namespace Hellfire.Player
 
         public void SetCursorLock(bool locked)
         {
+            if (IsMenuScene())
+            {
+                _waitingForGameplay = true;
+                locked = false;
+            }
             _isCursorLocked = locked;
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !locked;
+        }
+
+        private bool IsMenuScene()
+        {
+            var scene = SceneManager.GetActiveScene();
+            ulong handle = scene.handle.GetRawData();
+            if (_cursorSceneHandle != handle)
+            {
+                _cursorSceneHandle = handle;
+                _cursorSceneIsMenu = scene.name is "MainMenu" or "Lobby";
+            }
+            return _cursorSceneIsMenu;
         }
 
         public void SetMouseSensitivity(float newSensitivity)
@@ -373,26 +410,39 @@ namespace Hellfire.Player
 
         private void HandleLook()
         {
-            Vector2 lookDelta = Vector2.zero;
-
-            if (Mouse.current != null)
-            {
-                lookDelta = Mouse.current.delta.ReadValue() * (0.1f * _mouseSensitivity);
-            }
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            Vector2 lookDelta = mouse.delta.ReadValue() * (0.1f * _mouseSensitivity);
 
             // Xoay ngang (Yaw): xoay trực tiếp Player root
-            transform.Rotate(Vector3.up * lookDelta.x);
+            if (lookDelta.x != 0f) transform.Rotate(0f, lookDelta.x, 0f);
 
             // Xoay dọc (Pitch): xoay CameraPivot độc lập và clamp từ -85 đến +85 độ
-            if (_cameraPivot != null)
-            {
-                _cameraPitch -= lookDelta.y;
-                _cameraPitch = Mathf.Clamp(_cameraPitch, _pitchClampMin, _pitchClampMax);
-                _cameraPivot.localRotation = Quaternion.Euler(_cameraPitch, 0f, 0f);
-            }
+            if (lookDelta.y == 0f) return;
+            float pitch = Mathf.Clamp(_cameraPitch - lookDelta.y, _pitchClampMin, _pitchClampMax);
+            if (pitch == _cameraPitch) return;
+            _cameraPitch = pitch;
+            ApplyCameraPitch();
         }
 
-        private void HandleMovement()
+        internal bool TrySetCameraKick(Transform pivot, float pitchOffset)
+        {
+            if (pivot == null || pivot != _cameraPivot) return false;
+            if (pitchOffset != _cameraKickPitch)
+            {
+                _cameraKickPitch = pitchOffset;
+                ApplyCameraPitch();
+            }
+            return true;
+        }
+
+        private void ApplyCameraPitch()
+        {
+            if (_cameraPivot != null)
+                _cameraPivot.localRotation = Quaternion.Euler(_cameraPitch + _cameraKickPitch, 0f, 0f);
+        }
+
+        private void HandleMovement(Keyboard keyboard)
         {
             if (_characterController == null || !_characterController.enabled)
             {
@@ -401,18 +451,18 @@ namespace Hellfire.Player
 
             // 1. Đọc Input WASD và phím mũi tên
             Vector2 moveInput = Vector2.zero;
-            if (Keyboard.current != null)
+            if (keyboard != null)
             {
-                if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) moveInput.y += 1f;
-                if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) moveInput.y -= 1f;
-                if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) moveInput.x -= 1f;
-                if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) moveInput.x += 1f;
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) moveInput.y += 1f;
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) moveInput.y -= 1f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) moveInput.x -= 1f;
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) moveInput.x += 1f;
             }
 
             moveInput = moveInput.normalized;
 
             // 2. Xác định tốc độ (đi bộ, chạy nhanh, đi lùi)
-            bool wantsSprint = Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
+            bool wantsSprint = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             bool isMovingBackward = moveInput.y < -0.1f;
             IsSprinting = UpdateSprintStamina(wantsSprint && !isMovingBackward && moveInput.sqrMagnitude > 0.01f);
 
@@ -455,7 +505,7 @@ namespace Hellfire.Player
             }
 
             // 5. Xử lý nhảy: v = sqrt(2 * |g| * h) (Mục 1.3)
-            bool jumpPressed = Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+            bool jumpPressed = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
             if (jumpPressed && grounded)
             {
                 _verticalVelocity = Mathf.Sqrt(2f * Mathf.Abs(_gravity) * _jumpHeight);
@@ -511,15 +561,14 @@ namespace Hellfire.Player
         [ClientRpc]
         public void TeleportOwnerClientRpc(Vector3 targetPosition, Quaternion targetRotation, ClientRpcParams clientRpcParams = default)
         {
-            if (!IsOwner && !GameModeHelper.IsOffline) return;
+            if (!CanReadLocalInput) return;
 
-            if (_characterController != null)
-            {
-                _characterController.enabled = false;
-            }
+            bool restoreController = _characterController != null && _characterController.enabled;
+            if (restoreController) _characterController.enabled = false;
 
             transform.position = targetPosition;
             transform.rotation = targetRotation;
+            _verticalVelocity = 0f;
 
             var netTransform = GetComponent<NetworkTransform>();
             if (netTransform != null && netTransform.IsSpawned)
@@ -527,10 +576,7 @@ namespace Hellfire.Player
                 netTransform.Teleport(targetPosition, targetRotation, transform.localScale);
             }
 
-            if (_characterController != null)
-            {
-                _characterController.enabled = true;
-            }
+            if (restoreController) _characterController.enabled = true;
         }
 
         public void TriggerScreenShake(float duration = 0.5f, float intensity = 0.25f)

@@ -96,6 +96,7 @@ namespace Hellfire.UI
         {
             // Phím Tab bật/tắt bản đồ toàn màn hình (Mục 16.8)
             if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame &&
+                !Keyboard.current.escapeKey.wasPressedThisFrame &&
                 (_isMapOpen || (!GameplayHUD.BlocksGameplayInput &&
                 (Hellfire.Networking.GameManager.Instance?.CanPlayerMove() ?? true))))
             {
@@ -119,8 +120,10 @@ namespace Hellfire.UI
 
         public void ToggleMap()
         {
+            if (!_isMapOpen && (GameplayHUD.BlocksGameplayInput ||
+                Hellfire.Networking.GameManager.Instance?.CanPlayerMove() == false)) return;
             _isMapOpen = !_isMapOpen;
-            PlayerMovement.LocalInstance?.SetCursorLock(!GameplayHUD.BlocksGameplayInput);
+            GameplayHUD.RefreshOverlayCursor();
 
             if (_mapPanel != null)
             {
@@ -137,6 +140,11 @@ namespace Hellfire.UI
             }
         }
 
+        internal void CloseMap()
+        {
+            if (_isMapOpen) ToggleMap();
+        }
+
         private void BuildMinimap()
         {
             _minimap = new GameObject("DungeonMinimap", typeof(RectTransform), typeof(Image));
@@ -144,8 +152,8 @@ namespace Hellfire.UI
             InfernalTheme.Place(_minimap.transform, Vector2.one, -149, -229, 230, 210);
             InfernalTheme.Paint(_minimap.transform, "Panel", Color.white);
             _minimap.GetComponent<Image>().raycastTarget = false;
-            InfernalTheme.Label(_minimap.transform, "MapNorth", "BẮC", 0, 80, 170, 22, 16);
-            InfernalTheme.Label(_minimap.transform, "MapHint", "TAB  Bản đồ", 0, -75, 190, 26, 18);
+            InfernalTheme.Label(_minimap.transform, "MapNorth", "N", 0, 80, 170, 22, 16);
+            InfernalTheme.Label(_minimap.transform, "MapHint", "Tab  Map", 0, -75, 190, 26, 18);
             var centre = new Vector2(.5f, .5f);
             for (int i = 0; i < 9; i++)
             {
@@ -347,9 +355,7 @@ namespace Hellfire.UI
                 iRect.offsetMax = Vector2.zero;
                 var iconText = iconObj.GetComponent<TextMeshProUGUI>();
                 iconText.alignment = TextAlignmentOptions.Center;
-                InfernalTheme.UseBodyFont(iconText);
-                iconText.fontSize = 22;
-                iconText.fontStyle = FontStyles.Bold;
+                InfernalTheme.Type(iconText, Mathf.Clamp(rRect.sizeDelta.y * .63f, 12f, 22f), InfernalTheme.Bone, true);
 
                 if (room.RoomType == DungeonRoomType.Boss)
                 {
@@ -521,7 +527,7 @@ namespace Hellfire.UI
                         img.color = new Color(1f, 1f, 1f, 0.2f);
                         txt.text = "^";
                         InfernalTheme.UseBodyFont(txt);
-                        txt.fontSize = 20;
+                        txt.fontSize = 15;
                         txt.color = playerColor;
 
                         // Xoay mũi tên theo hướng nhìn camera
@@ -613,7 +619,7 @@ namespace Hellfire.UI
                 tRect.anchoredPosition = new Vector2(0f, -40f);
                 tRect.sizeDelta = new Vector2(600f, 40f);
                 _titleText = titleObj.GetComponent<TextMeshProUGUI>();
-                _titleText.text = "BẢN ĐỒ HẦM NGỤC (TAB ĐỂ ĐÓNG)";
+                _titleText.text = "Dungeon Map";
                 _titleText.fontSize = 24;
                 _titleText.fontStyle = FontStyles.Bold;
                 _titleText.alignment = TextAlignmentOptions.Center;
@@ -637,7 +643,7 @@ namespace Hellfire.UI
                 lRect.anchoredPosition = new Vector2(0f, 35f);
                 lRect.sizeDelta = new Vector2(900f, 35f);
                 _legendText = legendObj.GetComponent<TextMeshProUGUI>();
-                _legendText.text = "<color=#B0C2DA>[+] Đã qua</color>   |   <color=#B7AB9D>[-] Liền kề</color>   |   ^ Bạn\n<color=#FF8272>B Boss</color>   |   <color=#9DD9EB>T Tế đàn</color>   |   <color=#E6C25E>R Rương</color>   |   <color=#E4BA77>C Cửa hàng</color>   |   <color=#FFAC75>X Chiến đấu</color>";
+                _legendText.text = "<color=#B0C2DA>[+] Cleared</color>   |   <color=#B7AB9D>[-] Adjacent</color>   |   ^ You\n<color=#FF8272>B Boss</color>   |   <color=#9DD9EB>T Shrine</color>   |   <color=#E6C25E>R Treasure</color>   |   <color=#E4BA77>C Shop</color>   |   <color=#FFAC75>X Combat</color>";
                 _legendText.fontSize = 15;
                 _legendText.alignment = TextAlignmentOptions.Center;
                 _legendText.color = new Color(0.8f, 0.85f, 0.9f, 0.9f);

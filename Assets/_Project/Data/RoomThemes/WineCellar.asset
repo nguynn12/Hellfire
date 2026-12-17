@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ec1db806fa440c18f50512dbe8cd2ce, type: 3}
   m_Name: WineCellar
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Dungeon.RoomThemeData
-  _themeName: Hầm rượu
+  _themeName: "Wine Cellar"
   _floorColor: {r: 0.17, g: 0.105, b: 0.065, a: 1}
   _wallColor: {r: 0.25, g: 0.17, b: 0.11, a: 1}
   _obstacles:

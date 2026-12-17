@@ -160,7 +160,7 @@ TextMesh:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4063971982475894970}
-  m_Text: "ARCHER ZOMBIE \u2013 TEST"
+  m_Text: Archer
   m_OffsetZ: 0
   m_CharacterSize: 0.12
   m_LineSpacing: 1
@@ -170,7 +170,7 @@ TextMesh:
   m_FontSize: 36
   m_FontStyle: 0
   m_RichText: 1
-  m_Font: {fileID: 0}
+  m_Font: {fileID: 12800000, guid: cd5b25a9213fb440ab5c5d6797768366, type: 3}
   m_Color:
     serializedVersion: 2
     rgba: 4279949823
