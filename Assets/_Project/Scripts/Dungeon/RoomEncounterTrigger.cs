@@ -47,6 +47,7 @@ namespace Hellfire.Dungeon
         private float _gatherTimer;
         private bool _waitingToLock;
         private int _aliveEnemyCount;
+        private BoxCollider _entrance;
         private readonly HashSet<GameObject> _trackedEnemies = new HashSet<GameObject>();
 
         public RoomState CurrentState => _state;
@@ -58,8 +59,8 @@ namespace Hellfire.Dungeon
 
         private void Awake()
         {
-            BoxCollider col = GetComponent<BoxCollider>();
-            if (col != null) col.isTrigger = true;
+            _entrance = GetComponent<BoxCollider>();
+            _entrance.isTrigger = true;
             if (roomAudioSource == null) roomAudioSource = GetComponent<AudioSource>();
         }
 
@@ -71,11 +72,18 @@ namespace Hellfire.Dungeon
 
         private void OnTriggerEnter(Collider other)
         {
-            if (_state != RoomState.Idle) return;
             if (!IsServerOrOffline) return;
-            if (!other.CompareTag("Player") && other.GetComponentInParent<Hellfire.Player.PlayerMovement>() == null) return;
+            var player = other.GetComponentInParent<Hellfire.Player.PlayerMovement>();
+            if (player != null) BeginEncounter(player.name);
+        }
 
-            Debug.Log($"[RoomEncounterTrigger] Triggered by {other.name}, gatesToLock={gatesToLock.Count}, enemies={encounterEnemies.Count}");
+        private void BeginEncounter(string playerName)
+        {
+            if (_state != RoomState.Idle) return;
+            var game = Networking.GameManager.Instance;
+            if (IsSpawned && (!game || game.CurrentState.Value != Networking.GameState.Playing)) return;
+
+            Debug.Log($"[RoomEncounterTrigger] {name} triggered by {playerName}, gatesToLock={gatesToLock.Count}, enemies={encounterEnemies.Count}");
 
             _state = RoomState.InCombat;
             _waitingToLock = true;
@@ -85,7 +93,6 @@ namespace Hellfire.Dungeon
             {
                 if (!enemy || !enemy.TryGetComponent<Hellfire.AI.BossStateMachine>(out var boss)) continue;
                 boss.EnterArena();
-                var game = Networking.GameManager.Instance;
                 if (game && game.CurrentState.Value == Networking.GameState.Playing)
                     game.SetState(Networking.GameState.BossFight);
             }
@@ -97,8 +104,22 @@ namespace Hellfire.Dungeon
 
         private void Update()
         {
-            if (!_waitingToLock) return;
             if (!IsServerOrOffline) return;
+            if (IsSpawned && _state == RoomState.Idle && _entrance.enabled)
+            {
+                // Remote owner movement can cross the entrance without a server-side physics callback.
+                foreach (var client in NetworkManager.ConnectedClientsList)
+                {
+                    if (!client.PlayerObject || !client.PlayerObject.TryGetComponent<CharacterController>(out var controller)) continue;
+                    var center = controller.transform.TransformPoint(controller.center);
+                    var local = _entrance.transform.InverseTransformPoint(center) - _entrance.center;
+                    var half = _entrance.size * 0.5f;
+                    if (Mathf.Abs(local.x) > half.x || Mathf.Abs(local.y) > half.y || Mathf.Abs(local.z) > half.z) continue;
+                    BeginEncounter(client.PlayerObject.name);
+                    break;
+                }
+            }
+            if (!_waitingToLock) return;
 
             _gatherTimer -= Time.deltaTime;
             if (_gatherTimer <= 0f)

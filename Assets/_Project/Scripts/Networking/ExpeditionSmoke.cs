@@ -200,7 +200,8 @@ namespace Hellfire.Networking
             var path = new NavMeshPath();
             if (!NavMesh.SamplePosition(player.transform.position, out var start, 2.5f, NavMesh.AllAreas) ||
                 !NavMesh.SamplePosition(destination, out var end, 6f, NavMesh.AllAreas) ||
-                !NavMesh.CalculatePath(start.position, end.position, NavMesh.AllAreas, path))
+                !NavMesh.CalculatePath(start.position, end.position, NavMesh.AllAreas, path) ||
+                path.status != NavMeshPathStatus.PathComplete)
             {
                 Fail("could not find a path to the first encounter");
                 StopAllCoroutines();
@@ -223,6 +224,11 @@ namespace Hellfire.Networking
                 }
             }
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (!active())
+            {
+                Debug.Log($"[INTEGRATION-QA] Encounter route: start={start.position}, end={end.position}, player={player.transform.position}");
+                yield return Capture("Encounter_Entrance_Diagnostic");
+            }
             yield return Wait(active, "real-input entrance starts the first encounter", 4);
             yield return Capture(label);
             var gun = player.GetComponent<WeaponController>();

@@ -289,7 +289,7 @@ namespace Hellfire.Player
             if (gun.CurrentWeaponData is { } data)
             {
                 text += $"\n{data.WeaponName}\nCRIT CHANCE {Mathf.Clamp01(data.CritChance + gun.GlobalCritChanceBonusNet.Value):P0}\n" +
-                    $"CRIT DAMAGE {data.CritDamageMultiplier + gun.GlobalCritMultiplierBonusNet.Value:0.00}×\nAMMO {gun.CurrentAmmo} / {gun.CurrentMagSize}";
+                    $"CRIT DAMAGE {data.CritDamageMultiplier + gun.GlobalCritMultiplierBonusNet.Value:0.00}x\nAMMO {gun.CurrentAmmo} / {gun.CurrentMagSize}";
             }
             InfernalTheme.Label(view, "PlayerStats", text, 0, 35, 740, 355, 27);
         }
