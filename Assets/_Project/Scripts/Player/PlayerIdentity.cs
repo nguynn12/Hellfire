@@ -43,7 +43,8 @@ namespace Hellfire.Player
         public void ChooseSoldierServerRpc(Operator choice)
         {
             if (!Hellfire.Networking.GameManager.Instance ||
-                Hellfire.Networking.GameManager.Instance.CurrentState.Value != Hellfire.Networking.GameState.Lobby) return;
+                Hellfire.Networking.GameManager.Instance.CurrentState.Value != Hellfire.Networking.GameState.Lobby ||
+                Hellfire.Networking.GameManager.Instance.BetweenChapters) return;
             if ((byte)choice > (byte)Operator.Swat || SelectedOperator.Value == choice) return;
             SelectedOperator.Value = choice;
             if (OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId) IsReady.Value = false;

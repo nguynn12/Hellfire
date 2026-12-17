@@ -214,6 +214,8 @@ namespace Hellfire.Networking
                 {
                     nm.NetworkConfig.NetworkTransport = utp;
                 }
+                // A chapter load can deliver all mine agents and players in one frame.
+                utp.MaxPacketQueueSize = Mathf.Max(512, utp.MaxPacketQueueSize);
                 utp.SetConnectionData(ipAddress, port);
             }
             else
@@ -235,7 +237,7 @@ namespace Hellfire.Networking
                 return;
             }
 
-            if (GameManager.Instance && GameManager.Instance.IntroRunning)
+            if (GameManager.Instance && (GameManager.Instance.IntroRunning || GameManager.Instance.LanCampaign.Value))
             {
                 response.Approved=false;
                 response.Reason="The party has started the mission.";

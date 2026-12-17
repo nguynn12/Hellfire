@@ -381,7 +381,9 @@ namespace ExcavationGame.AI
             }
 
             // 2. Kích hoạt trạng thái Victory trên GameManager (Mục 10.2)
-            if (Hellfire.Networking.GameManager.Instance != null)
+            // ExcavationRunController owns victory after both bosses and the lift.
+            if (gameObject.scene.name != Hellfire.Expedition.CoopMine &&
+                Hellfire.Networking.GameManager.Instance != null)
             {
                 Hellfire.Networking.GameManager.Instance.TriggerVictory();
             }

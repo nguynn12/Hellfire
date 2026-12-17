@@ -266,13 +266,14 @@ namespace Hellfire.UI
         public void ChooseNextFloor()
         {
             var game = GameManager.Instance;
-            if (game && game.IsServer && !game.IntroRunning && game.CurrentState.Value == GameState.Lobby)
+            if (game && game.IsServer && !game.BetweenChapters && !game.IntroRunning && game.CurrentState.Value == GameState.Lobby)
                 game.SelectedFloor.Value = game.SelectedFloor.Value % 3 + 1;
         }
 
         private void LateUpdate()
         {
             ReleaseLobbyCursor();
+            if (GameManager.Instance && GameManager.Instance.BetweenChapters) return;
             if (_mapChoice && PlayerIdentity.LocalIdentity && GameManager.Instance)
             {
                 var game = GameManager.Instance;
@@ -292,8 +293,8 @@ namespace Hellfire.UI
                 {
                     _lastMap = map;
                     _mapChoice.interactable = game.IsServer;
-                    string floor = map == 1 ? "01   /   MINE" : map == 3 ? "03   /   CITADEL" : "02   /   FIRE + ICE";
-                    _mapChoice.GetComponentInChildren<TMP_Text>(true).text = game.IsServer ? "MAP    " + floor + "   >" : floor;
+                    string floor = map == 1 ? "01-03  /  CAMPAIGN" : map == 3 ? "03   /   CITADEL" : "02   /   FIRE + ICE";
+                    _mapChoice.GetComponentInChildren<TMP_Text>(true).text = game.IsServer ? (map == 1 ? floor : "MAP    " + floor) + "   >" : floor;
                 }
             }
             if (!_playerSlotsDirty) return;
@@ -583,7 +584,7 @@ namespace Hellfire.UI
             LoadSelectedMap();
         }
 
-        private void LoadSelectedMap()
+        internal void LoadSelectedMap()
         {
             var nm=NetworkManager.Singleton;
             if (!nm || !nm.IsServer || nm.SceneManager==null) return;
@@ -591,6 +592,7 @@ namespace Hellfire.UI
             var status = nm.SceneManager.LoadScene(playScene, LoadSceneMode.Single);
             if (status != SceneEventProgressStatus.Started)
             {
+                if (GameManager.Instance) GameManager.Instance.LanCampaign.Value = false;
                 Debug.LogWarning($"[LobbyUI] Chưa thể tải {playScene} ({status}). Host có thể thử lại.");
                 return;
             }

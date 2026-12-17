@@ -41,7 +41,11 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
-        public NetworkVariable<int> SelectedFloor = new NetworkVariable<int>(2);
+        public NetworkVariable<int> SelectedFloor = new NetworkVariable<int>(1);
+        public readonly NetworkVariable<bool> LanCampaign = new();
+        public bool NextChapter => LanCampaign.Value && CurrentState.Value == GameState.Victory && SelectedFloor.Value < 3;
+        public bool BetweenChapters => LanCampaign.Value && SceneManager.GetActiveScene().name == _lobbySceneName;
+        private readonly Dictionary<ulong, Player.PlayerIdentity.Operator> partyPicks = new();
         public NetworkVariable<int> MineGates = new NetworkVariable<int>();
         public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value == 3 ? Expedition.Fortress : SelectedFloor.Value == 1 ? Expedition.CoopMine : Expedition.Lava);
 
@@ -97,6 +101,7 @@ namespace Hellfire.Networking
             if (IsServer)
             {
                 CurrentState.Value = _initialState;
+                SelectedFloor.Value = 1;
                 string room = NetworkConnectManager.Instance?.CurrentRoomName ?? "Hellfire";
                 RoomDisplayName.Value = new FixedString128Bytes(room.Length > 30 ? room.Substring(0, 30) : room);
             }
@@ -239,7 +244,7 @@ namespace Hellfire.Networking
             // Chốt số người chơi một lần khi vào Generating (Mục 15.3)
             if (newState == GameState.Generating)
             {
-                if (IsServer) CurrentFloor.Value = Mathf.Max(1, Expedition.Stage);
+                if (IsServer) CurrentFloor.Value = LanCampaign.Value ? SelectedFloor.Value : Mathf.Max(1, Expedition.Stage);
                 int count = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClients.Count : 1;
                 LockedPlayerCount.Value = Mathf.Clamp(count, 1, 4);
                 Debug.Log($"[GameManager] Chốt số người chơi khi vào Generating: {LockedPlayerCount.Value} người.");
@@ -294,6 +299,7 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (Expedition.Stage == 0 && SelectedFloor.Value == 1) LanCampaign.Value = true;
             if (GameplaySceneName == Expedition.Fortress)
             {
                 _citadelLoader = NetworkManager.SceneManager;
@@ -362,6 +368,13 @@ namespace Hellfire.Networking
                 NetworkConnectManager.Instance.Disconnect();
                 return;
             }
+            partyPicks.Clear();
+            if (LanCampaign.Value)
+            {
+                foreach (var client in NetworkManager.ConnectedClientsList)
+                    if (client.PlayerObject && client.PlayerObject.TryGetComponent<Player.PlayerIdentity>(out var identity))
+                        partyPicks[client.ClientId] = identity.SelectedOperator.Value;
+            }
             var sceneManager = NetworkManager.Singleton?.SceneManager;
             if (sceneManager != null)
             {
@@ -393,6 +406,16 @@ namespace Hellfire.Networking
         {
             if (sceneName != _lobbySceneName || mode != LoadSceneMode.Single) return;
             StopWaitingForLobby();
+            bool advance = NextChapter && timedOut.Count == 0;
+            if (LanCampaign.Value)
+            {
+                if (advance) SelectedFloor.Value++;
+                else
+                {
+                    if (CurrentState.Value == GameState.Victory) SelectedFloor.Value = 1;
+                    LanCampaign.Value = false;
+                }
+            }
             if (Expedition.Stage == 2 && CurrentState.Value == GameState.Victory) Expedition.EnterFortress();
             var network = NetworkManager.Singleton;
             var prefab = network.NetworkConfig.PlayerPrefab?.GetComponent<NetworkObject>();
@@ -404,14 +427,35 @@ namespace Hellfire.Networking
                 foreach (var (_, player) in players) player.Despawn(true);
                 foreach (var (clientId, _) in players)
                     if (network.ConnectedClients.ContainsKey(clientId))
-                        Instantiate(prefab).SpawnAsPlayerObject(clientId, false);
+                    {
+                        var replacement = Instantiate(prefab);
+                        if (partyPicks.TryGetValue(clientId, out var pick))
+                            replacement.GetComponent<Player.PlayerIdentity>().SelectedOperator.Value = pick;
+                        replacement.SpawnAsPlayerObject(clientId, false);
+                    }
                 Debug.Log($"[GameManager] Lobby player reset completed for {players.Length} connection(s).");
             }
             else
             {
                 Debug.LogError("[GameManager] Cannot reset players after the match: missing player prefab.");
             }
+            partyPicks.Clear();
             SetState(GameState.Lobby);
+            if (advance) StartCoroutine(ContinueParty());
+        }
+
+        private IEnumerator ContinueParty()
+        {
+            // Wait for the lobby load callback to finish before issuing the next network scene event.
+            yield return null;
+            if (!IsServer || !IsSpawned || !BetweenChapters) yield break;
+            var lobby = FindAnyObjectByType<UI.LobbyUI>();
+            if (!lobby || NetworkManager.ConnectedClientsList.Any(c => !c.PlayerObject))
+            {
+                LanCampaign.Value = false;
+                yield break;
+            }
+            BeginIntro(lobby.LoadSelectedMap);
         }
 
         public bool CanPlayerMove()

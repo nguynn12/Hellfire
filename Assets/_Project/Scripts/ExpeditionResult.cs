@@ -42,6 +42,16 @@ namespace Hellfire
         }
         void OnGUI()
         {
+            if (game && game.IsSpawned && game.BetweenChapters)
+            {
+                if (!UI.StoryIntro.IsOpen)
+                {
+                    GUI.depth = -300;
+                    Box(0,0,Screen.width,Screen.height,Color.black);
+                    Text(new Rect(0,Screen.height/2-30,Screen.width,60),"Đang chuyển chương…",24,Gold,TextAnchor.MiddleCenter);
+                }
+                return;
+            }
             if (!Finished || responded) return;
             var saved = GUI.matrix;
             GUI.depth = -300;
@@ -53,9 +63,17 @@ namespace Hellfire
             Box(x,y,560,4,Won ? Gold : Red);
             void Center(float top,string value,int size,Color color) =>
                 Text(new Rect(x,y+top,560,44),value,size,color,TextAnchor.MiddleCenter);
-            Center(15,Expedition.Stage==2?"02   /   LAVA EMBER + FROZEN MIST":Expedition.Stage==3?"03   /   CITADEL":"HELLFIRE   /   LAN",16,Gold);
+            Center(15,game.LanCampaign.Value ? $"HELLFIRE   /   LAN     •     TẦNG  0{game.SelectedFloor.Value} / 03" : Expedition.Stage==2?"02   /   LAVA EMBER + FROZEN MIST":Expedition.Stage==3?"03   /   CITADEL":"HELLFIRE   /   LAN",16,Gold);
             Center(55,!Won?"Thất bại":"Chiến thắng",32,Color.white);
-            if (rows != null)
+            if (Won && game.LanCampaign.Value && game.SelectedFloor.Value == 3)
+            {
+                Center(99,"HOÀN THÀNH CHIẾN DỊCH",17,Gold);
+                Center(127,"2312704   Tạ Nhật Nguyên",16,Pale);
+                Center(151,"2312687   Võ Hùng Mạnh",16,Pale);
+                Center(175,"2312719   Trần Ngọc Bảo Phước",16,Pale);
+                Center(205,"Giảng viên hướng dẫn   •   ThS. Thái Duy Quý",16,Gold);
+            }
+            else if (rows != null)
             {
                 Center(101,$"Thời gian   {(int)elapsed/60:00}:{(int)elapsed%60:00}",16,Pale);
                 for(int i=0;i<Mathf.Min(4,rows.Length);i++)
@@ -70,11 +88,11 @@ namespace Hellfire
             {
                 var area = new Rect(x+109,y+284,342,44);
                 Box(area.x,area.y,area.width,area.height,Gold);
-                string next = Expedition.Stage==0?"Về sảnh":Won && Expedition.Stage==2?"Tiếp tục đến thành trì":"Về menu";
+                string next = game.NextChapter ? $"Tiếp tục đến tầng 0{game.SelectedFloor.Value+1}" : Expedition.Stage==0?"Về sảnh":Won && Expedition.Stage==2?"Tiếp tục đến thành trì":"Về menu";
                 Center(284,"Enter   /   "+next,18,Color.black);
                 if (GUI.Button(area,GUIContent.none,GUIStyle.none)) Advance();
             }
-            else Center(284,"Chờ chủ phòng trở về sảnh",16,Gold);
+            else Center(284,game.NextChapter ? "Chờ chủ phòng chuyển tầng" : "Chờ chủ phòng trở về sảnh",16,Gold);
             GUI.matrix = saved;
         }
     }
