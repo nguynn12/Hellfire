@@ -145,21 +145,21 @@ namespace Hellfire.Combat
             _magazineByWeapon.Clear();
             for (int i = 0; i < _availableWeapons.Count; i++)
             {
-                if (_availableWeapons[i] != null)
-                {
-                    _runtimeWeapons.Add(new RuntimeWeapon(_availableWeapons[i]));
-                }
+                var data = _availableWeapons[i];
+                // Preserve the same slot index in the catalog and the runtime list.
+                _runtimeWeapons.Add(data != null ? new RuntimeWeapon(data) : null);
             }
 
-            if (_availableWeapons.Count > 0 && _currentWeapon == null)
+            _currentWeaponIndex = _availableWeapons.IndexOf(_currentWeapon);
+            if (_currentWeaponIndex < 0)
             {
-                _currentWeapon = _availableWeapons[0];
+                _currentWeaponIndex = _availableWeapons.FindIndex(weapon => weapon != null);
+                _currentWeapon = _currentWeaponIndex >= 0 ? _availableWeapons[_currentWeaponIndex] : null;
             }
-
-            if (_currentWeapon != null)
-            {
-                _currentAmmo = _currentWeapon.MagSize;
-            }
+            _currentAmmo = _currentWeapon != null ? _currentWeapon.MagSize : 0;
+            _nextFireTime = 0f;
+            _requireFireRelease = false;
+            IsAimingDownSights = false;
 
             GlobalUpgradeLevelNet.OnValueChanged += HandleGlobalUpgradeLevelChanged;
 
@@ -429,6 +429,7 @@ namespace Hellfire.Combat
         [ServerRpc]
         private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex, bool shotAimed)
         {
+            if (!IsSpawned || !IsServer) return;
             ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex, shotAimed);
         }
 
@@ -580,7 +581,7 @@ namespace Hellfire.Combat
             {
                 return _runtimeWeapons[index];
             }
-            return CurrentRuntimeWeapon;
+            return null;
         }
 
         // ================= NÂNG CẤP VŨ KHÍ TOÀN CỤC (GLOBAL WEAPON UPGRADES) =================
