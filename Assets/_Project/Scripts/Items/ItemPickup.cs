@@ -37,6 +37,7 @@ namespace Hellfire.Items
 
         [Header("Visuals & UI")]
         [SerializeField] private MeshRenderer _meshRenderer;
+        [SerializeField] private MeshRenderer _powerUpVisual;
         [SerializeField] private WeaponDisplay[] _weaponDisplays = System.Array.Empty<WeaponDisplay>();
         [SerializeField] private Light _pointLight;
         [SerializeField] private TextMeshPro _nameLabel;
@@ -58,6 +59,7 @@ namespace Hellfire.Items
         private Vector3 _indicatorLightPosition;
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
         private static readonly int LegacyColorPropId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorPropId = Shader.PropertyToID("_EmissionColor");
 
         // Network State
         private readonly NetworkVariable<int> _netPickupType = new NetworkVariable<int>(
@@ -234,8 +236,21 @@ namespace Hellfire.Items
 
             bool hasModel = _meshRenderer != null &&
                 ApplyWeaponDisplay(activeType == ItemPickupType.Weapon ? _weaponData : null);
+            bool showAmulet = activeType == ItemPickupType.PowerUp && _powerUpData != null && _powerUpVisual != null;
+            if (_powerUpVisual != null)
+            {
+                _powerUpVisual.enabled = showAmulet;
+                if (showAmulet)
+                {
+                    _itemPropBlock ??= new MaterialPropertyBlock();
+                    _itemPropBlock.Clear();
+                    _itemPropBlock.SetColor(EmissionColorPropId, Color.Lerp(Color.white, displayColor, .45f) * .36f);
+                    _powerUpVisual.SetPropertyBlock(_itemPropBlock);
+                }
+            }
             if (_meshRenderer != null)
             {
+                _meshRenderer.enabled = !showAmulet;
                 if (hasModel) _meshRenderer.SetPropertyBlock(null);
                 else
                 {

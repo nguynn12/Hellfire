@@ -367,7 +367,7 @@ namespace Hellfire.Dungeon
             EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
         }
 
-        private Vector3 EntranceDirection(DungeonRoomNode room)
+        internal Vector3 EntranceDirection(DungeonRoomNode room)
         {
             int nearest = int.MaxValue;
             Vector2Int chosen = room.GridPosition + Vector2Int.up;

@@ -363,7 +363,7 @@ namespace Hellfire.Dungeon
 
             Vector3 shrinePos = DungeonEnemySpawner.GetValidSpawnPosition(room.WorldCenter, room, "Upgrade");
 
-            var shrineObj = Instantiate(_shrinePrefab, shrinePos, Quaternion.identity);
+            var shrineObj = Instantiate(_shrinePrefab, shrinePos, FaceRoomEntrance(room));
             int shrineId = room.GridPosition.x * 1000 + room.GridPosition.y;
 
             var shrine = shrineObj.GetComponent<Hellfire.Items.InteractiveShrine>();
@@ -427,7 +427,7 @@ namespace Hellfire.Dungeon
             GameObject stationObj = null;
             if (_shopStationPrefab != null)
             {
-                stationObj = Instantiate(_shopStationPrefab, stationPos, Quaternion.identity);
+                stationObj = Instantiate(_shopStationPrefab, stationPos, FaceRoomEntrance(room));
             }
             else
             {
@@ -441,6 +441,12 @@ namespace Hellfire.Dungeon
             }
 
             Debug.Log($"[DungeonManager] Đã spawn ShopStation tại tâm phòng Shop {room.GridPosition} ({stationPos})");
+        }
+
+        private Quaternion FaceRoomEntrance(DungeonRoomNode room)
+        {
+            Vector3 direction = _generator.EntranceDirection(room);
+            return direction.sqrMagnitude > .1f ? Quaternion.LookRotation(direction) : Quaternion.identity;
         }
 
         private GameObject CreateDefaultShopStationObject(Vector3 pos)
