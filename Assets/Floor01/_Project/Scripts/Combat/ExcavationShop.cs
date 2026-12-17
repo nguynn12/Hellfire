@@ -370,14 +370,14 @@ namespace ExcavationGame.Combat
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float w = Screen.width / scale, h = Screen.height / scale;
             int purchase = DrawSupply(w,h,health.CurrentHealth.Value,health.MaxHealth,health.RunArmor,
-                credits,kits,station,levels,ref selected,IsOpen,notice,noticeUntil,false);
+                credits,kits,station,levels,ref selected,IsOpen,notice,noticeUntil);
             if (purchase >= 0) Buy(purchase);
             GUI.matrix = old;
         }
 
         internal static int DrawSupply(float w, float h, float hp, float maximum, float armor,
             int credits, int kits, int station, int[] levels, ref int selected, bool IsOpen,
-            string notice, float noticeUntil, bool portable)
+            string notice, float noticeUntil)
         {
             int purchase = -1;
             var old = GUI.matrix;
@@ -402,8 +402,6 @@ namespace ExcavationGame.Combat
                     Box(w-332,152,310,32,Glass);
                     Text(new Rect(w-322,152,286,32),notice,15,Gold,TextAnchor.MiddleRight);
                 }
-                if (portable)
-                    Text(new Rect(w-214,65,192,30),"[B]  Tiếp tế & nâng cấp",15,Gold,TextAnchor.MiddleRight);
                 if (station != 0 && !IsOpen)
                 {
                     Box(w/2-121,h-90,242,44,Glass);
@@ -418,7 +416,7 @@ namespace ExcavationGame.Combat
                 GUI.matrix *= Matrix4x4.Translate(new Vector3(w/2-356,h/2-247,0));
                 Box(0,0,712,494,Ink);
                 Box(0,0,5,80,Gold);
-                Text(new Rect(26,9,410,24),portable ? "HELLFIRE     /     TIẾP TẾ" : $"HELLFIRE     /     TRẠM  0{station}",13,Gold);
+                Text(new Rect(26,9,410,24),$"HELLFIRE     /     TRẠM  0{station}",13,Gold);
                 Text(new Rect(25,30,440,44),"Tiếp tế & nâng cấp",28,Color.white);
                 Text(new Rect(485,16,196,54),$"{credits} CR",25,Gold,TextAnchor.MiddleRight);
                 Text(new Rect(27,72,650,27),$"Máu  {hp:0} / {maximum:0}         Giáp  {armor:0} / 80         Túi cứu thương  {kits} / 3",15,Ice);

@@ -196,8 +196,25 @@ namespace Hellfire.Items
                 modal.CloseModal();
         }
 
-        private void OnEnable() => InteractionPrompt.Register(this);
-        private void OnDisable() => InteractionPrompt.Unregister(this);
+        private static readonly HashSet<ShopStation> stations = new();
+
+        internal static bool NearSupply(Vector3 position)
+        {
+            foreach (var station in stations)
+                if (station && ((IWorldInteraction)station).IsAvailable(position)) return true;
+            return false;
+        }
+
+        private void OnEnable()
+        {
+            stations.Add(this);
+            InteractionPrompt.Register(this);
+        }
+        private void OnDisable()
+        {
+            stations.Remove(this);
+            InteractionPrompt.Unregister(this);
+        }
 
         string IWorldInteraction.Prompt => PlayerWallet.UsesSupply ? "Mở trạm tiếp tế" : "Open Shop";
         float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;

@@ -50,23 +50,49 @@ namespace Hellfire.Player
         private Transform[] counters;
         private bool nearCounter;
 
+        private static Vector3 CounterPosition(RoomEncounterTrigger room)
+        {
+            var point = room.transform.position + Vector3.right * 4f;
+            point.y = 0;
+            return UnityEngine.AI.NavMesh.SamplePosition(point, out var hit, 3f, UnityEngine.AI.NavMesh.AllAreas)
+                ? hit.position : point;
+        }
+
+        private static RoomEncounterTrigger[] OrderedRooms()
+        {
+            var ordered = FindObjectsByType<RoomEncounterTrigger>(FindObjectsSortMode.None);
+            System.Array.Sort(ordered, (a,b) => a.transform.position.z.CompareTo(b.transform.position.z));
+            return ordered;
+        }
+
+        private bool AtCounter()
+        {
+            var scene = SceneManager.GetActiveScene().name;
+            if (scene == Expedition.Lava)
+                return Hellfire.Items.ShopStation.NearSupply(transform.position);
+            if (scene != Expedition.Fortress) return false;
+            // Remote owners have no HUD on the server. Validate against the cleared
+            // rooms on this machine, never a position or flag supplied by a client.
+            var ordered = rooms ?? OrderedRooms();
+            for (int i = 0; i + 1 < ordered.Length; i++)
+            {
+                var room = ordered[i];
+                if (!room || room.CurrentState != RoomEncounterTrigger.RoomState.Cleared) continue;
+                var point = counters != null && counters[i] ? counters[i].position : CounterPosition(room);
+                if ((transform.position - point).sqrMagnitude <= 9f) return true;
+            }
+            return false;
+        }
+
         private void UpdateCounters()
         {
-            nearCounter = false;
             for (int i = 0; i < counters.Length; i++)
             {
-                if (!counters[i] && rooms[i] && rooms[i].CurrentState == RoomEncounterTrigger.RoomState.Cleared)
-                {
-                    var point = rooms[i].transform.position + Vector3.right * 4f;
-                    point.y = 0;
-                    if (UnityEngine.AI.NavMesh.SamplePosition(point, out var hit, 3f, UnityEngine.AI.NavMesh.AllAreas))
-                        point = hit.position;
-                    counters[i] = Supply.PlaceCounter(point, 3);
-                    counters[i].rotation = Quaternion.Euler(0, 90, 0);
-                }
-                if (counters[i] && (transform.position - counters[i].position).sqrMagnitude <= 9f)
-                    nearCounter = true;
+                if (counters[i] || !rooms[i] || rooms[i].CurrentState != RoomEncounterTrigger.RoomState.Cleared) continue;
+                counters[i] = Supply.PlaceCounter(CounterPosition(rooms[i]), 3);
+                counters[i].rotation = Quaternion.Euler(0, 90, 0);
             }
+            nearCounter = AtCounter();
         }
         private static PlayerWallet active;
         private static int closedFrame = -1;
@@ -103,7 +129,7 @@ namespace Hellfire.Player
         [ServerRpc]
         internal void BuySupplyServerRpc(int item)
         {
-            if (!Playing || item < 0 || item >= levels.Length || !gun) return;
+            if (!Playing || item < 0 || item >= levels.Length || !gun || !AtCounter()) return;
             ReadLevels();
             if (Supply.Full(item, kits.Value, armor.Value, levels)) return;
             int cost = Supply.Price(item, levels);
@@ -145,7 +171,7 @@ namespace Hellfire.Player
 
         internal void OpenSupply()
         {
-            if (!IsOwner || !Playing || UIHudRoot.IsAnyModalOpen || StoryIntro.IsOpen || gun.IsReloading) return;
+            if (!IsOwner || !Playing || UIHudRoot.IsAnyModalOpen || StoryIntro.IsOpen || gun.IsReloading || !AtCounter()) return;
             active = this;
             open = true;
             openedFrame = Time.frameCount;
@@ -174,8 +200,7 @@ namespace Hellfire.Player
             if (hudScene != scene)
             {
                 hudScene = scene;
-                rooms = FindObjectsByType<RoomEncounterTrigger>(FindObjectsSortMode.None);
-                System.Array.Sort(rooms, (a,b) => a.transform.position.z.CompareTo(b.transform.position.z));
+                rooms = OrderedRooms();
                 counters = new Transform[scene == Expedition.Fortress ? Mathf.Max(0, rooms.Length - 1) : 0];
                 foreach (var rect in FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
@@ -192,12 +217,13 @@ namespace Hellfire.Player
                 }
             }
             UpdateCounters();
+            if (open && !nearCounter) { CloseSupply(); return; }
             var k = Keyboard.current;
             if (k == null) return;
             if (open)
             {
                 if (openedFrame == Time.frameCount) return;
-                if (k.escapeKey.wasPressedThisFrame || k.eKey.wasPressedThisFrame || k.bKey.wasPressedThisFrame)
+                if (k.escapeKey.wasPressedThisFrame || k.eKey.wasPressedThisFrame)
                     CloseSupply();
                 else if (k.upArrowKey.wasPressedThisFrame) selected = (selected + 5) % 6;
                 else if (k.downArrowKey.wasPressedThisFrame) selected = (selected + 1) % 6;
@@ -205,7 +231,7 @@ namespace Hellfire.Player
                 return;
             }
             if (UIHudRoot.IsAnyModalOpen) return;
-            if (k.bKey.wasPressedThisFrame || (nearCounter && k.eKey.wasPressedThisFrame)) OpenSupply();
+            if (nearCounter && k.eKey.wasPressedThisFrame) OpenSupply();
             else if (k.hKey.wasPressedThisFrame && kits.Value > 0) UseKitServerRpc();
         }
 
@@ -222,7 +248,7 @@ namespace Hellfire.Player
             int floor = hudScene == Expedition.Lava ? 2 : 3;
             ReadLevels();
             int purchase = Supply.DrawSupply(w,h,health.CurrentHealthValue,health.MaxHealthValue,armor.Value,
-                Souls.Value,kits.Value,nearCounter ? floor : 0,levels,ref selected,open,notice,noticeUntil,true);
+                Souls.Value,kits.Value,nearCounter ? floor : 0,levels,ref selected,open,notice,noticeUntil);
             if (purchase >= 0) Buy(purchase);
             if (!open)
             {

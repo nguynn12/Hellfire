@@ -61,6 +61,7 @@ namespace Hellfire.UI
         }
         void Show(PlayerIdentity.Operator pick)
         {
+            if (panel && selected == pick) return;
             selected=pick;
             if (panel) {panel.gameObject.SetActive(false);Destroy(panel.gameObject);}
             ClearPreview();
@@ -188,6 +189,7 @@ namespace Hellfire.UI
         }
         public void OnDrag(PointerEventData e)
         {
+            if (!model || !portrait) return;
             yaw-=e.delta.x*.55f;
             model.rotation=Quaternion.Euler(0,yaw,0);
             portrait.Render();
@@ -195,7 +197,17 @@ namespace Hellfire.UI
         void LateUpdate(){if(panel) Fit();}
         void ClearPreview()
         {
-            foreach(var cam in studios) if(cam){cam.targetTexture=null;Destroy(cam.gameObject);}
+            // Destroy is deferred. Hide the old models and lights before rendering
+            // the replacement at the same studio coordinates in this frame.
+            portrait = null;
+            model = null;
+            foreach (var cam in studios)
+            {
+                if (!cam) continue;
+                cam.gameObject.SetActive(false);
+                cam.targetTexture = null;
+                Destroy(cam.gameObject);
+            }
             studios.Clear();
             foreach(var mesh in snapshots) Destroy(mesh);
             snapshots.Clear();
