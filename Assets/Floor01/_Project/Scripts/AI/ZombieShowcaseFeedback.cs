@@ -18,17 +18,35 @@ namespace ExcavationGame.AI
         private EnemyStateMachine ai;
         private NavMeshAgent agent;
         private float nextAttack;
+        private Vector3 previousPosition;
+        private float remoteSpeed;
+
+        internal void RemoteAttack()
+        {
+            if (!DeathObserved && !Ranged && animator && animator.isActiveAndEnabled)
+                animator.SetTrigger("Attack");
+        }
         private void Awake()
         {
             health = GetComponent<Health>(); animator = GetComponentInChildren<Animator>();
             ai = GetComponent<EnemyStateMachine>(); agent = GetComponent<NavMeshAgent>();
         }
-        private void OnEnable() { health.OnDamageTaken += Hit; health.OnDied += Die; }
+        private void OnEnable() { previousPosition = transform.position; health.OnDamageTaken += Hit; health.OnDied += Die; }
         private void OnDisable() { health.OnDamageTaken -= Hit; health.OnDied -= Die; }
         private void Update()
         {
             if (DeathObserved || animator == null) return;
-            animator.SetFloat("Speed", agent != null && agent.enabled && agent.isOnNavMesh ? agent.velocity.magnitude : 0);
+            float speed = agent != null && agent.enabled && agent.isOnNavMesh ? agent.velocity.magnitude : 0;
+            if (ai && ai.IsSpawned && !ai.IsServer && Time.deltaTime > 0f)
+            {
+                Vector3 delta = transform.position - previousPosition;
+                delta.y = 0;
+                float measured = delta.sqrMagnitude > 4 ? 0 : Mathf.Min(9, delta.magnitude / Time.deltaTime);
+                remoteSpeed = Mathf.Lerp(remoteSpeed, measured, 1 - Mathf.Exp(-14 * Time.deltaTime));
+                speed = remoteSpeed;
+            }
+            previousPosition = transform.position;
+            animator.SetFloat("Speed", speed);
             if (!Ranged && ai != null && ai.enabled && ai.CurrentState == EnemyState.Attack && Time.time >= nextAttack)
             {
                 animator.SetTrigger("Attack"); nextAttack = Time.time + AttackInterval;

@@ -183,6 +183,9 @@ namespace ExcavationGame.Combat
             if (damage <= 0f) return;
             float newHealth = Mathf.Max(0f, CurrentHealth.Value - damage);
             CurrentHealth.Value = newHealth;
+            if (!_isPlayer && gameObject.scene.name == Hellfire.Expedition.CoopMine &&
+                Hellfire.Networking.GameManager.Instance is { } party && party.IsSpawned)
+                party.MarkMineTarget(NetworkObjectId);
 
             // Báo feedback cho mọi client
             NotifyDamageClientRpc(damage, hitboxType, attackerClientId);

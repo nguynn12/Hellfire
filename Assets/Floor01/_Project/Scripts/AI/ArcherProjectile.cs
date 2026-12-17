@@ -161,7 +161,8 @@ namespace ExcavationGame.AI
             if (_isServerAuthoritative && hit.collider != null)
             {
                 var damageable = hit.collider.GetComponentInParent<IDamageable>();
-                if (damageable != null && !damageable.IsDead)
+                if (damageable != null && !damageable.IsDead &&
+                    (hit.collider.gameObject.scene.name != Hellfire.Expedition.CoopMine || damageable.IsPlayerTarget))
                 {
                     HitboxType hitboxType = HitboxType.Torso;
                     var hitboxId = hit.collider.GetComponent<HitboxIdentifier>();

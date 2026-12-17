@@ -103,7 +103,38 @@ namespace ExcavationGame.Combat
             party = Hellfire.Networking.GameManager.Instance;
             while (!party.IsSpawned || party.CurrentState.Value == Hellfire.Networking.GameState.Lobby)
                 yield return null;
-            ConfigureWaves(party.LockedPlayerCount.Value);
+            // Only the host selects enemies. Wait for its roster before filtering any scene objects.
+            if (party.IsServer)
+            {
+                var placed = WaveSlots().ToArray();
+                ConfigureWaves(party.LockedPlayerCount.Value);
+                var chosen = WaveSlots().ToHashSet();
+                ulong mask = 0;
+                for (int i = 0; i < placed.Length; ++i)
+                    if (placed[i] && chosen.Contains(placed[i])) mask |= 1UL << i;
+                party.MineRoster.Value = mask;
+            }
+            else
+            {
+                while (party && party.IsSpawned && (party.MineRoster.Value == 0 ||
+                       party.CurrentState.Value == Hellfire.Networking.GameState.Generating))
+                    yield return null;
+                if (!party || !party.IsSpawned) yield break;
+                ulong mask = party.MineRoster.Value;
+                int index = 0;
+                bool Keep(EnemyStateMachine enemy)
+                {
+                    bool selected = (mask & (1UL << index++)) != 0;
+                    if (enemy && !selected) enemy.gameObject.SetActive(false);
+                    return selected;
+                }
+                HallEnemies = HallEnemies.Where(Keep).ToArray();
+                PumpEnemies = PumpEnemies.Where(Keep).ToArray();
+                Gallery = Gallery.Where(Keep).ToArray();
+                Crypt = Crypt.Where(Keep).ToArray();
+                Guards = Guards.Where(Keep).ToArray();
+            }
+            Debug.Log($"[MineRoster] mask={party.MineRoster.Value:X} members={WaveSlots().Count()}");
             for (int i=0; i<ExcavationShop.Depots.Length; i++)
                 ExcavationShop.PlaceCounter(ExcavationShop.Depots[i], i+1, true);
             var me = Hellfire.Player.PlayerMovement.LocalInstance;
@@ -118,6 +149,10 @@ namespace ExcavationGame.Combat
             }
             ready = true;
         }
+
+        // Floor 01 uses 36 serialized wave slots. The two bosses are always present.
+        private System.Collections.Generic.IEnumerable<EnemyStateMachine> WaveSlots() =>
+            HallEnemies.Concat(PumpEnemies).Concat(Gallery).Concat(Crypt).Concat(Guards);
 
         private void ConfigureWaves(int players)
         {
@@ -155,6 +190,7 @@ namespace ExcavationGame.Combat
                 int flags = 0;
                 for (int i=0; i<gates.Length; i++)
                     if (gates[i] && !gates[i].activeSelf) flags |= 1 << i;
+                party.ClearExpiredTarget();
                 party.MineGates.Value = flags;
                 party.MinePhase.Value = wardenStarted ? 6 : cryptStarted ? 5 : galleryStarted ? 4 :
                     BossAwakened ? 3 : PumpStarted ? 2 : CombatStarted ? 1 : 0;
@@ -373,6 +409,23 @@ namespace ExcavationGame.Combat
             return "Tới thang máy xuống tầng dưới";
         }
 
+        private void DrawTeamTarget(float w, float h, float scale)
+        {
+            var me = Hellfire.Player.PlayerMovement.LocalInstance;
+            if (!me || !me.PlayerCamera || party.MineTarget.Value == ulong.MaxValue ||
+                !party.NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(party.MineTarget.Value, out var target) ||
+                !target || !target.TryGetComponent<Health>(out var life) || life.IsDead.Value || life.CurrentHealth.Value <= 0) return;
+            var point = me.PlayerCamera.WorldToScreenPoint(target.transform.position + Vector3.up * (life.MaxHealth > 400 ? 3.7f : 2.35f));
+            float x = point.x / scale, y = h - point.y / scale;
+            bool edge = point.z <= 0 || x < 54 || x > w-54 || y < 96 || y > h-106;
+            if (point.z <= 0) { x = x < w/2 ? w : 0; y = h/2; }
+            float left = Mathf.Clamp(x,54,w-54)-48, top = Mathf.Clamp(y,96,h-106)-22;
+            Box(left,top,96,25,Glass);
+            Text(new Rect(left,top,96,20), edge ? "Mục tiêu đội" : $"{life.CurrentHealth.Value:0} HP", 13, Gold, TextAnchor.MiddleCenter);
+            Box(left+5,top+20,86,3,Color.black);
+            Box(left+5,top+20,86*Mathf.Clamp01(life.CurrentHealth.Value/life.MaxHealth),3,Red);
+        }
+
         private void OnGUI()
         {
             if (Coop && (!ready || !party || !party.CanPlayerMove() || Hellfire.UI.UIHudRoot.IsAnyModalOpen)) return;
@@ -399,6 +452,7 @@ namespace ExcavationGame.Combat
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
             int sector = wardenStarted ? 6 : cryptStarted ? 5 : galleryStarted ? 4 : BossAwakened ? 3 : PumpStarted ? 2 : 1;
             Mission(1,sector,Objective());
+            if (Coop && Event.current.type == EventType.Repaint) DrawTeamTarget(w,h,scale);
             if (!Coop && playerWeapon != null && playerWeapon.CurrentWeaponData is WeaponData equipped)
                 Ammunition(w,h,equipped.WeaponName,playerWeapon.CurrentAmmo,equipped.MagSize,playerWeapon.IsReloading);
             var hp = wardenStarted ? wardenHealth : bossHealth;
@@ -409,10 +463,14 @@ namespace ExcavationGame.Combat
                 Box(x,94,428,48,Glass);
                 Text(new Rect(x+14,96,266,30),boss.name.ToUpperInvariant(),18,Color.white);
                 Text(new Rect(x+268,96,146,30),$"{hp.CurrentHealth.Value:0}  /  {hp.MaxHealth:0}",15,Pale,TextAnchor.MiddleRight);
-                Meter(x+14,129,400,6,hp.CurrentHealth.Value/hp.MaxHealth,hp.IsInvulnerable ? Ice : Red,10);
+                Meter(x+14,129,400,6,hp.CurrentHealth.Value/hp.MaxHealth,!Coop && hp.IsInvulnerable ? Ice : Red,10);
             }
             GUI.matrix = old;
-            if (Coop) return;
+            if (Coop)
+            {
+                var local = Hellfire.Player.PlayerMovement.LocalInstance;
+                if (!local || (local.TryGetComponent<Hellfire.Combat.WeaponController>(out var gun) && gun.IsAimingDownSights)) return;
+            }
             if (playerWeapon != null && playerWeapon.IsAimingDownSights &&
                 PlayerRoot.TryGetComponent<ExcavationGame.Player.ExcavationPlayerView>(out var view) && !view.IsThirdPerson) return;
             float cx = Screen.width/2, cy = Screen.height/2;

@@ -144,6 +144,7 @@ namespace Hellfire.Networking
                 return false;
             }
 
+            nm.NetworkConfig.ConnectionData = System.Text.Encoding.ASCII.GetBytes(PartyBuild);
             bool success = nm.StartClient();
             if (success)
             {
@@ -227,6 +228,7 @@ namespace Hellfire.Networking
         /// <summary>
         /// Phê duyệt kết nối: Từ chối người chơi thứ 5 trở lên (BẮT BUỘC theo mục 2.2).
         /// </summary>
+        private const string PartyBuild = "Hellfire-MineRoster-1";
         private void ConnectionApprovalCheck(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             var nm = NetworkManager.Singleton;
@@ -237,6 +239,13 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (request.ClientNetworkId != NetworkManager.ServerClientId &&
+                (request.Payload == null || System.Text.Encoding.ASCII.GetString(request.Payload) != PartyBuild))
+            {
+                response.Approved = false;
+                response.Reason = "Different Hellfire version. Use the same ZIP as the host.";
+                return;
+            }
             if (GameManager.Instance && (GameManager.Instance.IntroRunning || GameManager.Instance.LanCampaign.Value))
             {
                 response.Approved=false;

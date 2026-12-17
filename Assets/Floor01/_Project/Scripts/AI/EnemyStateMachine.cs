@@ -247,6 +247,7 @@ namespace ExcavationGame.AI
         protected void PlayAttackFeedbackClientRpc()
         {
             // Hiệu ứng đòn đánh ngắn hạn
+            if (!IsServer && TryGetComponent<ZombieShowcaseFeedback>(out var feedback)) feedback.RemoteAttack();
             StartCoroutine(FlashMaterialRoutine(Color.yellow, 0.1f));
         }
 
@@ -417,6 +418,9 @@ namespace ExcavationGame.AI
         protected bool IsTargetAliveAndValid(Health targetHealth)
         {
             if (targetHealth == null) return false;
+            if (gameObject.scene.name == Hellfire.Expedition.CoopMine)
+                return targetHealth.TryGetComponent<Hellfire.Combat.Health>(out var shared) &&
+                       shared.IsSpawned && !shared.IsDeadValue && !shared.IsDownedValue;
             // Mục tiêu phải còn sống và không trong trạng thái gục (Downed)
             return !targetHealth.IsDead.Value && !targetHealth.IsDowned.Value;
         }

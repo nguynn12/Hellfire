@@ -274,7 +274,8 @@ namespace ExcavationGame.AI
             foreach (var col in hitColliders)
             {
                 var playerHealth = col.GetComponentInParent<Health>();
-                if (_furnaceShockwave && playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
+                if ((_furnaceShockwave || gameObject.scene.name == Hellfire.Expedition.CoopMine) &&
+                    playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
                 if (playerHealth != null && IsTargetAliveAndValid(playerHealth))
                 {
                     playerHealth.TakeDamage(_phase1MeleeDamage, HitboxType.Torso, NetworkObjectId);
@@ -302,7 +303,8 @@ namespace ExcavationGame.AI
             foreach (var col in hitColliders)
             {
                 var playerHealth = col.GetComponentInParent<Health>();
-                if (_furnaceShockwave && playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
+                if ((_furnaceShockwave || gameObject.scene.name == Hellfire.Expedition.CoopMine) &&
+                    playerHealth != null && !hitPlayers.Add(playerHealth)) continue;
                 if (playerHealth != null && IsTargetAliveAndValid(playerHealth))
                 {
                     playerHealth.TakeDamage(_phase2FireballDamage, HitboxType.Torso, NetworkObjectId);

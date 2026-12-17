@@ -47,6 +47,22 @@ namespace Hellfire.Networking
         public bool BetweenChapters => LanCampaign.Value && SceneManager.GetActiveScene().name == _lobbySceneName;
         private readonly Dictionary<ulong, Player.PlayerIdentity.Operator> partyPicks = new();
         public readonly NetworkVariable<int> MinePhase = new();
+        public readonly NetworkVariable<ulong> MineRoster = new();
+        public readonly NetworkVariable<ulong> MineTarget = new(ulong.MaxValue);
+        private float targetUntil;
+
+        public void MarkMineTarget(ulong id)
+        {
+            if (!IsServer) return;
+            targetUntil = Time.time + 3f;
+            MineTarget.Value = id;
+        }
+
+        public void ClearExpiredTarget()
+        {
+            if (IsServer && Time.time >= targetUntil && MineTarget.Value != ulong.MaxValue)
+                MineTarget.Value = ulong.MaxValue;
+        }
         public NetworkVariable<int> MineGates = new NetworkVariable<int>();
         public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value == 3 ? Expedition.Fortress : SelectedFloor.Value == 1 ? Expedition.CoopMine : Expedition.Lava);
 
@@ -247,6 +263,8 @@ namespace Hellfire.Networking
             {
                 if (IsServer) CurrentFloor.Value = LanCampaign.Value ? SelectedFloor.Value : Mathf.Max(1, Expedition.Stage);
                 int count = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClients.Count : 1;
+                MineRoster.Value = 0;
+                MineTarget.Value = ulong.MaxValue;
                 LockedPlayerCount.Value = Mathf.Clamp(count, 1, 4);
                 Debug.Log($"[GameManager] Chốt số người chơi khi vào Generating: {LockedPlayerCount.Value} người.");
             }
