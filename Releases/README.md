@@ -1,8 +1,10 @@
 # Hellfire cho Windows 64-bit
 
-[Tải bản chơi ngay (797 MB)](https://github.com/nguynn12/Hellfire/raw/refs/heads/codex/hellfire-da-hoan-thanh-het/Releases/Hellfire-Supply.zip)
+[Tải bản chơi ngay (797 MB)](https://github.com/nguynn12/Hellfire/raw/refs/heads/codex/hellfire-zombie-map2-map3/Releases/Hellfire-Supply.zip)
 
-Giải nén toàn bộ, mở thư mục Hellfire-CoopHUD và chạy Hellfire.exe. Giữ các tệp dữ liệu cạnh chương trình. Không cần cài Unity.
+Giải nén toàn bộ, mở thư mục Hellfire-ZombieLAN và chạy Hellfire.exe. Giữ các tệp dữ liệu cạnh chương trình. Không cần cài Unity.
+
+Bản này đồng bộ mục tiêu trong Map 1 LAN và bổ sung ngoại hình cho zombie đánh xa ở Map 2 và 3.
 
 Để chơi LAN, cả nhóm dùng cùng bản này và cùng mạng. Một người tạo phòng bằng Host Game. Hai người còn lại chọn Scan LAN hoặc Join IP và nhập đúng cổng của chủ phòng. Cổng mặc định là 7777.
 
