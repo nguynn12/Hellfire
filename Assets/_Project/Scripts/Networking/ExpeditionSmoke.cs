@@ -119,6 +119,9 @@ namespace Hellfire.Networking
             { Fail("Mine roster or spawn"); yield break; }
             if (scene == GameManager.CitadelScene && Vector3.Distance(spawn, new Vector3(7.87f, .12f, -3.24f)) > 5f)
             { Fail("Citadel spawn"); yield break; }
+            if (scene == GameManager.CitadelScene && Camera.allCameras.Any(camera => camera.gameObject.scene.name == scene &&
+                camera.gameObject.name == "Main Camera" && camera != player.PlayerCamera))
+            { Fail("Citadel authored preview camera is still rendering"); yield break; }
             string screenshot = scene == GameManager.MineScene ? "05_Mine_Gameplay" : scene == GameManager.CitadelScene
                 ? "12_Citadel_Gameplay" : "08_Procedural_Gameplay";
             yield return new WaitForSecondsRealtime(.65f);

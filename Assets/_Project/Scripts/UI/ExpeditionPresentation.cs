@@ -29,6 +29,15 @@ namespace Hellfire.UI
 
             if (scene.name == GameManager.CitadelScene)
             {
+                foreach (var root in scene.GetRootGameObjects())
+                {
+                    foreach (var camera in root.GetComponentsInChildren<Camera>(true))
+                    {
+                        if (camera.gameObject.name != "Main Camera" || camera.GetComponentInParent<Player.PlayerMovement>()) continue;
+                        camera.enabled = false;
+                        if (camera.TryGetComponent<AudioListener>(out var listener)) listener.enabled = false;
+                    }
+                }
                 InstallFacility("Stage_03_StatsAltarHub", "StatsAltar");
                 InstallFacility("Stage_05_WeaponWorkbenchHub", "WeaponWorkbench");
             }
