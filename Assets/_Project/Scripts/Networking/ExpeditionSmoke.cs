@@ -133,6 +133,12 @@ namespace Hellfire.Networking
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             if (Vector3.Distance(spawn, player.transform.position) < .25f)
             { Fail("movement did not respond"); yield break; }
+            if (scene == GameManager.CitadelScene)
+            {
+                foreach (var camera in Camera.allCameras)
+                    Debug.Log($"[INTEGRATION-QA] Citadel camera {camera.gameObject.scene.name}/{camera.name} owner={camera == player.PlayerCamera} depth={camera.depth} position={camera.transform.position} target={camera.targetTexture}");
+                yield return Capture("Citadel_AfterMovement");
+            }
             var gun = player.GetComponent<WeaponController>();
             yield return Wait(() => gun.CurrentWeaponData && gun.CurrentAmmo > 0, "weapon available");
             var ammo = gun.CurrentAmmo;
