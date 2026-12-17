@@ -61,6 +61,12 @@ namespace Hellfire.Items
         [SerializeField] private AudioSource _audioSource;
         [SerializeField] private AudioClip _interactSound;
 
+        [Header("UI Modal Prefabs (TE_DAN)")]
+        [Tooltip("Prefab bảng CƯỜNG HÓA NHÂN VẬT (ShrineChoiceModal.prefab)")]
+        [SerializeField] private ShrineChoiceModalUI _shrineChoiceModalPrefab;
+        [Tooltip("Prefab bảng BÀN CƯỜNG HÓA VŨ KHÍ (WeaponChoiceModal.prefab)")]
+        [SerializeField] private ShrineChoiceModalUI _weaponChoiceModalPrefab;
+
         [Header("First-Time Bounty Configuration")]
         [Tooltip("Có kích hoạt tặng đá cường hóa trong lần đầu mở bàn/tế đàn không")]
         [SerializeField] private bool _enableFirstOpenBounty = true;
@@ -78,6 +84,8 @@ namespace Hellfire.Items
         private const string PROMPT_STATS_ALTAR = "[E] Cầu Nguyện Tế Đàn";
 
         private bool _isUsedByLocalPlayer = false;
+        private ShrineChoiceModalUI _spawnedShrineModal;
+        private ShrineChoiceModalUI _spawnedWeaponModal;
         private List<UpgradeOptionData> _cachedOptions;
         private readonly Dictionary<ulong, List<UpgradeOptionData>> _serverOptionsByClient = new Dictionary<ulong, List<UpgradeOptionData>>();
         private List<UpgradeOptionData> _fallbackLabelsSource;
@@ -409,35 +417,24 @@ namespace Hellfire.Items
 
             bool uiOpened = false;
 
-            // 1. Lấy modal tương ứng từ UIHudRoot (ưu tiên Master Prefab UI_HUD), chỉ fallback khi scene chưa có UI_HUD
-            ShrineChoiceModalUI targetModal = UIHudRoot.Instance != null
-                ? UIHudRoot.Instance.GetChoiceModal(_shrineType)
-                : ShrineChoiceModalUI.Instance;
+            // 1. Chọn đúng prefab modal theo loại Tế Đàn / Bàn Vũ Khí và tự Instantiate độc lập (không phụ thuộc UIHudRoot)
+            bool isWeaponShrine = _shrineType == ShrineType.WeaponModifierShrine;
+            ShrineChoiceModalUI targetModal = isWeaponShrine ? _spawnedWeaponModal : _spawnedShrineModal;
 
             if (targetModal == null)
             {
-                targetModal = FindAnyObjectByType<ShrineChoiceModalUI>(FindObjectsInactive.Include);
-                if (targetModal != null && !targetModal.gameObject.activeSelf)
+                ShrineChoiceModalUI prefab = isWeaponShrine ? _weaponChoiceModalPrefab : _shrineChoiceModalPrefab;
+                if (prefab != null)
                 {
-                    targetModal.gameObject.SetActive(true);
-                }
-            }
-
-            if (targetModal == null)
-            {
-                string modalResPath = _shrineType == ShrineType.WeaponModifierShrine
-                    ? "UI/WeaponWorkbenchModal"
-                    : "UI/ShrineChoiceModal";
-                var modalPrefab = Resources.Load<GameObject>(modalResPath) ?? Resources.Load<GameObject>("UI/ShrineChoiceModal");
-                if (modalPrefab != null)
-                {
-                    var inst = Instantiate(modalPrefab);
-                    targetModal = inst.GetComponent<ShrineChoiceModalUI>();
+                    targetModal = Instantiate(prefab);
+                    if (isWeaponShrine)
+                        _spawnedWeaponModal = targetModal;
+                    else
+                        _spawnedShrineModal = targetModal;
                 }
                 else
                 {
-                    var go = new GameObject("ShrineChoiceModalUI");
-                    targetModal = go.AddComponent<ShrineChoiceModalUI>();
+                    Debug.LogError($"[InteractiveShrine] Chưa gán prefab modal cho loại '{_shrineType}' trên '{name}'. Hãy gán _shrineChoiceModalPrefab / _weaponChoiceModalPrefab từ Assets/_Project/Prefabs/UI/TE_DAN/.");
                 }
             }
 
