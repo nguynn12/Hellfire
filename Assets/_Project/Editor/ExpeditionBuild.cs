@@ -88,7 +88,7 @@ namespace Hellfire.EditorTools
                 scenes = Scenes,
                 locationPathName = output,
                 options = smoke ? BuildOptions.Development : BuildOptions.None,
-                extraScriptingDefines = smoke ? new[] { "HELLFIRE_FINAL_MAP_SMOKE" } : Array.Empty<string>()
+                extraScriptingDefines = smoke ? new[] { "HELLFIRE_FINAL_MAP_SMOKE", "HELLFIRE_PHASE1_SMOKE" } : Array.Empty<string>()
             };
             var result = BuildPipeline.BuildPlayer(options).summary;
             Debug.Log($"[INTEGRATION-QA] {target}: {result.result}, errors={result.totalErrors}, warnings={result.totalWarnings}");

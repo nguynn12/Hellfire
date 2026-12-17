@@ -9,6 +9,7 @@ using TMPro;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.AI;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
@@ -120,6 +121,7 @@ namespace Hellfire.Networking
             { Fail("Citadel spawn"); yield break; }
             string screenshot = scene == GameManager.MineScene ? "05_Mine_Gameplay" : scene == GameManager.CitadelScene
                 ? "12_Citadel_Gameplay" : "08_Procedural_Gameplay";
+            yield return new WaitForSecondsRealtime(.65f);
             yield return Capture(screenshot);
             var keyboard = InputSystem.AddDevice<Keyboard>();
             var mouse = InputSystem.AddDevice<Mouse>();
@@ -134,6 +136,8 @@ namespace Hellfire.Networking
             InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left));
             yield return Wait(() => gun.CurrentAmmo < ammo, "weapon fired through input");
             InputSystem.QueueStateEvent(mouse, new MouseState());
+            if (_solo && Environment.GetCommandLineArgs().Contains("-hfMapEncounter"))
+                yield return FirstEncounter(game, player, keyboard, mouse);
             if (_solo && scene == GameManager.CitadelScene)
                 yield return CitadelFacilities(player, keyboard);
 
@@ -143,23 +147,152 @@ namespace Hellfire.Networking
                 yield return Wait(() => File.Exists(Path.Combine(_output, (_host ? "Client" : "Host") + ".passed")), "peer result");
             if (_host)
             {
-                game.SetState(GameState.GameOver);
-                yield return Wait(() => GameObject.Find("GameOverReturnButton"), "controlled outcome panel");
-                GameObject.Find("GameOverReturnButton").GetComponent<Button>().onClick.Invoke();
+                var outcome = _campaign ? GameState.Victory : GameState.GameOver;
+                game.SetState(outcome);
+                string button = _campaign ? "VictoryReturnButton" : "GameOverReturnButton";
+                yield return Wait(() => GameObject.Find(button), "controlled outcome panel");
+                GameObject.Find(button).GetComponent<Button>().onClick.Invoke();
             }
             yield return Wait(() => SceneManager.GetActiveScene().name == "Lobby" && GameObject.Find("SelectMap") &&
                 game.CurrentState.Value == GameState.Lobby && PlayerIdentity.LocalIdentity != null, "Return to Lobby");
-            if (_host && game.Campaign.Value)
-                game.ToggleCampaign();
-            if (_host && game.SelectedMap.Value == _map)
+            if (_host && !_campaign && game.SelectedMap.Value == _map)
                 GameObject.Find("SelectMap").GetComponent<Button>().onClick.Invoke();
+            if (_campaign)
+                yield return Wait(() => game.CampaignLocked.Value && game.SelectedMap.Value == ExpeditionMap.InfernalDungeon,
+                    "campaign advanced to the procedural dungeon");
             yield return Wait(() => game.SelectedMap.Value != _map, "map changed after Lobby return");
-            Debug.Log("[INTEGRATION-QA] PASS controlled GameOver, Lobby return, and next map selection");
+            Debug.Log(_campaign
+                ? "[INTEGRATION-QA] PASS synchronized intro, controlled Victory and campaign advance to Infernal Dungeon"
+                : "[INTEGRATION-QA] PASS controlled GameOver, Lobby return, and next map selection");
             File.WriteAllText(Path.Combine(_output, (_host ? "Host" : "Client") + ".lobby"), game.SelectedMap.Value.ToString());
             if (!_solo)
                 yield return Wait(() => File.Exists(Path.Combine(_output, (_host ? "Client" : "Host") + ".lobby")), "peer returned");
             yield return new WaitForSecondsRealtime(.4f);
             Application.Quit(0);
+        }
+
+        private IEnumerator FirstEncounter(GameManager game, PlayerMovement player, Keyboard keyboard, Mouse mouse)
+        {
+            Vector3 destination;
+            Func<bool> active, cleared;
+            string label;
+            if (game.SelectedMap.Value == ExpeditionMap.Mine)
+            {
+                var run = FindAnyObjectByType<ExcavationGame.Combat.ExcavationRunController>();
+                if (!run) { Fail("missing Mine controller"); StopAllCoroutines(); yield break; }
+                destination = run.CoopSpawn + Vector3.forward * 11f;
+                active = () => run.CombatStarted;
+                cleared = () => run.HallCleared && (game.MineGates.Value & 1) != 0;
+                label = "06_Mine_EnemyCombat";
+            }
+            else
+            {
+                var room = GameObject.Find("RoomEncounterTrigger_01")?.GetComponent<Dungeon.RoomEncounterTrigger>();
+                if (!room) { Fail("missing first Citadel trigger"); StopAllCoroutines(); yield break; }
+                destination = room.GetComponent<BoxCollider>().bounds.center;
+                active = () => room.CurrentState != Dungeon.RoomEncounterTrigger.RoomState.Idle;
+                cleared = () => room.CurrentState == Dungeon.RoomEncounterTrigger.RoomState.Cleared;
+                label = "Citadel_EnemyCombat";
+            }
+
+            var camera = player.PlayerCamera;
+            float gain = .1f * Mathf.Max(.1f, PlayerPrefs.GetFloat("MouseSensitivity", 2f));
+            var path = new NavMeshPath();
+            if (!NavMesh.SamplePosition(player.transform.position, out var start, 2.5f, NavMesh.AllAreas) ||
+                !NavMesh.SamplePosition(destination, out var end, 6f, NavMesh.AllAreas) ||
+                !NavMesh.CalculatePath(start.position, end.position, NavMesh.AllAreas, path))
+            {
+                Fail("could not find a path to the first encounter");
+                StopAllCoroutines();
+                yield break;
+            }
+
+            for (int corner = 1; corner < path.corners.Length && !active(); corner++)
+            {
+                Vector3 target = path.corners[corner];
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while (!active() && Time.realtimeSinceStartup < deadline)
+                {
+                    Vector3 offset = Vector3.ProjectOnPlane(target - player.transform.position, Vector3.up);
+                    if (offset.sqrMagnitude < .35f) break;
+                    InputSystem.QueueDeltaStateEvent(mouse.delta, AimDelta(camera, offset, gain));
+                    InputSystem.QueueStateEvent(keyboard,
+                        Vector3.Angle(Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up), offset) < 24f
+                            ? new KeyboardState(Key.W) : new KeyboardState());
+                    yield return null;
+                }
+            }
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return Wait(active, "real-input entrance starts the first encounter", 4);
+            yield return Capture(label);
+            var gun = player.GetComponent<WeaponController>();
+            int hits = 0;
+            void Hit(bool _) => hits++;
+            gun.OnHitTargetConfirmed += Hit;
+            float combatDeadline = Time.realtimeSinceStartup + 60f;
+            while (!cleared() && game.CurrentState.Value != GameState.GameOver && Time.realtimeSinceStartup < combatDeadline)
+            {
+                Vector3 closest = default;
+                float best = float.MaxValue;
+                var point = camera.transform.position;
+                MonoBehaviour[] enemies = game.SelectedMap.Value == ExpeditionMap.Mine
+                    ? FindObjectsByType<ExcavationGame.AI.EnemyStateMachine>()
+                    : FindObjectsByType<AI.EnemyStateMachine>();
+                foreach (var enemy in enemies)
+                {
+                    if (!enemy.isActiveAndEnabled) continue;
+                    var life = enemy.GetComponent<IDamageable>();
+                    if (life == null || life.IsDead) continue;
+                    foreach (var collider in enemy.GetComponentsInChildren<Collider>())
+                    {
+                        if (!collider.enabled || collider.isTrigger) continue;
+                        Vector3 direction = collider.bounds.center - point;
+                        float distance = direction.magnitude;
+                        if (distance >= best) continue;
+                        if (!Physics.Raycast(point, direction / distance, out var hit, distance + .08f, Physics.DefaultRaycastLayers,
+                            QueryTriggerInteraction.Ignore) || hit.collider.GetComponentInParent<IDamageable>() != life) continue;
+                        closest = direction;
+                        best = distance;
+                    }
+                }
+
+                if (best < float.MaxValue)
+                {
+                    if (!mouse.leftButton.isPressed && !gun.IsReloading && gun.CurrentAmmo == 0)
+                    {
+                        yield return KeyPress(keyboard, Key.R);
+                    }
+                    else
+                    {
+                        var state = new MouseState { delta = AimDelta(camera, closest, gain) }.WithButton(MouseButton.Right);
+                        if (Vector3.Angle(camera.transform.forward, closest) < 6f &&
+                            (gun.CurrentWeaponData.IsAutomatic || !mouse.leftButton.isPressed))
+                            state = state.WithButton(MouseButton.Left);
+                        InputSystem.QueueStateEvent(mouse, state);
+                    }
+                }
+                else InputSystem.QueueStateEvent(mouse, new MouseState());
+                yield return null;
+            }
+            gun.OnHitTargetConfirmed -= Hit;
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            if (hits == 0 || !cleared())
+            {
+                Fail($"first encounter did not clear through gameplay (hits={hits}, state={game.CurrentState.Value})");
+                StopAllCoroutines();
+                yield break;
+            }
+
+            Debug.Log($"[INTEGRATION-QA] PASS first fight and gate cleared through input (hits={hits})");
+        }
+
+        private static Vector2 AimDelta(Camera camera, Vector3 direction, float gain)
+        {
+            var desired = Quaternion.LookRotation(direction).eulerAngles;
+            var current = camera.transform.eulerAngles;
+            return new Vector2(Mathf.DeltaAngle(current.y, desired.y) / gain,
+                -Mathf.DeltaAngle(current.x, desired.x) / gain);
         }
 
         private IEnumerator CitadelFacilities(PlayerMovement player, Keyboard keyboard)
