@@ -1,0 +1,97 @@
+using Hellfire.Combat;
+using Hellfire.Networking;
+using UnityEngine;
+using Unity.Netcode;
+using UnityEngine.SceneManagement;
+using UnityEngine.InputSystem;
+
+namespace Hellfire.Player
+{
+    internal sealed class OperatorKit
+    {
+        internal readonly string Name, Role, Skill, Description;
+        internal readonly int Hp, Armor, Duration, Cooldown;
+        internal readonly float Pace;
+        internal readonly WeaponData Primary, Secondary;
+        internal readonly string Avatar;
+        internal readonly Color Accent;
+
+        OperatorKit(string key, string avatar, string name, string role, string skill, string description,
+            int hp, int armor, float pace, int duration, int cooldown, Color accent)
+        {
+            Name=name; Role=role; Skill=skill; Description=description;
+            Hp=hp; Armor=armor; Pace=pace; Duration=duration; Cooldown=cooldown; Accent=accent;
+            Avatar=avatar;
+            Primary=Resources.Load<WeaponData>("OperatorKits/"+key+"1");
+            Secondary=Resources.Load<WeaponData>("OperatorKits/"+key+"2");
+        }
+
+        static readonly OperatorKit[] Kits = {
+            new("Winter","RedArmor","Winter Soldier","ASSAULT","Fury","+40% damage for 8 seconds.",110,15,1f,8,30,new Color(1,.39f,.25f)),
+            new("Tactical","MineSoldier","Tactical","SUPPORT","Field aid","Restore 35 HP to yourself and allies within 8 m.",100,25,1.12f,2,25,new Color(.42f,.9f,.68f)),
+            new("Swat","Swat","S.W.A.T.","VANGUARD","Bulwark","Take 60% less damage for 10 seconds.",150,50,.89f,10,35,new Color(.43f,.77f,1))
+        };
+        internal static OperatorKit For(PlayerIdentity.Operator op) => Kits[(int)op];
+    }
+
+    public partial class PlayerIdentity
+    {
+        readonly NetworkVariable<double> skillReadyAt = new();
+        Scene kitScene;
+        Health kitHealth;
+        WeaponController kitController;
+        UI.AbilityIndicator indicator;
+        internal OperatorKit Kit => OperatorKit.For(SelectedOperator.Value);
+        internal float Remaining => (float)System.Math.Max(0,skillReadyAt.Value-NetworkManager.ServerTime.Time);
+        internal bool SkillActive => kitScene.IsValid() && IsSpawned && Remaining > Kit.Cooldown-Kit.Duration;
+        internal bool Shielded => SelectedOperator.Value == Operator.Swat && SkillActive;
+        internal bool Enraged => SelectedOperator.Value == Operator.RedArmor && SkillActive;
+
+        bool Playing => GameManager.Instance && (GameManager.Instance.CurrentState.Value == GameState.Playing || GameManager.Instance.CurrentState.Value == GameState.BossFight);
+        void Update()
+        {
+            if (!IsSpawned) return;
+            var scene=SceneManager.GetActiveScene();
+            if (scene.name != GameManager.MineScene && scene.name != GameManager.CitadelScene)
+            {
+                if (indicator) Destroy(indicator.gameObject);
+                kitScene=default;
+                return;
+            }
+            if (!Playing) return;
+            if (kitScene!=scene)
+            {
+                kitHealth=GetComponent<Health>();
+                kitController=GetComponent<WeaponController>();
+                var stats=GetComponent<PlayerStats>();
+                if (!kitController || !kitHealth || !stats || !kitController.IsSpawned || !stats.IsSpawned || !kitHealth.IsSpawned) return;
+                kitScene=scene;
+                kitController.ApplyExpeditionKit(Kit.Primary, Kit.Secondary);
+                if (IsServer)
+                {
+                    skillReadyAt.Value=0;
+                    kitHealth.SetMaxHealth(Kit.Hp);
+                    stats.Armor.Value=Kit.Armor;
+                    stats.MoveSpeedMultiplier.Value=Kit.Pace;
+                }
+                if (IsOwner) indicator=UI.AbilityIndicator.Create(this);
+            }
+            if (IsOwner && Keyboard.current!=null && Keyboard.current.qKey.wasPressedThisFrame &&
+                Remaining<=0 && !UI.GameplayHUD.BlocksGameplayInput && Time.timeScale>0) UseSkillServerRpc();
+        }
+
+        [ServerRpc]
+        void UseSkillServerRpc()
+        {
+            if (!Playing || kitScene!=SceneManager.GetActiveScene() || Remaining>0 ||
+                !kitHealth || kitHealth.IsDowned.Value || kitHealth.IsDead.Value) return;
+            skillReadyAt.Value=NetworkManager.ServerTime.Time+Kit.Cooldown;
+            if (SelectedOperator.Value!=Operator.Tactical) return;
+            foreach (var ally in All)
+            {
+                if (!ally || !ally.IsSpawned || (ally.transform.position-transform.position).sqrMagnitude>64f) continue;
+                if (ally.TryGetComponent<Health>(out var hp) && !hp.IsDead.Value && !hp.IsDowned.Value) hp.Heal(35);
+            }
+        }
+    }
+}

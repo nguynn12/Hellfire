@@ -149,7 +149,7 @@ namespace Hellfire.Combat
             FireResponse = matched && !reloading && _firedWeapon == target && sinceFire < profile.FireRecovery
                 ? WeaponPresentationMotion.FireEnvelope(profile, sinceFire) : 0f;
             pose += new ViewmodelPose(new Vector3(0f, profile.FireKick * .22f, -profile.FireKick),
-                new Vector3(-profile.FireKick * 65f, 0f, profile.FireKick * 75f)) * (FireResponse * Mathf.Lerp(1f, .38f, aim));
+                new Vector3(-profile.FireKick * 65f, 0f, profile.FireKick * 75f)) * (FireResponse * Mathf.Lerp(1f, .38f, aim) / (1f + _controller.RecoilBonus.Value));
 
             var reloadTarget = reloading ? WeaponPresentationMotion.Reload(target.WeaponId, _controller.ReloadProgress) : default;
             _reloadPose = reloading ? reloadTarget : ViewmodelPose.Blend(_reloadPose, default, 1f - Mathf.Exp(-24f * dt));

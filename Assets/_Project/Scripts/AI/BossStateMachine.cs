@@ -64,6 +64,10 @@ namespace Hellfire.AI
         public static event System.Action OnBossDespawned;
 
         public BossPhase CurrentPhase => _currentPhase;
+        private bool _arenaEntered;
+
+        internal void EnterArena() => _arenaEntered = true;
+
 
         protected override void Awake()
         {
@@ -110,6 +114,8 @@ namespace Hellfire.AI
 
         protected override void Update()
         {
+            if (gameObject.scene.name == Networking.GameManager.CitadelScene && !_arenaEntered) return;
+
             if (!IsSpawned || !IsServer || _health.IsDead.Value) return;
             if (_pendingMelee != null) return;
 
@@ -546,6 +552,7 @@ namespace Hellfire.AI
         {
             CancelMelee();
             base.HandleDeath(killerId);
+            if (IsServer) Player.PlayerStats.GrantCitadelCrystals(3, 3);
             if (IsServer) PulseDeathClientRpc();
 
             if (!Hellfire.GameModeHelper.IsServerOrOffline) return;

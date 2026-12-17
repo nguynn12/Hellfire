@@ -167,7 +167,8 @@ namespace Hellfire.Combat
         {
             RecoilProfile profile = GetCurrentRecoilProfile();
             bool isAiming = _adsComponent != null && _adsComponent.IsAiming;
-            float multiplier = isAiming ? _adsRecoilMultiplier : 1.0f;
+            float multiplier = (isAiming ? _adsRecoilMultiplier : 1.0f) /
+                (1f + (GetComponentInParent<WeaponController>()?.RecoilBonus.Value ?? 0f));
 
             // Sinh độ lệch ngẫu nhiên nhỏ sang trái/phải
             float randYaw = UnityEngine.Random.Range(-profile.kickYawY, profile.kickYawY) * multiplier;

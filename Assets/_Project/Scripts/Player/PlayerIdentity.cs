@@ -12,7 +12,7 @@ namespace Hellfire.Player
 {
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject))]
-    public class PlayerIdentity : NetworkBehaviour
+    public partial class PlayerIdentity : NetworkBehaviour
     {
         public const string PlayerNamePrefKey = "PlayerName";
         public const int MaxNameLength = 16;
@@ -35,6 +35,23 @@ namespace Hellfire.Player
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server
         );
+
+        public enum Operator : byte { RedArmor, Tactical, Swat }
+        public NetworkVariable<Operator> SelectedOperator = new NetworkVariable<Operator>();
+
+        [ServerRpc]
+        public void ChooseSoldierServerRpc(Operator choice)
+        {
+            if (!Hellfire.Networking.GameManager.Instance ||
+                Hellfire.Networking.GameManager.Instance.CurrentState.Value != Hellfire.Networking.GameState.Lobby ||
+                (Hellfire.Networking.GameManager.Instance.CampaignLocked.Value || Hellfire.Networking.GameManager.Instance.IntroPlaying.Value)) return;
+            if ((byte)choice > (byte)Operator.Swat || SelectedOperator.Value == choice) return;
+            SelectedOperator.Value = choice;
+            if (OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId) IsReady.Value = false;
+        }
+
+        private void AppearanceChanged(Operator previous, Operator current) => OnAnyPlayerIdentityChanged?.Invoke();
+
 
         // Static Registry giúp UI và hệ thống khác truy vấn người chơi nhanh chóng
         public static readonly List<PlayerIdentity> All = new List<PlayerIdentity>();

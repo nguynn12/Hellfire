@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Hellfire.Combat;
 using Hellfire.Items;
+using Hellfire.UI;
 using Unity.Netcode;
 using Unity.Collections;
 using UnityEngine;
@@ -31,7 +32,7 @@ namespace Hellfire.Networking
 
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject))]
-    public class GameManager : NetworkBehaviour
+    public partial class GameManager : NetworkBehaviour
     {
         public static GameManager Instance { get; private set; }
 
@@ -41,7 +42,12 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
-        public string GameplaySceneName => _gameplaySceneName;
+        public string GameplaySceneName => SelectedMap.Value switch
+        {
+            ExpeditionMap.Mine => MineScene,
+            ExpeditionMap.Citadel => CitadelScene,
+            _ => _gameplaySceneName
+        };
 
         public NetworkVariable<FixedString128Bytes> RoomDisplayName { get; } = new();
 
@@ -108,6 +114,8 @@ namespace Hellfire.Networking
             }
             CurrentState.OnValueChanged -= HandleStateChanged;
             StopWaitingForLobby();
+            StopExpeditionLoad();
+            ExpeditionStory.Close();
         }
 
         private void HandleStateChanged(GameState previousState, GameState newState)
@@ -119,6 +127,7 @@ namespace Hellfire.Networking
         private void Update()
         {
             if (!IsServer || _bossRewardWindow != null) return;
+            TickExpedition();
 
             // Kiểm tra điều kiện thất bại (GameOver) định kỳ mỗi 0.5s (Mục 3.3 & 10.2)
             if (CurrentState.Value == GameState.Playing || CurrentState.Value == GameState.BossFight)
@@ -284,17 +293,23 @@ namespace Hellfire.Networking
         {
             if (sceneName != _lobbySceneName || mode != LoadSceneMode.Single) return;
             StopWaitingForLobby();
+            AdvanceExpedition(timedOut.Count == 0);
             var network = NetworkManager.Singleton;
             var prefab = network.NetworkConfig.PlayerPrefab?.GetComponent<NetworkObject>();
             if (prefab != null)
             {
                 // Connection-owned players survive a Single scene load. Recreate their per-run state in the new lobby.
                 var players = network.ConnectedClientsList.Where(client => client.PlayerObject != null)
-                    .OrderBy(client => client.ClientId).Select(client => (client.ClientId, client.PlayerObject)).ToArray();
-                foreach (var (_, player) in players) player.Despawn(true);
-                foreach (var (clientId, _) in players)
+                    .OrderBy(client => client.ClientId).Select(client => (client.ClientId, client.PlayerObject,
+                        client.PlayerObject.GetComponent<Player.PlayerIdentity>().SelectedOperator.Value)).ToArray();
+                foreach (var (_, player, _) in players) player.Despawn(true);
+                foreach (var (clientId, _, selection) in players)
                     if (network.ConnectedClients.ContainsKey(clientId))
-                        Instantiate(prefab).SpawnAsPlayerObject(clientId, false);
+                    {
+                        var player = Instantiate(prefab);
+                        player.GetComponent<Player.PlayerIdentity>().SelectedOperator.Value = selection;
+                        player.SpawnAsPlayerObject(clientId, false);
+                    }
                 Debug.Log($"[GameManager] Lobby player reset completed for {players.Length} connection(s).");
             }
             else

@@ -18,7 +18,7 @@ namespace Hellfire.Player
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject))]
-    public class PlayerStats : NetworkBehaviour
+    public partial class PlayerStats : NetworkBehaviour
     {
         // ================= GIỚI HẠN TRẦN CHỈ SỐ (HARD CAPS) =================
         public const float MaxBonusHealthCap = 150.0f;       // Trần máu cộng thêm (khi cộng với 100 máu gốc thì tối đa 250 HP)
@@ -88,6 +88,8 @@ namespace Hellfire.Player
             BonusMaxHealth.OnValueChanged += HandleBonusHealthChanged;
             Armor.OnValueChanged += HandleArmorChanged;
             MoveSpeedMultiplier.OnValueChanged += HandleSpeedChanged;
+            RedCrystals.OnValueChanged += OnRedCrystalChanged;
+            GreenCrystals.OnValueChanged += OnGreenCrystalChanged;
 
             // Kích hoạt event ban đầu cho UI
             NotifyStatsChanged();
@@ -95,9 +97,12 @@ namespace Hellfire.Player
 
         public override void OnNetworkDespawn()
         {
+            if (IsOwner) CloseFacility();
             BonusMaxHealth.OnValueChanged -= HandleBonusHealthChanged;
             Armor.OnValueChanged -= HandleArmorChanged;
             MoveSpeedMultiplier.OnValueChanged -= HandleSpeedChanged;
+            RedCrystals.OnValueChanged -= OnRedCrystalChanged;
+            GreenCrystals.OnValueChanged -= OnGreenCrystalChanged;
 
             if (IsServer)
             {
