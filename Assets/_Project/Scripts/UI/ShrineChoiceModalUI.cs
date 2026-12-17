@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using Hellfire.Items;
+using Hellfire.Player;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -35,6 +36,7 @@ namespace Hellfire.UI
         private List<UpgradeOptionData> _currentOptions = new List<UpgradeOptionData>();
 
         public bool IsOpen => _isOpen;
+        internal InteractiveShrine CurrentShrine { get; private set; }
 
         private void Awake()
         {
@@ -61,11 +63,22 @@ namespace Hellfire.UI
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            _onChoiceSelectedCallback = null;
+            CurrentShrine = null;
         }
 
         private void Update()
         {
             if (!_isOpen) return;
+            var player = PlayerMovement.LocalInstance;
+            if (CurrentShrine == null || player == null ||
+                !((IWorldInteraction)CurrentShrine).IsAvailable(player.transform.position) ||
+                (player.TryGetComponent<Hellfire.Combat.Health>(out var health) &&
+                 (health.IsDowned.Value || health.IsDead.Value)))
+            {
+                CloseModal();
+                return;
+            }
 
             // Bắt phím tắt nhanh 1, 2, 3 để chọn thẻ
             if (Keyboard.current != null)
@@ -92,11 +105,13 @@ namespace Hellfire.UI
         /// <summary>
         /// Mở modal hiển thị 3 lựa chọn nâng cấp chỉ số.
         /// </summary>
-        public void Open(string title, string subtitle, List<UpgradeOptionData> options, Action<int> onSelected)
+        public void Open(InteractiveShrine shrine, string title, string subtitle, List<UpgradeOptionData> options, Action<int> onSelected)
         {
+            if (shrine == null || options == null || options.Count == 0 || GameplayHUD.BlocksGameplayInput) return;
             EnsureUIHierarchy();
 
-            _currentOptions = options ?? new List<UpgradeOptionData>();
+            CurrentShrine = shrine;
+            _currentOptions = options;
             _onChoiceSelectedCallback = onSelected;
 
             if (_headerTitleText != null) _headerTitleText.text = title;
@@ -133,15 +148,10 @@ namespace Hellfire.UI
 
         public void SelectChoice(int index)
         {
-            if (!_isOpen) return;
-
-            _isOpen = false;
-            if (_panelRoot != null) _panelRoot.SetActive(false);
-
-            GameplayHUD.RefreshOverlayCursor();
-
-            _onChoiceSelectedCallback?.Invoke(index);
-            _onChoiceSelectedCallback = null;
+            if (!_isOpen || index < 0 || index >= _currentOptions.Count) return;
+            var callback = _onChoiceSelectedCallback;
+            CloseModal();
+            callback?.Invoke(index);
         }
 
         public void CloseModal()
@@ -149,6 +159,7 @@ namespace Hellfire.UI
             if (!_isOpen) return;
 
             _isOpen = false;
+            CurrentShrine = null;
             if (_panelRoot != null) _panelRoot.SetActive(false);
 
             GameplayHUD.RefreshOverlayCursor();

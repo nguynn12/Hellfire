@@ -249,6 +249,8 @@ namespace Hellfire.Items
         public override void OnNetworkDespawn()
         {
             _networkShrineId.OnValueChanged -= HandleShrineIdChanged;
+            var modal = ShrineChoiceModalUI.Instance;
+            if (modal != null && modal.CurrentShrine == this) modal.CloseModal();
         }
 
         private void HandleShrineIdChanged(int previousValue, int newValue)
@@ -279,7 +281,7 @@ namespace Hellfire.Items
         string IWorldInteraction.Prompt => "Interact";
         float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
         Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up;
-        bool IWorldInteraction.Confirmed => ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen;
+        bool IWorldInteraction.Confirmed => ShrineChoiceModalUI.Instance?.CurrentShrine == this && ShrineChoiceModalUI.Instance.IsOpen;
 
         bool IWorldInteraction.IsAvailable(Vector3 position)
         {
@@ -316,7 +318,7 @@ namespace Hellfire.Items
                 root.transform.SetParent(canvas.transform, false);
                 modal = root.AddComponent<ShrineChoiceModalUI>();
             }
-            if (modal != null) modal.Open(title, subtitle, _cachedOptions, OnOptionSelectedLocally);
+            if (modal != null) modal.Open(this, title, subtitle, _cachedOptions, OnOptionSelectedLocally);
         }
 
         private void OnOptionSelectedLocally(int choiceIndex)
@@ -335,7 +337,7 @@ namespace Hellfire.Items
 
         private void ApplyUpgradeOffline(int choiceIndex)
         {
-            var playerMove = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance : FindAnyObjectByType<PlayerMovement>();
+            var playerMove = PlayerMovement.LocalInstance;
             if (playerMove == null) return;
 
             var playerStats = playerMove.GetComponent<PlayerStats>();
@@ -418,7 +420,10 @@ namespace Hellfire.Items
         {
             ulong senderClientId = rpcParams.Receive.SenderClientId;
 
-            if (!NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client) || client.PlayerObject == null)
+            if (!IsSpawned || GameManager.Instance?.CanPlayerMove() != true ||
+                !NetworkManager.ConnectedClients.TryGetValue(senderClientId, out var client) || client.PlayerObject == null ||
+                !client.PlayerObject.TryGetComponent<Health>(out var playerHealth) ||
+                playerHealth.IsDowned.Value || playerHealth.IsDead.Value)
             {
                 return;
             }
@@ -454,7 +459,7 @@ namespace Hellfire.Items
                 GenerateOptions();
             }
 
-            choiceIndex = Mathf.Clamp(choiceIndex, 0, _cachedOptions.Count - 1);
+            if (choiceIndex < 0 || choiceIndex >= _cachedOptions.Count) return;
             var selectedOpt = _cachedOptions[choiceIndex];
 
             string successMsg = "";
