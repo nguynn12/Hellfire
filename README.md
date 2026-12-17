@@ -2,6 +2,8 @@
 
 HELLFIRE is a first-person dark fantasy dungeon crawler for solo and cooperative play. Explore a seeded Lava or Ice dungeon, clear locked encounters, collect loot and Souls, use shops and shrines, and defeat the Hellfire Lord. Hold **E** at the boss chest to claim the reward and reveal the Ultimate Relic. From the result screen, the host can return the group to the lobby and start another run.
 
+The integration branch includes three official maps. Choose **Independent Map** in the lobby to select Infected Excavation, Infernal Dungeon or Citadel. **Campaign** starts at the excavation and continues through the dungeon and Citadel. Operators are available in the lobby for Mine and Citadel; the procedural dungeon uses the original production loadout. **About** lists the Group 09 members and supervisor.
+
 ## Play
 
 Use the same build on every machine. The macOS release is a standalone Unity Player. This release is validated on Apple Silicon when accompanied by its matching QA report.
@@ -24,11 +26,11 @@ Use the same build on every machine. The macOS release is a standalone Unity Pla
 ## Build
 
 1. Open the repository in Unity **6000.5.6f1** with the project-pinned URP **17.5.0**. Let Unity complete its package and asset import.
-2. Open **File → Build Profiles** and select macOS. Use the enabled scenes in order: MainMenu, Lobby, Gameplay.
-3. Disable **Development Build** and build Hellfire.app to a new folder under Builds/. Keep build binaries outside Git. Windows x86-64 builds require the matching Windows Build Support module.
+2. Open **File → Build Profiles** and select macOS. Use the enabled scenes in order: MainMenu, Lobby, Gameplay, Floor01Coop, Floor4.
+3. Disable **Development Build** and build Hellfire.app to a new folder under Builds/. Keep build binaries outside Git. Windows x86-64 builds require the matching Windows Build Support module. See [the Windows submission and validation instructions](Documentation/QA/Final-Integration.md).
 
 ## Release limitations
 
 - The performance gate remains **FAIL**. The frame-stall root cause remains **unknown**. **Settings → Graphics → Performance** is available for lower GPU load.
 - Physical LAN, third-party VPN, Windows runtime, Intel Mac runtime, and a cold Metal cache require separate verification.
-- The release uses the procedural Lava/Ice expedition and the existing Victory rules. Separate campaign chapters, story videos and credits, editable maps, Floor 4, operator selection, and the Crystal/Crit system remain outside the release.
+- The original story videos contain embedded Vietnamese captions. The campaign presents synchronized English story cards when localized footage is unavailable.
