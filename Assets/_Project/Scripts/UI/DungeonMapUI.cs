@@ -94,6 +94,10 @@ namespace Hellfire.UI
 
         private void Update()
         {
+            // Authored scenes have no runtime dungeon grid.
+            if (Hellfire.Networking.GameManager.Instance?.SelectedMap.Value is
+                Hellfire.Networking.ExpeditionMap.Mine or Hellfire.Networking.ExpeditionMap.Citadel) return;
+
             // Phím Tab bật/tắt bản đồ toàn màn hình (Mục 16.8)
             if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame &&
                 !Keyboard.current.escapeKey.wasPressedThisFrame &&

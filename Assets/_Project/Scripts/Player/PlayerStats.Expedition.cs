@@ -106,13 +106,14 @@ namespace Hellfire.Player
             if (_facility)
             {
                 if (!CanTrade || (_openedStation > 0 && NearbyFacility() != _openedStation) ||
-                    (Time.frameCount != _openFrame && keys?.escapeKey.wasPressedThisFrame == true))
+                    (Time.frameCount != _openFrame && (keys?.escapeKey.wasPressedThisFrame == true ||
+                        (_openedStation == 0 && (keys?.bKey.wasPressedThisFrame == true || keys?.tabKey.wasPressedThisFrame == true)))))
                     CloseFacility();
                 return;
             }
             if (!CanTrade || keys == null || GameplayHUD.BlocksGameplayInput || ExpeditionStory.IsOpen) return;
             if (keys.hKey.wasPressedThisFrame && SceneManager.GetActiveScene().name == GameManager.MineScene) UseKitServerRpc();
-            if (keys.bKey.wasPressedThisFrame && SceneManager.GetActiveScene().name == GameManager.CitadelScene)
+            if ((keys.bKey.wasPressedThisFrame || keys.tabKey.wasPressedThisFrame) && SceneManager.GetActiveScene().name == GameManager.CitadelScene)
                 ShowStatus();
             if (keys.eKey.wasPressedThisFrame && NearbyFacility() is int station && station > 0)
                 OpenFacilityServerRpc(station);

@@ -1,4 +1,5 @@
 using Hellfire.Networking;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -31,6 +32,14 @@ namespace Hellfire.UI
                 InstallFacility("Stage_03_StatsAltarHub", "StatsAltar");
                 InstallFacility("Stage_05_WeaponWorkbenchHub", "WeaponWorkbench");
             }
+
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var label in root.GetComponentsInChildren<TMP_Text>(true))
+                    if (InfernalTheme.Regular && InfernalTheme.Regular.material)
+                    {
+                        label.font = InfernalTheme.Regular;
+                        label.fontSharedMaterial = InfernalTheme.Regular.material;
+                    }
 
             if (!Object.FindAnyObjectByType<EventSystem>())
             {

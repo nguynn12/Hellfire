@@ -49,8 +49,10 @@ namespace Hellfire.Networking
             {
                 GameObject.Find("AboutButton").GetComponent<Button>().onClick.Invoke();
                 yield return Wait(() => GameObject.Find("AboutPanel"), "About shown");
-                if (!GameObject.Find("AboutPanel").GetComponentsInChildren<TMP_Text>().Any(t => t.text == "2312704 — Tạ Nhật Nguyên"))
-                { Fail("About copy"); yield break; }
+                var names = GameObject.Find("AboutPanel").GetComponentsInChildren<TMP_Text>().Where(t => t.name == "Name").ToArray();
+                if (names.Length != 4 || !names.Any(t => t.text == "2312704 — Tạ Nhật Nguyên") ||
+                    names.Any(t => t.text.Any(c => !t.font.HasCharacter(c, true, true))))
+                { Fail("About copy or glyph coverage"); yield break; }
                 yield return Capture("02_About");
                 GameObject.Find("AboutBack").GetComponent<Button>().onClick.Invoke();
                 GameObject.Find("HostButton").GetComponent<Button>().onClick.Invoke();
@@ -116,7 +118,9 @@ namespace Hellfire.Networking
             { Fail("Mine roster or spawn"); yield break; }
             if (scene == GameManager.CitadelScene && Vector3.Distance(spawn, new Vector3(7.87f, .12f, -3.24f)) > 5f)
             { Fail("Citadel spawn"); yield break; }
-            yield return Capture("Gameplay_" + scene);
+            string screenshot = scene == GameManager.MineScene ? "05_Mine_Gameplay" : scene == GameManager.CitadelScene
+                ? "12_Citadel_Gameplay" : "08_Procedural_Gameplay";
+            yield return Capture(screenshot);
             var keyboard = InputSystem.AddDevice<Keyboard>();
             var mouse = InputSystem.AddDevice<Mouse>();
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
@@ -130,12 +134,70 @@ namespace Hellfire.Networking
             InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left));
             yield return Wait(() => gun.CurrentAmmo < ammo, "weapon fired through input");
             InputSystem.QueueStateEvent(mouse, new MouseState());
+            if (_solo && scene == GameManager.CitadelScene)
+                yield return CitadelFacilities(player, keyboard);
+
             Debug.Log($"[INTEGRATION-QA] PASS map={scene} role={(_host ? (_solo ? "Solo" : "Host") : "Client")} spawn={spawn} enemyObjects={enemyCount}");
             File.WriteAllText(Path.Combine(_output, (_host ? "Host" : "Client") + ".passed"), scene);
             if (!_solo)
                 yield return Wait(() => File.Exists(Path.Combine(_output, (_host ? "Client" : "Host") + ".passed")), "peer result");
+            if (_host)
+            {
+                game.SetState(GameState.GameOver);
+                yield return Wait(() => GameObject.Find("GameOverReturnButton"), "controlled outcome panel");
+                GameObject.Find("GameOverReturnButton").GetComponent<Button>().onClick.Invoke();
+            }
+            yield return Wait(() => SceneManager.GetActiveScene().name == "Lobby" && GameObject.Find("SelectMap") &&
+                game.CurrentState.Value == GameState.Lobby && PlayerIdentity.LocalIdentity != null, "Return to Lobby");
+            if (_host && game.Campaign.Value)
+                game.ToggleCampaign();
+            if (_host && game.SelectedMap.Value == _map)
+                GameObject.Find("SelectMap").GetComponent<Button>().onClick.Invoke();
+            yield return Wait(() => game.SelectedMap.Value != _map, "map changed after Lobby return");
+            Debug.Log("[INTEGRATION-QA] PASS controlled GameOver, Lobby return, and next map selection");
+            File.WriteAllText(Path.Combine(_output, (_host ? "Host" : "Client") + ".lobby"), game.SelectedMap.Value.ToString());
+            if (!_solo)
+                yield return Wait(() => File.Exists(Path.Combine(_output, (_host ? "Client" : "Host") + ".lobby")), "peer returned");
             yield return new WaitForSecondsRealtime(.4f);
             Application.Quit(0);
+        }
+
+        private IEnumerator CitadelFacilities(PlayerMovement player, Keyboard keyboard)
+        {
+            var stats = player.GetComponent<PlayerStats>();
+            foreach (string stage in new[] { "Stage_03_StatsAltarHub", "Stage_05_WeaponWorkbenchHub" })
+            {
+                var anchor = GameObject.Find(stage)?.transform.Find("FacilityPoint");
+                if (!anchor) { Fail($"Facility missing: {stage}"); StopAllCoroutines(); yield break; }
+                bool altar = stage.Contains("Altar");
+                Vector3 destination = anchor.position - anchor.forward * 1.65f;
+                player.TeleportOwnerClientRpc(destination + Vector3.up * .08f, Quaternion.LookRotation(anchor.forward));
+                yield return new WaitForSecondsRealtime(.35f);
+                yield return KeyPress(keyboard, Key.E);
+                yield return Wait(() => GameObject.Find("ExpeditionFacility"), "facility opened through E");
+                yield return Capture(altar ? "13_Citadel_Altar" : "14_Citadel_Workbench");
+                var wallet = altar ? stats.RedCrystals : stats.GreenCrystals;
+                int balance = wallet.Value;
+                if (balance < 2) { Fail("first-open crystal bounty"); StopAllCoroutines(); yield break; }
+                GameObject.Find("Upgrade0").GetComponent<Button>().onClick.Invoke();
+                yield return Wait(() => wallet.Value == balance - 2, "single authoritative upgrade purchase");
+                yield return Capture("16_UpgradeUI_" + (altar ? "Altar" : "Workbench"));
+                GameObject.Find("FacilityBack").GetComponent<Button>().onClick.Invoke();
+                yield return new WaitForSecondsRealtime(.15f);
+            }
+            yield return KeyPress(keyboard, Key.Tab);
+            yield return Wait(() => GameObject.Find("PlayerStats"), "player stats panel");
+            yield return Capture("17_PlayerStatusHUD");
+            GameObject.Find("FacilityBack").GetComponent<Button>().onClick.Invoke();
+            Debug.Log("[INTEGRATION-QA] PASS Citadel controlled positions, E Altar/Workbench, crystal bounty, upgrade costs and status display");
+        }
+
+        private static IEnumerator KeyPress(Keyboard keyboard, Key key)
+        {
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
         }
 
         private static void Field(string name, string value) => GameObject.Find(name).GetComponent<TMP_InputField>().text = value;

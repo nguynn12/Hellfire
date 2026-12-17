@@ -34,7 +34,7 @@ namespace Hellfire.UI
                 _ => ""
             };
             if (GameManager.Instance.SelectedMap.Value == ExpeditionMap.Citadel)
-                prompt += $"\nB  PLAYER STATUS   ·   RED {player.RedCrystals.Value}   ·   GREEN {player.GreenCrystals.Value}";
+                prompt += $"\nTAB  PLAYER STATUS   ·   RED {player.RedCrystals.Value}   ·   GREEN {player.GreenCrystals.Value}";
             _instructions.text = prompt;
         }
     }
