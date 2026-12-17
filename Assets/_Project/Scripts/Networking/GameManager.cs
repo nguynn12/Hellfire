@@ -242,6 +242,52 @@ namespace Hellfire.Networking
             }
         }
 
+        private void PlaceUpgradeStations()
+        {
+            var mine = GameplaySceneName == Expedition.CoopMine;
+            if (!mine && GameplaySceneName != Expedition.Lava) return;
+            if (!mine && !Dungeon.DungeonManager.Instance) return;
+            var center = new Vector3(0,0,125);
+            Dungeon.DungeonRoomNode room = null;
+            if (!mine)
+            {
+                var grid = Dungeon.DungeonManager.Instance.Generator.ActiveGrid;
+                var path = grid.FindShortestPath(grid.SpawnRoom.GridPosition, grid.BossRoom.GridPosition);
+                if (path.Count < 3) return;
+                room = grid.Rooms[path[path.Count / 2]];
+                center = room.WorldCenter;
+            }
+            foreach (var name in new[] { "StatsAltar", "WeaponWorkbench" })
+            {
+                var prefab = NetworkManager.NetworkConfig.Prefabs.Prefabs.Select(e => e.Prefab)
+                    .FirstOrDefault(p => p && p.name == name && p.GetComponent<InteractiveShrine>());
+                if (!prefab)
+                {
+                    Debug.LogError($"Missing network upgrade station: {name}");
+                    continue;
+                }
+                float side = name == "StatsAltar" ? -1 : 1;
+                var position = center + Vector3.right * side * (mine ? 4f : 3.5f);
+                if (room != null)
+                {
+                    for (int i=0;i<8;i++)
+                    {
+                        var candidate = room.ClampInside(position + Vector3.forward * (i%2==0?1:-1) * ((i+1)/2)*1.3f,1.7f);
+                        var footprint = new Bounds(candidate+Vector3.up,new Vector3(3.2f,2,3.2f));
+                        if (room.ObstacleBounds.Any(b=>b.Intersects(footprint))) continue;
+                        position=candidate;
+                        break;
+                    }
+                }
+                var rotation = Quaternion.Euler(0f, side * 90f, 0f) * prefab.transform.rotation;
+                var station = Instantiate(prefab, position, rotation);
+                var box = station.GetComponent<BoxCollider>();
+                if (box) station.transform.position -= station.transform.TransformVector(new Vector3(box.center.x,0,box.center.z));
+                station.GetComponent<NetworkObject>().Spawn(true);
+                Debug.Log($"[Upgrades] {name} {position} in {GameplaySceneName}");
+            }
+        }
+
         /// <summary>
         /// Chỉ Server hoặc Offline mới có quyền thay đổi trạng thái Game.
         /// </summary>
@@ -271,6 +317,8 @@ namespace Hellfire.Networking
 
             GameState oldState = CurrentState.Value;
             CurrentState.Value = newState;
+            if (IsServer && oldState == GameState.Generating && newState == GameState.Playing)
+                PlaceUpgradeStations();
 
             if (GameModeHelper.IsOffline)
             {

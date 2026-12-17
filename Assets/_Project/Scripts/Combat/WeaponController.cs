@@ -831,6 +831,8 @@ namespace Hellfire.Combat
             HandleWeaponSwitching();
 
             AdvanceDraw();
+            if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !IsAttackInputBlocked())
+                _reloadRequestUntil = Time.unscaledTime + .65f;
             if (_pendingSlot < 0 && _drop <= 0f)
             {
                 HandleReloading();
@@ -1042,6 +1044,7 @@ namespace Hellfire.Combat
 
 
 
+        private float _reloadRequestUntil = -1f;
         private int _pendingSlot = -1;
         private float _drop;
 
@@ -1949,10 +1952,13 @@ namespace Hellfire.Combat
 
             // Bấm R để nạp đạn khi không bị chặn input UI (tránh xung đột phím R đổi thẻ trong Modal)
 
-            if (!IsAttackInputBlocked() && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
+            if (_isReloading && _activeWeapon != null && !_activeWeapon.IsReloading)
+                HandleActiveWeaponReloadCompleted();
+            if (_reloadRequestUntil >= Time.unscaledTime && !IsAttackInputBlocked() && !_isReloading && _currentWeapon != null)
 
             {
 
+                _reloadRequestUntil = -1f;
                 if (_currentAmmo < CurrentMagSize)
 
                 {

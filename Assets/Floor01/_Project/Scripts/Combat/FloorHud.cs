@@ -1,3 +1,4 @@
+using Theme = Hellfire.UI.InfernalTheme;
 using UnityEngine;
 
 namespace ExcavationGame.Combat
@@ -37,26 +38,39 @@ namespace ExcavationGame.Combat
             GUI.Label(rect, value, style);
         }
 
-        public static void Mission(int floor, int sector, string task)
+        static Font cinzel;
+        public static void Frame(float x,float y,float w,float h)
         {
-            Box(22,22,318,60,Glass);
-            Box(22,22,3,60,Gold);
-            Text(new Rect(39,27,270,21), $"TẦNG  {floor:00}     /     KHU  {sector:00}",13,Gold);
-            Text(new Rect(39,47,296,28),task,17,Color.white);
+            var art=Theme.Art("Panel");
+            if(art) GUI.DrawTexture(new Rect(x,y,w,h),art.texture);
+            else Box(x,y,w,h,Glass);
         }
-
-        public static void Ammunition(float w, float h, string title, int count, int capacity, bool reloading)
+        public static void Heading(Rect rect,string value,int size,Color color)
         {
-            float x = w-210, y = h-94;
-            int mag = Mathf.Max(1,capacity);
-            Box(x,y,188,72,Glass);
-            int suffix = title.IndexOf(" (", System.StringComparison.Ordinal);
-            if (suffix > 0) title = title.Substring(0,suffix);
-            Text(new Rect(x+12,y+5,104,26),title,title.Length>12?13:15,Pale);
-            Text(new Rect(x+12,y+27,106,33),reloading ? "Đang nạp" : "1 / 2   Đổi",14,Gold);
-            Text(new Rect(x+111,y,39,60),count.ToString("00"),34,count<=2 ? Red : Color.white,TextAnchor.MiddleRight,true);
-            Text(new Rect(x+151,y+12,35,40),"/ "+mag,14,Pale);
-            Meter(x+14,y+59,160,5,(float)count/mag,Gold,mag);
+            if(!cinzel) cinzel=Resources.Load<Font>("Infernal/Fonts/Cinzel-Bold");
+            style ??= new GUIStyle { clipping=TextClipping.Clip };
+            style.font=cinzel;
+            style.fontSize=size;
+            style.fontStyle=FontStyle.Normal;
+            style.normal.textColor=color;
+            style.alignment=TextAnchor.MiddleCenter;
+            GUI.Label(rect,value,style);
+        }
+        public static void Mission(int floor,int sector,string task)
+        {
+            Frame(18,17,292,63);
+            Heading(new Rect(24,25,280,18),$"FLOOR  {floor:00}    /    {sector:00}",12,Theme.Gold);
+            Text(new Rect(24,43,280,25),task,15,Theme.Bone,TextAnchor.MiddleCenter);
+        }
+        public static void Ammunition(float w,float h,string title,int count,int capacity,bool reloading)
+        {
+            float x=w-218,y=h-94;
+            Frame(x,y,200,77);
+            int suffix=title.IndexOf(" (",System.StringComparison.Ordinal);
+            if(suffix>0)title=title.Substring(0,suffix);
+            Text(new Rect(x+10,y+7,180,21),title,14,Theme.Gold,TextAnchor.MiddleCenter);
+            Heading(new Rect(x,y+22,200,34),$"{count:00} / {capacity:00}",23,count<=2?Theme.DangerText:Theme.Bone);
+            Text(new Rect(x,y+53,200,17),reloading?"Đang nạp":"1 / 2   Đổi súng",11,Theme.Ember,TextAnchor.MiddleCenter);
         }
 
         public static void Meter(float x, float y, float width, float height, float ratio, Color color, int ticks)

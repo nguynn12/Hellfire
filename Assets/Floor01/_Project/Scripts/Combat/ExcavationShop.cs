@@ -380,6 +380,7 @@ namespace ExcavationGame.Combat
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float w = Screen.width / scale, h = Screen.height / scale;
+            if (!IsOpen && run.PlayerRoot) Hellfire.UI.CampaignMinimap.Show(run.PlayerRoot);
             int purchase = DrawSupply(w,h,health.CurrentHealth.Value,health.MaxHealth,health.RunArmor,
                 credits,kits,station,levels,ref selected,IsOpen,notice,noticeUntil);
             if (purchase >= 0) Buy(purchase);
@@ -395,23 +396,17 @@ namespace ExcavationGame.Combat
             bool showNotice = Time.unscaledTime < noticeUntil;
             if (!IsOpen)
             {
-                Box(w-152,22,130,42,Glass);
-                Text(new Rect(w-144,22,79,42),credits.ToString(),22,Gold,TextAnchor.MiddleRight,true);
-                Text(new Rect(w-58,22,36,42),"CR",14,Gold);
-                float y = h-94;
-                Box(22,y,246,72,Glass);
-                Color life = hp < maximum*.3f ? Red : Color.white;
-                Box(36,y+22,16,5,life);
-                Box(41.5f,y+16.5f,5,16,life);
-                Text(new Rect(61,y+2,59,42),$"{hp:0}",25,life,TextAnchor.MiddleLeft,true);
-                Text(new Rect(117,y+4,70,38),$"Giáp {armor:0}",14,Ice);
-                Text(new Rect(190,y+4,74,38),$"[H]  × {kits}",14,Pale);
-                Meter(36,y+43,218,8,hp/maximum,life,5);
-                Meter(36,y+56,218,4,armor/80f,Ice,4);
+                Frame(w-158,17,138,38);
+                Heading(new Rect(w-158,17,138,38),$"{credits}  CR",16,Hellfire.UI.InfernalTheme.Gold);
+                float y=h-94;
+                Frame(18,y,211,77);
+                Heading(new Rect(26,y+6,195,25),$"HP   {hp:0} / {maximum:0}",16,Hellfire.UI.InfernalTheme.Bone);
+                Meter(38,y+33,171,8,hp/Mathf.Max(1,maximum),Hellfire.UI.InfernalTheme.Blood,1);
+                Text(new Rect(30,y+43,187,24),$"Giáp  {armor:0}       [H]  × {kits}",13,Hellfire.UI.InfernalTheme.Bone,TextAnchor.MiddleCenter);
                 if (showNotice)
                 {
-                    Box(w-332,152,310,32,Glass);
-                    Text(new Rect(w-322,152,286,32),notice,15,Gold,TextAnchor.MiddleRight);
+                    Box(w-332,197,310,32,Glass);
+                    Text(new Rect(w-322,197,286,32),notice,15,Gold,TextAnchor.MiddleRight);
                 }
                 if (station != 0 && !IsOpen)
                 {

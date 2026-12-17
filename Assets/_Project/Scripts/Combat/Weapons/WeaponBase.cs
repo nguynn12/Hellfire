@@ -74,7 +74,7 @@ namespace Hellfire.Combat
 
             if (_data != null)
             {
-                CurrentAmmo = _data.MagSize;
+                CurrentAmmo = MagazineCapacity;
                 ReserveAmmo = _data.MaxReserveAmmo;
             }
         }
@@ -262,13 +262,15 @@ namespace Hellfire.Combat
             }
         }
 
+        private int MagazineCapacity => _controller != null ? _controller.GetEffectiveMagSize(_data) : _data.MagSize;
+
         public virtual void StartReload()
         {
             if (IsReloading) return;
             if (_data == null) return;
 
             bool isInfinite = OfflineManager.Instance != null && OfflineManager.Instance.InfiniteAmmo;
-            if (CurrentAmmo >= _data.MagSize) return;
+            if (CurrentAmmo >= MagazineCapacity) return;
             if (ReserveAmmo <= 0 && !isInfinite) return;
 
             if (_reloadCoroutine != null)
@@ -322,10 +324,10 @@ namespace Hellfire.Combat
             yield return new WaitForSeconds(Mathf.Max(0.1f, reloadDuration));
 
             bool isInfinite = OfflineManager.Instance != null && OfflineManager.Instance.InfiniteAmmo;
-            int needed = _data.MagSize - CurrentAmmo;
+            int needed = Mathf.Max(0, MagazineCapacity - CurrentAmmo);
             if (isInfinite)
             {
-                CurrentAmmo = _data.MagSize;
+                CurrentAmmo = MagazineCapacity;
             }
             else
             {
@@ -337,7 +339,7 @@ namespace Hellfire.Combat
             IsReloading = false;
             _reloadCoroutine = null;
 
-            OnAmmoChanged?.Invoke(CurrentAmmo, _data.MagSize);
+            OnAmmoChanged?.Invoke(CurrentAmmo, MagazineCapacity);
             OnReloadCompleted?.Invoke();
         }
 

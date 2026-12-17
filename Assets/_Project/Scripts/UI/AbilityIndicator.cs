@@ -37,11 +37,11 @@ namespace Hellfire.UI
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
             var accent = owner.Kit.Accent;
             float x = Screen.width / scale / 2 - 111;
-            Box(x,22,222,42,Glass);
-            Box(x+7,29,28,28,accent);
-            Text(new Rect(x+7,29,28,28),"Q",17,Color.black,TextAnchor.MiddleCenter);
+            Frame(x,18,222,50);
+            Box(x+14,31,24,24,InfernalTheme.Gold);
+            Text(new Rect(x+14,31,24,24),"Q",17,Color.black,TextAnchor.MiddleCenter);
             Text(new Rect(x+45,22,98,42),owner.Kit.Skill,16,Color.white);
-            Text(new Rect(x+133,22,79,42),status,14,accent,TextAnchor.MiddleRight);
+            Text(new Rect(x+128,22,76,42),status,14,accent,TextAnchor.MiddleRight);
             GUI.matrix = prev;
         }
     }

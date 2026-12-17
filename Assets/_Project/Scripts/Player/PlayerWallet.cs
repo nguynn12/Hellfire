@@ -44,6 +44,7 @@ namespace Hellfire.Player
         private float noticeUntil;
         private Health health;
         private WeaponController gun;
+        private int crystalProgress;
         private PlayerMovement movement;
         private string hudScene;
         private RoomEncounterTrigger[] rooms;
@@ -250,9 +251,35 @@ namespace Hellfire.Player
             int floor = hudScene == Expedition.CoopMine ? 1 : hudScene == Expedition.Lava ? 2 : 3;
             int station = floor == 1 ? Supply.MineStation(transform.position,GameManager.Instance.MineGates.Value) : nearCounter ? floor : 0;
             ReadLevels();
+            if (!open) CampaignMinimap.Show(transform);
             int purchase = Supply.DrawSupply(w,h,health.CurrentHealthValue,health.MaxHealthValue,armor.Value,
                 Souls.Value,kits.Value,station,levels,ref selected,open,notice,noticeUntil);
             if (purchase >= 0) Buy(purchase);
+            if (!open && gun && Cursor.lockState == CursorLockMode.Locked && Event.current.type == EventType.Repaint)
+            {
+                var color = GUI.color;
+                void Mark(float x,float y,float width,float height,Color tint)
+                {
+                    GUI.color=tint;
+                    GUI.DrawTexture(new Rect(w*.5f+x,h*.5f+y,width,height),Texture2D.whiteTexture);
+                }
+                Mark(-2,-2,4,4,Color.black);
+                Mark(-1,-1,2,2,Color.white);
+                if (!gun.IsAiming)
+                {
+                    foreach (int dir in new[]{-1,1})
+                    {
+                        float offset = dir<0?-10:5;
+                        Mark(offset-1,-1.5f,7,3,Color.black);
+                        Mark(-1.5f,offset-1,3,7,Color.black);
+                        Mark(offset,-.5f,5,1,Color.white);
+                        Mark(-.5f,offset,1,5,Color.white);
+                    }
+                }
+                GUI.color=color;
+                if (!gun.IsReloading && gun.CurrentReserveAmmo == 0 && gun.CurrentAmmo < gun.CurrentMagSize)
+                    GUI.Label(new Rect(w-205,h-130,200,28),"Hết đạn dự trữ");
+            }
             if (!open)
             {
                 if (floor == 2)
@@ -287,6 +314,7 @@ namespace Hellfire.Player
             {
                 // Bắt đầu mỗi lượt chơi = 0 (không giữ giữa các lượt - Mục 17.7)
                 Souls.Value = 0;
+                crystalProgress = 0;
                 kits.Value = armor.Value = 0;
                 damageLevel.Value = reloadLevel.Value = fireLevel.Value = hpLevel.Value = 0;
             }
@@ -325,6 +353,18 @@ namespace Hellfire.Player
         {
             if (!IsServer || amount <= 0) return;
             Souls.Value += amount;
+            var scene = SceneManager.GetActiveScene().name;
+            if ((scene == Expedition.CoopMine || scene == Expedition.Lava) && TryGetComponent<PlayerStats>(out var stats))
+            {
+                crystalProgress += amount;
+                int earned = crystalProgress / 60;
+                crystalProgress %= 60;
+                if (earned > 0)
+                {
+                    stats.AddCrystals(Hellfire.Items.ShrineType.BodyShrine, earned);
+                    stats.AddCrystals(Hellfire.Items.ShrineType.WeaponModifierShrine, earned);
+                }
+            }
             Debug.Log($"[PlayerWallet] Client {OwnerClientId} nhận +{amount} CR. Tổng: {Souls.Value}");
         }
 

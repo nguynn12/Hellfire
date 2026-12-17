@@ -1,7 +1,7 @@
 ﻿// Script: ShrineChoiceModalUI.cs
-// Má»¥c Ä‘Ã­ch: Quáº£n lÃ½ giao diá»‡n hiá»ƒn thá»‹ 3 Tháº» Lá»±a Chá»n NÃ¢ng Cáº¥p khi ngÆ°á»i chÆ¡i tÆ°Æ¡ng tÃ¡c vá»›i Táº¿ Ä‘Ã n / BÃ n Modifier.
-//           Há»— trá»£ click chuá»™t hoáº·c phÃ­m táº¯t nhanh [1], [2], [3], [ESC]. Tá»± Ä‘á»™ng khá»Ÿi táº¡o UI runtime náº¿u chÆ°a cÃ³ sáºµn trong Scene.
-// MÃ´i trÆ°á»ng thá»±c thi: Client (UI hiá»ƒn thá»‹ cá»¥c bá»™ cho ngÆ°á»i chÆ¡i Ä‘ang tÆ°Æ¡ng tÃ¡c).
+// Mục đích: Quản lý giao diện hiển thị 3 Thẻ Lựa Chọn Nâng Cấp khi người chơi tương tác với Tế đàn / Bàn Modifier.
+//           Hỗ trợ click chuột hoặc phím tắt nhanh [1], [2], [3], [ESC]. Tự động khởi tạo UI runtime nếu chưa có sẵn trong Scene.
+// Môi trường thực thi: Client (UI hiển thị cục bộ cho người chơi đang tương tác).
 
 using System;
 using System.Collections.Generic;
@@ -95,7 +95,7 @@ namespace Hellfire.UI
         public bool IsOpen => _isOpen;
 
         /// <summary>
-        /// ÄÃ¡nh dáº¥u modal do UIHudRoot quáº£n lÃ½ Ä‘á»ƒ ShrineChoiceModal vÃ  WeaponChoiceModal cÃ³ thá»ƒ cÃ¹ng tá»“n táº¡i trong UI_HUD.
+        /// Đánh dấu modal do UIHudRoot quản lý để ShrineChoiceModal và WeaponChoiceModal có thể cùng tồn tại trong UI_HUD.
         /// </summary>
         public void SetManagedByHudRoot(bool managed)
         {
@@ -126,14 +126,6 @@ namespace Hellfire.UI
             }
         }
 
-        private void Start()
-        {
-            if (_panelRoot != null)
-            {
-                _panelRoot.SetActive(false);
-            }
-        }
-
         private void OnDisable()
         {
             CleanupModalState();
@@ -149,7 +141,7 @@ namespace Hellfire.UI
         {
             if (!_isOpen) return;
 
-            // Báº¯t phÃ­m táº¯t nhanh 1, 2, 3 Ä‘á»ƒ chá»n tháº», R Ä‘á»ƒ Ä‘á»•i tháº», ESC / E Ä‘á»ƒ Ä‘Ã³ng
+            // Bắt phím tắt nhanh 1, 2, 3 để chọn thẻ, R để đổi thẻ, ESC / E để đóng
             if (Keyboard.current != null)
             {
                 if (Keyboard.current.digit1Key.wasPressedThisFrame || Keyboard.current.numpad1Key.wasPressedThisFrame)
@@ -182,7 +174,7 @@ namespace Hellfire.UI
         }
 
         /// <summary>
-        /// Má»Ÿ modal hiá»ƒn thá»‹ 3 lá»±a chá»n nÃ¢ng cáº¥p chá»‰ sá»‘ kÃ¨m chi phÃ­ Pha LÃª.
+        /// Mở modal hiển thị 3 lựa chọn nâng cấp chỉ số kèm chi phí Pha Lê.
         /// </summary>
         public void Open(
             string title, 
@@ -278,11 +270,11 @@ namespace Hellfire.UI
                 return;
             }
 
-            // Má»Ÿ khÃ³a chuá»™t Ä‘á»ƒ ngÆ°á»i chÆ¡i báº¥m nÃºt
+            // Mở khóa chuột để người chơi bấm nút
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
 
-            // Táº¯t táº¡m thá»i viá»‡c xoay camera trÃªn PlayerMovement cá»¥c bá»™
+            // Tắt tạm thời việc xoay camera trên PlayerMovement cục bộ
             SetPlayerMovementLookEnabled(false);
         }
 
@@ -375,7 +367,7 @@ namespace Hellfire.UI
                     if (_cardTitles[i] != null) _cardTitles[i].text = opt.Title;
                     if (_cardDescriptions[i] != null) _cardDescriptions[i].text = opt.Description;
 
-                    // Cáº­p nháº­t 3 ngÃ´i sao Image sáº¯c nÃ©t (Zero-GC, khÃ´ng bao giá» lá»—i thiáº¿u glyph â–¡)
+                    // Cập nhật 3 ngôi sao Image sắc nét (Zero-GC, không bao giờ lỗi thiếu glyph □)
                     bool hasStarImages = _cardStarImages != null && _cardStarImages.Length >= (i * 3 + 3) && _cardStarImages[i * 3] != null;
                     if (hasStarImages)
                     {
@@ -404,7 +396,7 @@ namespace Hellfire.UI
                         _cardBadges[i].color = BadgeLabelColor;
                     }
 
-                    // Chá»‰ tÃ´ mÃ u ná»n tá»‘i lÃªn lá»›p CardBg (sprite == null); tuyá»‡t Ä‘á»‘i giá»¯ nguyÃªn mÃ u tráº¯ng gá»‘c cho sprite viá»n Frame_mid
+                    // Chỉ tô màu nền tối lên lớp CardBg (sprite == null); tuyệt đối giữ nguyên màu trắng gốc cho sprite viền Frame_mid
                     if (_cardBgImages[i] != null)
                     {
                         if (_cardBgImages[i].sprite != null)
@@ -441,7 +433,7 @@ namespace Hellfire.UI
             var playerStats = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>() : FindAnyObjectByType<PlayerStats>();
             if (playerStats != null && !playerStats.CanAfford(_shrineType, _upgradeCost))
             {
-                Debug.LogWarning($"[ShrineChoiceModalUI] KhÃ´ng Ä‘á»§ {_upgradeCost} Pha LÃª Ä‘á»ƒ nÃ¢ng cáº¥p!");
+                Debug.LogWarning($"[ShrineChoiceModalUI] Không đủ {_upgradeCost} Pha Lê để nâng cấp!");
                 return;
             }
 
@@ -455,7 +447,7 @@ namespace Hellfire.UI
             var playerStats = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>() : FindAnyObjectByType<PlayerStats>();
             if (playerStats != null && !playerStats.CanAfford(_shrineType, _rerollCost))
             {
-                Debug.LogWarning($"[ShrineChoiceModalUI] KhÃ´ng Ä‘á»§ {_rerollCost} Pha LÃª Ä‘á»ƒ Ä‘á»•i tháº»!");
+                Debug.LogWarning($"[ShrineChoiceModalUI] Không đủ {_rerollCost} Pha Lê để đổi thẻ!");
                 return;
             }
 
@@ -531,10 +523,10 @@ namespace Hellfire.UI
             int crystals = _cachedPlayerStats != null ? _cachedPlayerStats.GetCrystals(_shrineType) : 0;
             _fallbackCrystalCountText = $"x{crystals}";
             _fallbackSubtitleText = _shrineType == ShrineType.WeaponModifierShrine
-                ? $"Má»—i láº§n nÃ¢ng cáº¥p tá»‘n {_upgradeCost} Pha LÃª  â€¢  LÃ m má»›i tá»‘n {_rerollCost} Pha LÃª"
-                : $"Má»—i láº§n ban phÆ°á»›c tá»‘n {_upgradeCost} Pha LÃª  â€¢  LÃ m má»›i tá»‘n {_rerollCost} Pha LÃª";
-            _fallbackUpgradeButtonText = $"NÃ¢ng Cáº¥p  (-{_upgradeCost})";
-            _fallbackRerollText = $"LÃ m Má»›i  (-{_rerollCost})";
+                ? $"Mỗi lần nâng cấp tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê"
+                : $"Mỗi lần ban phước tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê";
+            _fallbackUpgradeButtonText = $"Nâng Cấp  (-{_upgradeCost})";
+            _fallbackRerollText = $"Làm Mới  (-{_rerollCost})";
             _fallbackUpgradeButtonContent = new GUIContent(_fallbackUpgradeButtonText);
             _fallbackRerollContent = new GUIContent(_fallbackRerollText);
         }
@@ -551,7 +543,7 @@ namespace Hellfire.UI
         }
 
         /// <summary>
-        /// Tá»± Ä‘á»™ng sinh giao diá»‡n 3 tháº» nÃ¢ng cáº¥p náº¿u Scene chÆ°a cáº¥u hÃ¬nh thá»§ cÃ´ng hoáº·c Prefab chÆ°a load.
+        /// Tự động sinh giao diện 3 thẻ nâng cấp nếu Scene chưa cấu hình thủ công hoặc Prefab chưa load.
         /// </summary>
         private void EnsureUIHierarchy()
         {
@@ -564,7 +556,7 @@ namespace Hellfire.UI
         {
             if (!_isOpen || _currentOptions == null || _currentOptions.Count < 3) return;
 
-            // Náº¿u uGUI panel Ä‘ang hiá»ƒn thá»‹ há»£p lá»‡ thÃ¬ KHÃ”NG váº½ OnGUI Ä‘á»ƒ trÃ¡nh váº½ Ä‘Ã¨ 2 láº§n lÃ m má» chá»¯
+            // Nếu uGUI panel đang hiển thị hợp lệ thì KHÔNG vẽ OnGUI để tránh vẽ đè 2 lần làm mờ chữ
             if (_panelRoot != null && _panelRoot.activeInHierarchy && _cardContainers != null && _cardContainers.Length >= 3 && _cardContainers[0] != null && _cardContainers[0].activeInHierarchy)
             {
                 return;
@@ -574,7 +566,7 @@ namespace Hellfire.UI
         }
 
         /// <summary>
-        /// Váº½ nhÃ£n vÄƒn báº£n cÃ³ bÃ³ng Ä‘á»• nháº¹ 1px giÃºp chá»¯ ná»•i khá»‘i vÃ  sáº¯c nÃ©t, khÃ´ng bá»‹ ngháº¹t nÃ©t chá»¯ tiáº¿ng Viá»‡t cÃ³ dáº¥u.
+        /// Vẽ nhãn văn bản có bóng đổ nhẹ 1px giúp chữ nổi khối và sắc nét, không bị nghẹt nét chữ tiếng Việt có dấu.
         /// </summary>
         private void DrawShadowLabel(Rect rect, string text, GUIStyle style, Color textColor, Color? shadowColor = null)
         {
@@ -715,11 +707,11 @@ namespace Hellfire.UI
             float panelX = (Screen.width - panelW) * 0.5f;
             float panelY = (Screen.height - panelH) * 0.5f;
 
-            // 1. Váº½ ná»n tá»‘i toÃ n mÃ n hÃ¬nh
+            // 1. Vẽ nền tối toàn màn hình
             GUI.color = new Color(0f, 0f, 0f, 0.75f);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
 
-            // 2. Váº½ khung chÃ­nh sá»­ dá»¥ng _bigBgTex Ä‘Ã£ cache
+            // 2. Vẽ khung chính sử dụng _bigBgTex đã cache
             GUI.color = Color.white;
             if (_bigBgTex != null)
             {
@@ -730,7 +722,7 @@ namespace Hellfire.UI
                 GUI.Box(new Rect(panelX, panelY, panelW, panelH), GUIContent.none);
             }
 
-            // 3. Váº½ TiÃªu Ä‘á» vá»›i Khung hÃ¬nh chá»¯ nháº­t trang nhÃ£
+            // 3. Vẽ Tiêu đề với Khung hình chữ nhật trang nhã
             float barW = Mathf.Min(460f, panelW * 0.50f);
             float barH = 48f;
             float barX = panelX + (panelW - barW) * 0.5f;
@@ -748,10 +740,10 @@ namespace Hellfire.UI
             DrawBorder(titleRect, 2f, titleBorder);
             DrawBorder(new Rect(titleRect.x + 3f, titleRect.y + 3f, titleRect.width - 6f, titleRect.height - 6f), 1f, new Color(titleBorder.r, titleBorder.g, titleBorder.b, 0.35f));
 
-            string titleStr = _shrineType == ShrineType.WeaponModifierShrine ? "BÃ€N CÆ¯á»œNG HÃ“A VÅ¨ KHÃ" : "BAN PHÆ¯á»šC Táº¾ ÄÃ€N";
+            string titleStr = _shrineType == ShrineType.WeaponModifierShrine ? "BÀN CƯỜNG HÓA VŨ KHÍ" : "BAN PHƯỚC TẾ ĐÀN";
             DrawShadowLabel(titleRect, titleStr, _fallbackTitleStyle, new Color(0.0f, 0.98f, 1.0f));
 
-            // 3b. Váº¼ BADGE Sá» LÆ¯á»¢NG PHA LÃŠ (GÃ“C TRÃŠN BÃŠN PHáº¢I: CHá»ˆ Äá»‚ áº¢NH VÃ€ Sá» LÆ¯á»¢NG)
+            // 3b. VẼ BADGE SỐ LƯỢNG PHA LÊ (GÓC TRÊN BÊN PHẢI: CHỈ ĐỂ ẢNH VÀ SỐ LƯỢNG)
             var playerStats = _cachedPlayerStats != null ? _cachedPlayerStats : (PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance.GetComponent<PlayerStats>() : null);
             Texture2D curCrystalTex = _shrineType == ShrineType.WeaponModifierShrine ? _greenCrystalTex : _redCrystalTex;
             Color crystalColor = _shrineType == ShrineType.WeaponModifierShrine ? new Color(0.25f, 1f, 0.45f) : new Color(1f, 0.35f, 0.35f);
@@ -769,10 +761,10 @@ namespace Hellfire.UI
             _fallbackBadgeNumStyle.normal.textColor = crystalColor;
             DrawShadowLabel(new Rect(crystalBadgeRect.x + 34f, crystalBadgeRect.y, badgeW - 36f, badgeH), _fallbackCrystalCountText, _fallbackBadgeNumStyle, crystalColor);
 
-            // Subtitle tá»± nhiÃªn
+            // Subtitle tự nhiên
             DrawShadowLabel(new Rect(panelX, barY + 54f, panelW, 26f), _fallbackSubtitleText, _fallbackSubStyle, new Color(0.9f, 0.95f, 1.0f));
 
-            // 4. Váº½ 3 Tháº» lá»±a chá»n dÃ¹ng _frameMidTex & _buttonTex Ä‘Ã£ cache
+            // 4. Vẽ 3 Thẻ lựa chọn dùng _frameMidTex & _buttonTex đã cache
             float cardW = (panelW - 80f) / 3f;
             float cardH = panelH * 0.64f;
             float startX = panelX + 25f;
@@ -786,7 +778,7 @@ namespace Hellfire.UI
                 Rect cardRect = new Rect(startX + i * (cardW + 15f), cardY, cardW, cardH);
                 bool isCardHovered = cardRect.Contains(Event.current.mousePosition);
 
-                // 1. Váº½ ná»n tháº» báº±ng _frameMidTex
+                // 1. Vẽ nền thẻ bằng _frameMidTex
                 if (_frameMidTex != null)
                 {
                     GUI.DrawTexture(cardRect, _frameMidTex);
@@ -796,7 +788,7 @@ namespace Hellfire.UI
                     GUI.Box(cardRect, GUIContent.none);
                 }
 
-                // 2. Highlight viá»n khi trá» chuá»™t vÃ o:
+                // 2. Highlight viền khi trỏ chuột vào:
                 if (isCardHovered)
                 {
                     Color highlightBorder = opt.Stars == 3 ? new Color(1f, 0.88f, 0.2f, 1f) : new Color(0.1f, 0.95f, 1f, 1f);
@@ -808,7 +800,7 @@ namespace Hellfire.UI
                     DrawBorder(cardRect, 1f, new Color(0.35f, 0.45f, 0.55f, 0.45f));
                 }
 
-                // 3. Váº½ Badge Bar (HÃ¬nh chá»¯ nháº­t trang nhÃ£)
+                // 3. Vẽ Badge Bar (Hình chữ nhật trang nhã)
                 float cBarW = cardW * 0.65f;
                 float cBarH = 26f;
                 float cBarX = cardRect.x + (cardW - cBarW) * 0.5f;
@@ -818,18 +810,18 @@ namespace Hellfire.UI
                 DrawBorder(cBarRect, 1.2f, new Color(0.2f, 0.7f, 0.9f, 0.75f));
                 DrawShadowLabel(cBarRect, opt.BadgeText, _fallbackCardBadgeStyle, new Color(0.35f, 0.88f, 1f));
 
-                // 4. HÃ ng Sao pháº©m cháº¥t: â˜…â˜…â˜… / â˜…â˜…â˜† / â˜…â˜†â˜†
+                // 4. Hàng Sao phẩm chất: ★★★ / ★★☆ / ★☆☆
                 Color starColor = opt.Stars == 3 ? new Color(1f, 0.88f, 0.2f) : (opt.Stars == 2 ? new Color(0.35f, 0.85f, 1f) : new Color(0.9f, 0.95f, 1f));
                 _fallbackStarStyle.normal.textColor = starColor;
                 DrawShadowLabel(new Rect(cardRect.x + 10f, cardRect.y + 46f, cardW - 20f, 28f), opt.GetStarIcons(), _fallbackStarStyle, starColor);
 
-                // 5. TiÃªu Ä‘á»
+                // 5. Tiêu đề
                 DrawShadowLabel(new Rect(cardRect.x + 10f, cardRect.y + 76f, cardW - 20f, 44f), opt.Title, _fallbackCardTitleStyle, Color.white);
 
-                // 6. MÃ´ táº£ chá»‰ sá»‘
+                // 6. Mô tả chỉ số
                 DrawShadowLabel(new Rect(cardRect.x + 15f, cardRect.y + 124f, cardW - 30f, 110f), opt.Description, _fallbackCardDescStyle, new Color(0.95f, 0.98f, 1f));
 
-                // 7. NÃºt NÃ¢ng Cáº¥p kÃ¨m icon Pha LÃª tháº­t
+                // 7. Nút Nâng Cấp kèm icon Pha Lê thật
                 float btnW = cardW * 0.82f;
                 float btnH = 42f;
                 float btnX = cardRect.x + (cardW - btnW) * 0.5f;
@@ -866,13 +858,13 @@ namespace Hellfire.UI
                 }
                 else
                 {
-                    // KhÃ´ng Ä‘á»§ pha lÃª
+                    // Không đủ pha lê
                     DrawRect(btnRect, new Color(0.2f, 0.05f, 0.05f, 0.8f));
                     DrawBorder(btnRect, 1.5f, new Color(0.8f, 0.2f, 0.2f, 0.8f));
-                    DrawShadowLabel(btnRect, "ChÆ°a Äá»§ Pha LÃª", _fallbackDisabledStyle, new Color(1f, 0.45f, 0.45f));
+                    DrawShadowLabel(btnRect, "Chưa Đủ Pha Lê", _fallbackDisabledStyle, new Color(1f, 0.45f, 0.45f));
                 }
 
-                // Xá»­ lÃ½ Click trÃªn tháº» hoáº·c nÃºt
+                // Xử lý Click trên thẻ hoặc nút
                 if (Event.current.type == EventType.MouseDown && cardRect.Contains(Event.current.mousePosition))
                 {
                     if (canAffordUpgrade)
@@ -883,10 +875,10 @@ namespace Hellfire.UI
                 }
             }
 
-            // ================= 5. THANH ÄIá»€U KHIá»‚N DÆ¯á»šI (BOTTOM BAR: LÃ€M Má»šI & ÄÃ“NG) =================
+            // ================= 5. THANH ĐIỀU KHIỂN DƯỚI (BOTTOM BAR: LÀM MỚI & ĐÓNG) =================
             float bottomY = panelY + panelH - 46f;
 
-            // NÃºt LÃ m Má»›i (Reroll)
+            // Nút Làm Mới (Reroll)
             float rerollW = 200f;
             float rerollH = 36f;
             Rect rerollRect = new Rect(startX, bottomY, rerollW, rerollH);
@@ -918,7 +910,7 @@ namespace Hellfire.UI
             }
             else
             {
-                DrawShadowLabel(rerollRect, "ChÆ°a Äá»§ Pha LÃª LÃ m Má»›i", _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
+                DrawShadowLabel(rerollRect, "Chưa Đủ Pha Lê Làm Mới", _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
             }
 
             if (Event.current.type == EventType.MouseDown && rerollRect.Contains(Event.current.mousePosition))
@@ -930,11 +922,11 @@ namespace Hellfire.UI
                 Event.current.Use();
             }
 
-            // DÃ²ng hÆ°á»›ng dáº«n phÃ­m á»Ÿ giá»¯a
+            // Dòng hướng dẫn phím ở giữa
             DrawShadowLabel(new Rect(startX + rerollW + 10f, bottomY + 6f, panelW - rerollW - 150f, 24f), 
-                "PhÃ­m táº¯t: 1, 2, 3 NÃ¢ng cáº¥p â€¢ R LÃ m má»›i â€¢ ESC ÄÃ³ng", _fallbackHintStyle, new Color(0.8f, 0.88f, 0.98f));
+                "Phím tắt: 1, 2, 3 Nâng cấp • R Làm mới • ESC Đóng", _fallbackHintStyle, new Color(0.8f, 0.88f, 0.98f));
 
-            // NÃºt ÄÃ³ng (Close)
+            // Nút Đóng (Close)
             float closeW = 100f;
             float closeH = 36f;
             Rect closeRect = new Rect(panelX + panelW - closeW - 25f, bottomY, closeW, closeH);
@@ -946,7 +938,7 @@ namespace Hellfire.UI
                 DrawBorder(closeRect, 2f, new Color(1f, 0.35f, 0.35f, 1f));
             }
 
-            DrawShadowLabel(closeRect, "ÄÃ³ng", _fallbackCloseStyle, Color.white);
+            DrawShadowLabel(closeRect, "Đóng", _fallbackCloseStyle, Color.white);
 
             if (Event.current.type == EventType.MouseDown && closeRect.Contains(Event.current.mousePosition))
             {

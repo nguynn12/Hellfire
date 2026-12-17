@@ -244,6 +244,11 @@ namespace Hellfire.Items
 
         public override void OnNetworkSpawn()
         {
+            if (NetworkObject.IsSceneObject == false && (name.StartsWith("StatsAltar") || name.StartsWith("WeaponWorkbench")))
+            {
+                _enableFirstOpenBounty = false;
+                _shrineId = 1000001 + (int)(NetworkObjectId % 1000000);
+            }
             if (_shrineId <= 1 && NetworkObjectId > 0)
             {
                 _shrineId = (int)(NetworkObjectId % 1000000) + 1;
