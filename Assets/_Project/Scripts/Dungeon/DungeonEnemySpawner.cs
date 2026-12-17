@@ -94,11 +94,13 @@ namespace Hellfire.Dungeon
                     if (enemy == null || enemy.transform.position.y < -10f || room.Contains(enemy.transform.position, -1f)) continue;
                     var health = enemy.GetComponent<Health>();
                     if (health != null && health.IsDead.Value) continue;
-                    Vector3 target = GetValidSpawnPosition(room.WorldCenter, room, "Containment", _maxNavMeshSampleDistance);
+                    if (!TryGetNavMeshPositionInRoom(room.WorldCenter, room, _maxNavMeshSampleDistance, out var target))
+                        continue;
                     var agent = enemy.GetComponent<NavMeshAgent>();
-                    if (agent != null && agent.enabled) agent.Warp(target);
+                    if (agent == null || !agent.enabled || !agent.Warp(target)) continue;
                     var netTransform = enemy.GetComponent<Unity.Netcode.Components.NetworkTransform>();
-                    if (netTransform != null) netTransform.Teleport(target, enemy.transform.rotation, enemy.transform.localScale);
+                    if (netTransform != null && netTransform.IsSpawned)
+                        netTransform.Teleport(enemy.transform.position, enemy.transform.rotation, enemy.transform.localScale);
                 }
             }
         }
@@ -452,13 +454,23 @@ namespace Hellfire.Dungeon
 
         public static Vector3 GetValidSpawnPosition(Vector3 proposedPos, DungeonRoomNode room, string roomName, float maxDistance = 3f)
         {
-            proposedPos = room.ClampInside(proposedPos);
-            if (NavMesh.SamplePosition(proposedPos, out var hit, maxDistance, NavMesh.AllAreas) && room.Contains(hit.position, 2f))
-                return hit.position;
-            if (NavMesh.SamplePosition(room.WorldCenter, out hit, maxDistance, NavMesh.AllAreas) && room.Contains(hit.position, 2f))
-                return hit.position;
+            if (TryGetNavMeshPositionInRoom(room.ClampInside(proposedPos), room, maxDistance, out var result) ||
+                TryGetNavMeshPositionInRoom(room.WorldCenter, room, maxDistance, out result))
+                return result;
             Debug.LogWarning($"[SpawnValidation] No NavMesh point within room {roomName} {room.GridPosition}; using center.");
             return room.WorldCenter;
+        }
+
+        private static bool TryGetNavMeshPositionInRoom(Vector3 proposed, DungeonRoomNode room, float maxDistance, out Vector3 position)
+        {
+            if (NavMesh.SamplePosition(proposed, out var hit, maxDistance, NavMesh.AllAreas) && room.Contains(hit.position, 2f))
+            {
+                position = hit.position;
+                return true;
+            }
+
+            position = default;
+            return false;
         }
 
         private float GetDefaultEnemyCountMultiplier(int playerCount)

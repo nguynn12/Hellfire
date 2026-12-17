@@ -45,6 +45,7 @@ namespace Hellfire.AI
         private float _phase2RangedTimer;
         private bool _isPhase2RangedMode = false;
         private readonly HashSet<Health> _playersHit = new HashSet<Health>();
+        private readonly RaycastHit[] _areaCoverHits = new RaycastHit[12];
         private static readonly int Emission = Shader.PropertyToID("_EmissionColor");
         private const float MeleeWindup = .55f;
         private const float FireballFlightSeconds = .4f;
@@ -120,8 +121,7 @@ namespace Hellfire.AI
 
         protected override void Update()
         {
-            if (waitingForArena) return;
-            if (!IsServer || CurrentState == EnemyState.Dead) return;
+            if (waitingForArena || !IsSpawned || !IsServer || !_health || _health.IsDeadValue) return;
             if (_pendingMelee != null) return;
 
             // Nếu đang trong PhaseTransition thì không chạy logic thường (đang đợi coroutine chuyển phase)
@@ -168,7 +168,7 @@ namespace Hellfire.AI
         {
             base.HandleDamageTaken(dmg, hitbox, attackerId);
 
-            if (!IsServer || CurrentState == EnemyState.Dead) return;
+            if (!IsServer || _health.IsDead.Value || _health.CurrentHealth.Value <= 0f) return;
 
             // Kích hoạt BossFight nếu chưa kích hoạt
             if (Networking.GameManager.Instance != null && Networking.GameManager.Instance.CurrentState.Value == Networking.GameState.Playing)
@@ -221,7 +221,7 @@ namespace Hellfire.AI
             NotifyPhaseTransitionClientRpc();
 
             yield return new WaitForSeconds(2.0f);
-            if (!_health || _health.IsDead.Value || !IsSpawned) yield break;
+            if (!_health || _health.IsDeadValue || !IsSpawned) yield break;
 
             // Kết thúc 2 giây bất tử: Tắt cờ miễn sát thương và chuyển sang Phase 2
             _health.IsInvulnerable = false;
@@ -291,6 +291,7 @@ namespace Hellfire.AI
 
         private IEnumerator ResolveMelee(Vector3 center)
         {
+            Vector3 attackOrigin = transform.position + Vector3.up * 1.2f;
 #if HELLFIRE_PHASE1_SMOKE
             float warned = Time.time;
 #endif
@@ -298,7 +299,7 @@ namespace Hellfire.AI
             _pendingMelee = null;
             if (!IsSpawned || _health.IsDead.Value ||
                 Networking.GameManager.Instance?.CurrentState.Value != Networking.GameState.BossFight) yield break;
-            DamagePlayersInArea(center, MeleeRadius, _phase1MeleeDamage, 15f);
+            DamagePlayersInArea(center, attackOrigin, MeleeRadius, _phase1MeleeDamage, 15f);
 #if HELLFIRE_PHASE1_SMOKE
             Debug.Log($"[BOSS_QA] MELEE windup={Time.time - warned:F2} hits={_playersHit.Count} time={Time.time:F2}");
 #endif
@@ -327,22 +328,46 @@ namespace Hellfire.AI
             yield return new WaitForSeconds(delay);
             if (!IsSpawned || _health.IsDead.Value ||
                 Networking.GameManager.Instance?.CurrentState.Value != Networking.GameState.BossFight) yield break;
-            DamagePlayersInArea(center, _fireballExplosionRadius, _phase2FireballDamage, 20f);
+            DamagePlayersInArea(center, center + Vector3.up, _fireballExplosionRadius, _phase2FireballDamage, 20f);
         }
 
-        private void DamagePlayersInArea(Vector3 center, float radius, float damage, float penetration)
+        private void DamagePlayersInArea(Vector3 center, Vector3 attackOrigin, float radius, float damage, float penetration)
         {
             _playersHit.Clear();
             // The player's body, head and controller can all overlap the same attack.
             foreach (var collider in Physics.OverlapSphere(center, radius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 var playerHealth = collider.GetComponentInParent<Health>();
-                if (IsTargetAliveAndValid(playerHealth) && _playersHit.Add(playerHealth))
+                if (IsTargetAliveAndValid(playerHealth) && !_playersHit.Contains(playerHealth) &&
+                    !IsAreaDamageBlocked(attackOrigin, playerHealth.transform.position + Vector3.up))
                 {
+                    _playersHit.Add(playerHealth);
                     var payload = new DamagePayload(damage, penetration, HitboxType.Torso, NetworkObjectId);
                     playerHealth.TakeDamage(payload);
                 }
             }
+        }
+
+        private bool IsAreaDamageBlocked(Vector3 origin, Vector3 point)
+        {
+            Vector3 offset = point - origin;
+            float distance = offset.magnitude;
+            if (distance < .01f) return false;
+
+            var hits = _areaCoverHits;
+            int count = Physics.RaycastNonAlloc(origin, offset / distance, hits, distance,
+                _sightObstacleMask, QueryTriggerInteraction.Ignore);
+            if (count == hits.Length)
+            {
+                hits = Physics.RaycastAll(origin, offset / distance, distance,
+                    _sightObstacleMask, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
+
+            // Actors can share the same blast. Solid world geometry provides cover.
+            for (int i = 0; i < count; i++)
+                if (hits[i].collider.GetComponentInParent<Health>() == null) return true;
+            return false;
         }
 
         [ClientRpc]
@@ -483,15 +508,14 @@ namespace Hellfire.AI
 
         private IEnumerator SummonImpMinionsRoutine(int count)
         {
-
+            var spawner = Hellfire.Dungeon.DungeonEnemySpawner.Instance;
             for (int i = 0; i < count; i++)
             {
                 Vector3 spawnPos;
-                var spawner = Hellfire.Dungeon.DungeonEnemySpawner.Instance;
-                if (spawner == null || !spawner.CanSpawnEncounterEnemies) yield break;
-                while (!spawner.TryGetBossSummonPosition(out spawnPos))
+                while (true)
                 {
-                    if (!spawner.CanSpawnEncounterEnemies || GetComponent<Health>().IsDead.Value) yield break;
+                    if (!IsSpawned || _health.IsDead.Value || spawner == null || !spawner.CanSpawnEncounterEnemies) yield break;
+                    if (spawner.TryGetBossSummonPosition(out spawnPos)) break;
                     yield return new WaitForSeconds(spawner.SpawnRetryDelay);
                 }
 

@@ -413,11 +413,11 @@ namespace Hellfire.Dungeon
                 }
             }
             if (art != null && art.Dressing != null)
-                art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry);
+                art.Dressing.Dress(room, roomObj.transform, dungeonSeed, entry, EnvironmentVfx);
             if (Application.isPlaying) EnvironmentVfx.AddRoom(room, art != null ? art.AmbientVfx : null, dungeonSeed);
         }
 
-        private Vector3 EntranceDirection(DungeonRoomNode room)
+        internal Vector3 EntranceDirection(DungeonRoomNode room)
         {
             int nearest = int.MaxValue;
             Vector2Int chosen = room.GridPosition + Vector2Int.up;

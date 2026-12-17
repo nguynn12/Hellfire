@@ -79,6 +79,22 @@ namespace Hellfire.Player
             return null;
         }
 
+        internal static void CollectRemoteTeammates(List<PlayerIdentity> teammates, HashSet<ulong> owners)
+        {
+            var network = NetworkManager.Singleton;
+            teammates.Clear();
+            owners.Clear();
+            // Prefer a replacement player if it spawns before the old object leaves the roster.
+            for (int i = All.Count - 1; i >= 0; i--)
+            {
+                var identity = All[i];
+                if (identity != null && identity.IsSpawned && !identity.IsOwner &&
+                    identity.NetworkManager == network && owners.Add(identity.OwnerClientId))
+                    teammates.Add(identity);
+            }
+            teammates.Reverse();
+        }
+
         public static void ResetServerColorRegistry()
         {
             for (int i = 0; i < UsedColorIndices.Length; i++)

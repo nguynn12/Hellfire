@@ -854,7 +854,7 @@ namespace Hellfire.Combat
             if (Cursor.lockState != CursorLockMode.Locked) return true;
 
             // Chặn khi bất kỳ modal UI nào (TabStatusHUD, ShrineChoiceModal, WeaponChoiceModal, Pause) đang mở
-            if (Hellfire.UI.UIHudRoot.IsAnyModalOpen) return true;
+            if (Hellfire.UI.GameplayHUD.BlocksGameplayInputThisFrame) return true;
 
             return false;
         }
@@ -2093,6 +2093,8 @@ namespace Hellfire.Combat
 
 
 
+        private bool _requireFireRelease;
+
         private void HandleAttackInput()
         {
             if (_currentWeapon == null || _playerCamera == null) return;
@@ -2101,10 +2103,16 @@ namespace Hellfire.Combat
             if (IsAttackInputBlocked())
             {
                 _hasBufferedFireInput = false;
+                _requireFireRelease = Mouse.current?.leftButton.isPressed == true;
                 return;
             }
 
             if (Mouse.current == null) return;
+            if (_requireFireRelease)
+            {
+                if (Mouse.current.leftButton.isPressed) return;
+                _requireFireRelease = false;
+            }
 
             bool wasPressedThisFrame = Mouse.current.leftButton.wasPressedThisFrame;
             bool isHeld = Mouse.current.leftButton.isPressed;
@@ -2387,6 +2395,7 @@ namespace Hellfire.Combat
         [ServerRpc]
         private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
         {
+            if (!IsSpawned || !IsServer || GetRuntimeWeaponByIndex(weaponIndex) == null) return;
             ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
             // Phát tiếng bắn 3D cho các đồng đội khác (!IsOwner) trên mạng LAN
             PlayRemoteFireAudioClientRpc(weaponIndex);
@@ -2752,7 +2761,7 @@ namespace Hellfire.Combat
 
             }
 
-            return CurrentRuntimeWeapon;
+            return null;
 
         }
 

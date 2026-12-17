@@ -55,6 +55,7 @@ namespace Hellfire.Combat
 
         private float _defaultFOV = 90.0f;
         private bool _isAimInputActive;
+        private bool _requireAimRelease;
         private bool _wasAimingBeforeReload;
         private Vector3 _defaultAdsPosition;
         private Vector3 _defaultAdsRotation;
@@ -126,6 +127,7 @@ namespace Hellfire.Combat
             IsAiming = false;
             AimProgress = 0f;
             _isAimInputActive = false;
+            _requireAimRelease = false;
             _wasAimingBeforeReload = false;
             CurrentAimPosition = _hipPosition;
             CurrentAimRotation = Quaternion.Euler(_hipRotation);
@@ -184,8 +186,16 @@ namespace Hellfire.Combat
         private void HandleAimInput()
         {
             var mouse = Mouse.current;
-            if (mouse == null || GameplayHUD.BlocksGameplayInput ||
-                (_playerMovement != null && !GameModeHelper.CanLocalControl(_playerMovement)) ||
+            if (GameplayHUD.BlocksGameplayInputThisFrame)
+            {
+                _requireAimRelease = mouse?.rightButton.isPressed == true;
+                _isAimInputActive = false;
+                return;
+            }
+
+            if (_requireAimRelease && mouse?.rightButton.isPressed != true) _requireAimRelease = false;
+            if (mouse == null || _requireAimRelease ||
+                (_playerMovement != null && !_playerMovement.CanReadLocalInput) ||
                 (_weaponController != null && _weaponController.IsReloading))
             {
                 _isAimInputActive = false;

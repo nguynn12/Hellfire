@@ -93,6 +93,7 @@ namespace Hellfire.UI
         private GUIStyle _fallbackCloseStyle;
 
         public bool IsOpen => _isOpen;
+        internal InteractiveShrine CurrentShrine { get; set; }
 
         /// <summary>
         /// Đánh dấu modal do UIHudRoot quản lý để ShrineChoiceModal và WeaponChoiceModal có thể cùng tồn tại trong UI_HUD.
@@ -482,6 +483,7 @@ namespace Hellfire.UI
             _onChoiceSelectedCallback = null;
             _onRerollCallback = null;
             _onCloseCallback = null;
+            CurrentShrine = null;
 
             if (wasOpen)
             {

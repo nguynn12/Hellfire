@@ -5,6 +5,7 @@
 using Hellfire.Combat;
 using Hellfire.Networking;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -88,6 +89,8 @@ namespace Hellfire.Player
         }
         private int _pendingCursorRelockFrames = 0;
         private bool _isOnlineMode = true;
+        private bool _wasNetworkSpawned;
+        internal bool CanReadLocalInput => IsSpawned ? IsOwner : !_wasNetworkSpawned && GameModeHelper.IsOffline;
         private PlayerBuffManager _buffManager;
 
         public bool IsOnlineMode
@@ -160,6 +163,7 @@ namespace Hellfire.Player
 
         public override void OnNetworkSpawn()
         {
+            _wasNetworkSpawned = true;
             AutoResolveReferences();
             if (IsOwner)
             {
@@ -173,16 +177,10 @@ namespace Hellfire.Player
         /// </summary>
         public void Teleport(Vector3 newPosition)
         {
-            if (_characterController != null)
-            {
-                _characterController.enabled = false;
-                transform.position = newPosition;
-                _characterController.enabled = true;
-            }
-            else
-            {
-                transform.position = newPosition;
-            }
+            bool restoreController = _characterController != null && _characterController.enabled;
+            if (restoreController) _characterController.enabled = false;
+            transform.position = newPosition;
+            if (restoreController) _characterController.enabled = true;
             _verticalVelocity = 0f;
         }
 
@@ -195,8 +193,11 @@ namespace Hellfire.Player
         [ClientRpc]
         public void TeleportOwnerClientRpc(Vector3 newPosition, Quaternion newRotation, ClientRpcParams rpcParams = default)
         {
+            if (!CanReadLocalInput) return;
             Teleport(newPosition);
             transform.rotation = newRotation;
+            if (TryGetComponent<NetworkTransform>(out var netTransform) && netTransform.IsSpawned)
+                netTransform.Teleport(newPosition, newRotation, transform.localScale);
         }
 
         public static void TriggerLocalPlayerScreenShake(float duration, float magnitude)
@@ -207,10 +208,17 @@ namespace Hellfire.Player
             }
         }
 
+        public override void OnNetworkDespawn()
+        {
+            if (LocalInstance == this) LocalInstance = null;
+            SetupRemotePlayer();
+            base.OnNetworkDespawn();
+        }
+
         private void ApplyModeSettings()
         {
             // Cho phép điều khiển nếu: GameModeHelper cho phép hoặc IsOwner
-            bool canControlLocally = GameModeHelper.CanLocalControl(this);
+            bool canControlLocally = CanReadLocalInput;
 
             if (canControlLocally)
             {
@@ -319,7 +327,7 @@ namespace Hellfire.Player
 
         private void Update()
         {
-            if (!GameModeHelper.CanLocalControl(this))
+            if (!CanReadLocalInput)
             {
                 return;
             }
@@ -372,6 +380,11 @@ namespace Hellfire.Player
                 }
             }
 
+            if (Hellfire.UI.GameplayHUD.BlocksGameplayInputThisFrame)
+            {
+                ApplyGravityOnly();
+                return;
+            }
             HandleCursorToggle();
 
             // Vô hiệu hóa di chuyển khi đang Gục (Downed) hoặc Chết (Dead) theo Mục 3.3 (kiểm tra an toàn cả Online lẫn Offline)

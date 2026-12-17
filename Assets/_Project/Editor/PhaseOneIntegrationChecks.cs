@@ -69,13 +69,16 @@ namespace Hellfire.EditorTools
                     throw new InvalidOperationException("Missing Gothic display font.");
 
                 bool useSmokeHarness = Environment.GetEnvironmentVariable("HELLFIRE_QA_PLAYABLE_BUILD") != "1";
+                bool releaseBuild = Environment.GetEnvironmentVariable("HELLFIRE_RELEASE_BUILD") == "1";
+                if (releaseBuild && useSmokeHarness)
+                    throw new InvalidOperationException("Release builds require HELLFIRE_QA_PLAYABLE_BUILD=1.");
                 var build = new BuildPlayerOptions
                 {
                     scenes = scenes,
                     target = BuildTarget.StandaloneOSX,
                     locationPathName = output,
                     extraScriptingDefines = useSmokeHarness ? new[] { "HELLFIRE_PHASE1_SMOKE" } : Array.Empty<string>(),
-                    options = BuildOptions.Development
+                    options = releaseBuild ? BuildOptions.None : BuildOptions.Development
                 };
                 bool originalFrameTiming = PlayerSettings.enableFrameTimingStats;
                 BuildSummary result;

@@ -49,34 +49,27 @@ namespace Hellfire.AI
             }
 
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
+            bool hasLineOfSight = HasLineOfSightTo(_currentTarget);
 
-            // Nếu người chơi ở trong cự ly 10–20m và có tầm nhìn -> Vào Attack
-            if (distToTarget >= _minComfortDistance && distToTarget <= _maxCombatDistance && HasLineOfSightTo(_currentTarget))
+            if (distToTarget >= _minComfortDistance && distToTarget <= _maxCombatDistance && hasLineOfSight)
             {
                 SetState(EnemyState.Attack);
                 return;
             }
 
-            // Nếu người chơi chạy quá xa (> 20m) -> Tiến lại gần
-            if (distToTarget > _maxCombatDistance)
+            if (!hasLineOfSight || distToTarget > _maxCombatDistance)
             {
-                if (_navAgent.isOnNavMesh)
-                {
-                    _navAgent.isStopped = false;
-                    _navAgent.SetDestination(_currentTarget.position);
-                }
+                // Keep approaching around cover instead of stopping at the ranged aim distance.
+                NavigateTo(_currentTarget.position, hasLineOfSight ? NormalStoppingDistance : .2f);
             }
-            // Nếu người chơi quá gần (< 10m) -> Lùi ra xa (kite)
             else if (distToTarget < _minComfortDistance)
             {
-                Vector3 retreatDir = (transform.position - _currentTarget.position).normalized;
+                Vector3 retreatDir = transform.position - _currentTarget.position;
+                retreatDir.y = 0f;
+                retreatDir = retreatDir.sqrMagnitude > .01f ? retreatDir.normalized : -transform.forward;
                 Vector3 retreatTarget = transform.position + retreatDir * 5f;
-
-                if (_navAgent.isOnNavMesh)
-                {
-                    _navAgent.isStopped = false;
-                    _navAgent.SetDestination(retreatTarget);
-                }
+                // The prefab's ranged stopping distance is longer than a retreat step.
+                NavigateTo(retreatTarget, .2f);
             }
         }
 

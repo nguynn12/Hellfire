@@ -130,6 +130,11 @@ namespace Hellfire.Networking
 
         private IEnumerator OpenChestThroughInput(PlayerMovement movement, Keyboard keyboard, Mouse mouse, LootChest chest)
         {
+            // Let the last combat input and mouse delta clear before starting a new hold.
+            keyboard.MakeCurrent();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            InputSystem.QueueStateEvent(mouse, new MouseState());
+            yield return null;
             var action = (IWorldInteraction)chest;
             yield return AimInteraction(movement, mouse, action.InteractionPoint, chest);
             if (_finished) yield break;

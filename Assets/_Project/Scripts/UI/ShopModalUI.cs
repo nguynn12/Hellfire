@@ -21,6 +21,8 @@ namespace Hellfire.UI
     public class ShopModalUI : MonoBehaviour
     {
         public static ShopModalUI Instance { get; private set; }
+        private static int _escapeFrame = -1;
+        internal static bool ConsumedEscapeThisFrame => _escapeFrame == Time.frameCount;
 
         [Header("UI Panel Elements")]
         [SerializeField] private GameObject _panelRoot;
@@ -72,10 +74,7 @@ namespace Hellfire.UI
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            if (_localWallet != null)
-            {
-                _localWallet.OnSoulsChanged -= HandleSoulsChanged;
-            }
+            UnbindWallet();
         }
 
         private void Update()
@@ -105,8 +104,9 @@ namespace Hellfire.UI
                 {
                     TryBuyOffer(4);
                 }
-                else if (!GameplayHUD.HandlesPause && Keyboard.current.escapeKey.wasPressedThisFrame)
+                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
+                    _escapeFrame = Time.frameCount;
                     CloseModal();
                 }
             }
@@ -117,6 +117,7 @@ namespace Hellfire.UI
         /// </summary>
         public void Open(ShopStation station)
         {
+            if (station == null || !station.IsSpawned || GameplayHUD.BlocksGameplayInput) return;
             EnsureUIHierarchy();
 
             _currentStation = station;
@@ -130,12 +131,7 @@ namespace Hellfire.UI
                 _panelRoot.SetActive(true);
             }
 
-            // Mở khóa chuột để người chơi bấm nút (Mục 17.8)
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-
-            // Tắt tạm xoay camera nhìn
-            SetPlayerMovementLookEnabled(false);
+            GameplayHUD.RefreshOverlayCursor();
         }
 
         public void CloseModal()
@@ -143,37 +139,35 @@ namespace Hellfire.UI
             if (!_isOpen) return;
 
             _isOpen = false;
+            UnbindWallet();
+            if (_toastCoroutine != null) StopCoroutine(_toastCoroutine);
+            _toastCoroutine = null;
+            if (_toastNotificationText != null) _toastNotificationText.gameObject.SetActive(false);
             if (_panelRoot != null)
             {
                 _panelRoot.SetActive(false);
             }
 
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            SetPlayerMovementLookEnabled(true);
+            GameplayHUD.RefreshOverlayCursor();
 
             _currentStation = null;
         }
 
         private void HookLocalWallet()
         {
-            if (_localWallet != null)
+            UnbindWallet();
+            var player = _currentStation.NetworkManager?.LocalClient?.PlayerObject;
+            if (player != null && player.IsSpawned && player.IsOwner &&
+                player.TryGetComponent(out _localWallet))
             {
-                _localWallet.OnSoulsChanged -= HandleSoulsChanged;
+                _localWallet.OnSoulsChanged += HandleSoulsChanged;
             }
+        }
 
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null)
-            {
-                var playerObj = NetworkManager.Singleton.LocalClient.PlayerObject;
-                if (playerObj != null)
-                {
-                    _localWallet = playerObj.GetComponent<PlayerWallet>();
-                    if (_localWallet != null)
-                    {
-                        _localWallet.OnSoulsChanged += HandleSoulsChanged;
-                    }
-                }
-            }
+        private void UnbindWallet()
+        {
+            if (!ReferenceEquals(_localWallet, null)) _localWallet.OnSoulsChanged -= HandleSoulsChanged;
+            _localWallet = null;
         }
 
         private void HandleSoulsChanged(int newSouls)
@@ -197,11 +191,7 @@ namespace Hellfire.UI
                 _soulsBalanceText.text = $"Souls <color=#FFD700><b>{currentSouls}</b></color>";
             }
 
-            WeaponController localWeaponController = null;
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null && NetworkManager.Singleton.LocalClient.PlayerObject != null)
-            {
-                localWeaponController = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<WeaponController>();
-            }
+            var localWeaponController = _localWallet != null ? _localWallet.GetComponent<WeaponController>() : null;
 
             for (int i = 0; i < 5; i++)
             {
@@ -329,15 +319,6 @@ namespace Hellfire.UI
 
             _toastNotificationText.gameObject.SetActive(false);
             _toastCoroutine = null;
-        }
-
-        private void SetPlayerMovementLookEnabled(bool enabled)
-        {
-            var playerMove = FindObjectOfType<PlayerMovement>();
-            if (playerMove != null)
-            {
-                playerMove.SetCursorLock(enabled);
-            }
         }
 
         /// <summary>

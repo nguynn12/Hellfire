@@ -259,6 +259,8 @@ namespace Hellfire.Items
 
         public override void OnNetworkDespawn()
         {
+            var modal = ShrineChoiceModalUI.Instance;
+            if (modal && modal.CurrentShrine == this) modal.CloseModal();
             if (IsServer)
             {
                 _serverOptionsByClient.Clear();
@@ -399,10 +401,10 @@ namespace Hellfire.Items
                 GenerateOptions();
             }
 
-            string title = _shrineType == ShrineType.WeaponModifierShrine ? "BÀN CƯỜNG HÓA VŨ KHÍ" : "BAN PHƯỚC TẾ ĐÀN";
+            string title = _shrineType == ShrineType.WeaponModifierShrine ? "WEAPON WORKBENCH" : "STATS ALTAR";
             string subtitle = _shrineType == ShrineType.WeaponModifierShrine
-                ? $"Mỗi lần nâng cấp tốn {UpgradeCost} Pha Lê • Làm mới tốn {RerollCost} Pha Lê"
-                : $"Mỗi lần ban phước tốn {UpgradeCost} Pha Lê • Làm mới tốn {RerollCost} Pha Lê";
+                ? $"Upgrade {UpgradeCost} Crystals · Reroll {RerollCost}"
+                : $"Blessing {UpgradeCost} Crystals · Reroll {RerollCost}";
 
             if (UIHudRoot.Instance != null && !UIHudRoot.Instance.CanOpenChoiceModal())
             {
@@ -446,6 +448,7 @@ namespace Hellfire.Items
                     OnCloseLocally
                 );
                 uiOpened = targetModal.IsOpen;
+                if (uiOpened) targetModal.CurrentShrine = this;
             }
 
             // 2. Dự phòng an toàn tuyệt đối nếu Canvas bị ẩn
@@ -493,7 +496,8 @@ namespace Hellfire.Items
                 }
 
                 GenerateOptions(true, UnityEngine.Random.Range(1, int.MaxValue));
-                if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
+                if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen &&
+                ShrineChoiceModalUI.Instance.CurrentShrine == this)
                 {
                     ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
                 }
@@ -601,7 +605,8 @@ namespace Hellfire.Items
 
             // Sinh ngay 3 thẻ mới để người chơi có thể tiếp tục nâng cấp nếu còn Pha Lê
             GenerateOptions(true, UnityEngine.Random.Range(1, int.MaxValue));
-            if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
+            if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen &&
+                ShrineChoiceModalUI.Instance.CurrentShrine == this)
             {
                 ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
             }
@@ -711,7 +716,7 @@ namespace Hellfire.Items
             // 1. Kiểm tra cự ly an toàn (< 3m)
             if (!IsPlayerWithinInteractionRange(playerObj))
             {
-                NotifyFeedbackClientRpc("Bạn ở quá xa tế đàn!", false, GetTargetClientRpcParams(senderClientId));
+                NotifyFeedbackClientRpc("Move closer to the station.", false, GetTargetClientRpcParams(senderClientId));
                 return;
             }
 
@@ -726,20 +731,13 @@ namespace Hellfire.Items
             List<UpgradeOptionData> playerOptions = GetServerOptions(senderClientId);
             if (playerOptions == null || playerOptions.Count == 0) return;
 
-            // 2. Kiểm tra và tiêu hao Pha Lê tương ứng
+            if (choiceIndex < 0 || choiceIndex >= playerOptions.Count) return;
+            var selectedOpt = playerOptions[choiceIndex];
             if (!playerStats.TrySpendCrystals(_shrineType, UpgradeCost))
             {
-                NotifyFeedbackClientRpc($"Không đủ {UpgradeCost} Pha Lê để nâng cấp!", false, GetTargetClientRpcParams(senderClientId));
+                NotifyFeedbackClientRpc($"Not enough Crystals. This upgrade costs {UpgradeCost}.", false, GetTargetClientRpcParams(senderClientId));
                 return;
             }
-
-            // 3. Thực thi lựa chọn trong danh sách riêng của người gửi RPC.
-            if (choiceIndex < 0 || choiceIndex >= playerOptions.Count)
-            {
-                playerStats.AddCrystals(_shrineType, UpgradeCost);
-                return;
-            }
-            var selectedOpt = playerOptions[choiceIndex];
 
             string successMsg = "";
             bool success = false;
@@ -873,7 +871,8 @@ namespace Hellfire.Items
         private void RefreshClientChoicesClientRpc(int rerollSeed, ClientRpcParams rpcParams = default)
         {
             GenerateOptions(true, rerollSeed);
-            if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen)
+            if (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen &&
+                ShrineChoiceModalUI.Instance.CurrentShrine == this)
             {
                 ShrineChoiceModalUI.Instance.RefreshOptions(_cachedOptions);
             }
@@ -901,7 +900,8 @@ namespace Hellfire.Items
 
         private bool IsPlayerWithinInteractionRange(GameObject playerObj)
         {
-            if (playerObj == null) return false;
+            if (!IsSpawned || !IsServer || !playerObj || GameManager.Instance?.CanPlayerMove() == false) return false;
+            if (!playerObj.TryGetComponent<Health>(out var health) || health.IsDownedValue || health.IsDeadValue) return false;
             return Vector3.Distance(transform.position, playerObj.transform.position) <= _interactionDistance + 1.5f;
         }
 

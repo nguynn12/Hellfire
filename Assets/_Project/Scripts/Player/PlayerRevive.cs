@@ -49,11 +49,11 @@ namespace Hellfire.Player
         internal void Begin(Health target) => StartReviveServerRpc(target.NetworkObjectId);
         internal void Cancel(Health target)
         {
-            if (IsSpawned) CancelReviveServerRpc(target.NetworkObjectId);
+            if (IsSpawned && target != null && target.IsSpawned) CancelReviveServerRpc(target.NetworkObjectId);
         }
         internal void Complete(Health target) => CompleteReviveServerRpc(target.NetworkObjectId);
 
-        private bool CanRevive(Health target) => target != null && target.IsPlayer && target.OwnerClientId != OwnerClientId &&
+        private bool CanRevive(Health target) => target != null && target.IsSpawned && target.IsPlayer && target.OwnerClientId != OwnerClientId &&
             target.IsDowned.Value && !target.IsDead.Value;
 
         // ================= SERVER RPC VALIDATION & TIMING =================
@@ -65,80 +65,100 @@ namespace Hellfire.Player
             Networking.GameManager.Instance?.CanPlayerMove() == true;
 
         private float _serverReviveStartTime;
-        private ulong? _serverReviveTargetId;
+        private Health _serverReviveTarget;
 
-        [Rpc(SendTo.Server)]
+        public override void OnNetworkSpawn()
+        {
+            if (IsServer)
+            {
+                _myHealth.IsDowned.OnValueChanged += HandleReviveStateChanged;
+                _myHealth.IsDead.OnValueChanged += HandleReviveStateChanged;
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (IsServer)
+            {
+                _myHealth.IsDowned.OnValueChanged -= HandleReviveStateChanged;
+                _myHealth.IsDead.OnValueChanged -= HandleReviveStateChanged;
+                ClearReviveAttempt();
+            }
+            base.OnNetworkDespawn();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void StartReviveServerRpc(ulong targetNetworkId)
         {
-            if (!CanRescue || !NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetNetObj))
-            {
-                return;
-            }
+            ClearReviveAttempt();
+            if (!TryGetReviveTarget(targetNetworkId, out var target)) return;
 
-            var targetHealth = targetNetObj.GetComponent<Health>();
-            if (!CanRevive(targetHealth))
-            {
-                return;
-            }
-
-            float dist = Vector3.Distance(transform.position, targetNetObj.transform.position);
-            if (dist > _reviveDistance + 1.0f)
-            {
-                return;
-            }
-
-            _serverReviveTargetId = targetNetworkId;
+            _serverReviveTarget = target;
+            target.IsDowned.OnValueChanged += HandleReviveStateChanged;
+            target.IsDead.OnValueChanged += HandleReviveStateChanged;
             _serverReviveStartTime = Time.unscaledTime;
             Debug.Log($"[PlayerRevive] Server: Bắt đầu theo dõi quá trình cứu của Client {OwnerClientId} cho mục tiêu {targetNetworkId}");
         }
 
-        [Rpc(SendTo.Server)]
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void CompleteReviveServerRpc(ulong targetNetworkId)
         {
-            if (_serverReviveTargetId != targetNetworkId)
-            {
-                Debug.LogWarning($"[PlayerRevive] Server: Từ chối hoàn tất cứu vì mục tiêu không khớp {_serverReviveTargetId} != {targetNetworkId}");
-                return;
-            }
+            var expected = _serverReviveTarget;
+            if (expected == null || expected.NetworkObjectId != targetNetworkId) return;
 
             float heldTime = Time.unscaledTime - _serverReviveStartTime;
+            ClearReviveAttempt();
             if (heldTime < _reviveHoldDuration - 0.25f)
             {
                 Debug.LogWarning($"[PlayerRevive] Server: Từ chối cứu vì thời gian giữ chưa đủ ({heldTime:F2}s / {_reviveHoldDuration}s)");
                 return;
             }
 
-            if (!CanRescue || !NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetworkId, out var targetNetObj))
-            {
-                return;
-            }
+            if (!TryGetReviveTarget(targetNetworkId, out var target) || target != expected) return;
 
-            var targetHealth = targetNetObj.GetComponent<Health>();
-            if (!CanRevive(targetHealth))
-            {
-                return;
-            }
-
-            float dist = Vector3.Distance(transform.position, targetNetObj.transform.position);
-            if (dist <= _reviveDistance + 1.0f)
-            {
-                targetHealth.ServerRevive();
-                Networking.MatchSummaryManager.RecordRevive(OwnerClientId);
-                _serverReviveTargetId = null;
-                _serverReviveStartTime = 0f;
-                Debug.Log($"[PlayerRevive] Server: Cứu thành công mục tiêu {targetNetworkId} bởi Client {OwnerClientId}");
-            }
+            target.ServerRevive();
+            Networking.MatchSummaryManager.RecordRevive(OwnerClientId);
+            Debug.Log($"[PlayerRevive] Server: Cứu thành công mục tiêu {targetNetworkId} bởi Client {OwnerClientId}");
         }
 
-        [Rpc(SendTo.Server)]
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void CancelReviveServerRpc(ulong targetNetworkId)
         {
-            if (_serverReviveTargetId == targetNetworkId)
+            if (_serverReviveTarget != null && _serverReviveTarget.NetworkObjectId == targetNetworkId)
+                ClearReviveAttempt();
+        }
+
+        private bool TryGetReviveTarget(ulong id, out Health target)
+        {
+            target = null;
+            return IsSpawned && CanRescue && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(id, out var networkTarget) &&
+                networkTarget.TryGetComponent(out target) && CanRevive(target) && IsReviveReachable(target.transform);
+        }
+
+        private bool IsReviveReachable(Transform target)
+        {
+            // Keep the existing server allowance for replicated position lag.
+            float maxDistance = _reviveDistance + 1f;
+            Vector3 direction = target.position - transform.position;
+            float distance = direction.magnitude;
+            if (distance > maxDistance) return false;
+            if (distance < .01f) return true;
+            Vector3 origin = transform.position + Vector3.up * .8f;
+            return !Physics.Raycast(origin, direction / distance, out var hit, distance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.transform.IsChildOf(target);
+        }
+
+        private void HandleReviveStateChanged(bool previous, bool current) => ClearReviveAttempt();
+
+        private void ClearReviveAttempt()
+        {
+            if (_serverReviveTarget != null)
             {
-                _serverReviveTargetId = null;
-                _serverReviveStartTime = 0f;
+                _serverReviveTarget.IsDowned.OnValueChanged -= HandleReviveStateChanged;
+                _serverReviveTarget.IsDead.OnValueChanged -= HandleReviveStateChanged;
             }
-            Debug.Log($"[PlayerRevive] Client {OwnerClientId} đã hủy cứu người chơi {targetNetworkId}");
+            _serverReviveTarget = null;
+            _serverReviveStartTime = 0f;
         }
     }
 }

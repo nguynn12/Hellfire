@@ -16,6 +16,7 @@ namespace Hellfire.Vfx
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly Vector2[] Corners = { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) };
         private readonly List<Emitter> _emitters = new();
+        private readonly List<Emitter> _mountedEmitters = new();
         private readonly Emitter[] _nearest = new Emitter[ActiveLimit];
         private readonly float[] _distances = new float[ActiveLimit];
         private MaterialPropertyBlock _properties;
@@ -39,6 +40,7 @@ namespace Hellfire.Vfx
         }
 
         public IReadOnlyList<Emitter> Emitters => _emitters;
+        internal IReadOnlyList<Emitter> MountedEmitters => _mountedEmitters;
         internal readonly struct LayerBudget
         {
             public readonly float Rate, Width, Height;
@@ -129,10 +131,40 @@ namespace Hellfire.Vfx
             velocity.xMultiplier *= .74f;
         }
 
+        public void AddMounted(DungeonRoomNode room, GameObject prefab, Transform socket, int dungeonSeed, int entry)
+        {
+            var instance = Instantiate(prefab, socket.position, socket.rotation, transform);
+            instance.name = prefab.name;
+            var systems = instance.GetComponentsInChildren<ParticleSystem>();
+            var budgets = new LayerBudget[systems.Length];
+            int seed = DungeonRoomNode.Seed(dungeonSeed, room.GridPosition, 0x6269 + entry);
+            for (int i = 0; i < systems.Length; i++)
+            {
+                var system = systems[i];
+                system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                system.randomSeed = unchecked((uint)(seed + i * 47)) | 1u;
+                budgets[i] = new LayerBudget(system, false, false);
+            }
+            instance.SetActive(false);
+            _mountedEmitters.Add(new Emitter
+            {
+                Room = room.GridPosition, Instance = instance, Position = socket.position,
+                Systems = systems, Budgets = budgets, HazeRenderers = System.Array.Empty<ParticleSystemRenderer>(),
+                HazeColors = System.Array.Empty<Color>()
+            });
+        }
+
         private void ApplyQuality(EnvironmentVfxQuality quality)
         {
+            ApplyLayerQuality(_emitters, quality);
+            ApplyLayerQuality(_mountedEmitters, quality);
+            _appliedQuality = quality;
+        }
+
+        private static void ApplyLayerQuality(List<Emitter> emitters, EnvironmentVfxQuality quality)
+        {
             bool low = quality == EnvironmentVfxQuality.Low;
-            foreach (var emitter in _emitters)
+            foreach (var emitter in emitters)
             {
                 if (emitter.Instance.activeSelf) Stop(emitter);
                 emitter.HazeFade = -1f;
@@ -149,7 +181,6 @@ namespace Hellfire.Vfx
                     main.startSizeYMultiplier = budget.Height * (low ? .8f : 1f);
                 }
             }
-            _appliedQuality = quality;
         }
 
         private static void Stop(Emitter emitter)
@@ -212,15 +243,22 @@ namespace Hellfire.Vfx
             bool low = quality == EnvironmentVfxQuality.Low;
             int limit = low ? 1 : ActiveLimit;
             float range = low ? 16f : Range;
+            bool enabled = quality != EnvironmentVfxQuality.Off;
+            RefreshEmitters(_emitters, observer, enabled, low, limit, range);
+            RefreshEmitters(_mountedEmitters, observer, enabled, low, limit, low ? 12f : 18f);
+        }
+
+        private void RefreshEmitters(List<Emitter> emitters, Vector3? observer, bool enabled, bool low, int limit, float range)
+        {
             for (int i = 0; i < ActiveLimit; i++)
             {
                 _nearest[i] = null;
                 _distances[i] = range * range;
             }
 
-            if (quality != EnvironmentVfxQuality.Off && observer.HasValue)
+            if (enabled && observer.HasValue)
             {
-                foreach (var candidate in _emitters)
+                foreach (var candidate in emitters)
                 {
                     float distance = (observer.Value - candidate.Position).sqrMagnitude;
                     if (candidate.Instance.activeSelf) distance *= .86f; // Hysteresis near the boundary.
@@ -239,10 +277,10 @@ namespace Hellfire.Vfx
                 }
             }
 
-            foreach (var emitter in _emitters)
+            foreach (var emitter in emitters)
             {
                 bool active = System.Array.IndexOf(_nearest, emitter) >= 0;
-                if (active && !low) UpdateHaze(emitter, observer.Value);
+                if (active && !low && emitter.HazeRenderers.Length != 0) UpdateHaze(emitter, observer.Value);
                 if (active == emitter.Instance.activeSelf) continue;
                 if (active)
                 {

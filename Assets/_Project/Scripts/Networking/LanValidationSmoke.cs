@@ -503,7 +503,7 @@ namespace Hellfire.Networking
 
         private void VerifySpecialRoomMaterials()
         {
-            string[] nodes = { "ChestBase", "LidMesh", "AltarBase", "FlameVisual", "ShopCounterBase", "SpinningCoin" };
+            string[] nodes = { "Chest_Body", "Chest_Lid", "ShrineAltar_Visual", "ShopCounter_Visual" };
             var renderers = FindObjectsByType<MeshRenderer>().Where(renderer => nodes.Contains(renderer.name)).ToArray();
             foreach (string node in nodes)
             {
@@ -525,7 +525,7 @@ namespace Hellfire.Networking
             if (Environment.GetEnvironmentVariable("HELLFIRE_QA_MATERIAL_COMPARE") != "1") yield break;
             var chest = FindObjectsByType<LootChest>().FirstOrDefault(item => !item.IsBossChest && room.Contains(item.transform.position));
             if (chest == null) yield break;
-            var renderers = chest.GetComponentsInChildren<MeshRenderer>().Where(renderer => renderer.name is "ChestBase" or "LidMesh").ToArray();
+            var renderers = chest.GetComponentsInChildren<MeshRenderer>().Where(renderer => renderer.name is "Chest_Body" or "Chest_Lid").ToArray();
             var materials = renderers.Select(renderer => renderer.sharedMaterial).ToArray();
             for (int i = 0; i < renderers.Length; i++) renderers[i].sharedMaterial = null;
             try { yield return Capture($"Room-{step:00}-Chest-FormerEmptySlots"); }

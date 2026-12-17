@@ -32,7 +32,22 @@ namespace Hellfire.UI
 
     {
 
-        public static bool BlocksGameplayInput => UIHudRoot.IsAnyModalOpen;
+        public static bool BlocksGameplayInput =>
+            UIHudRoot.IsAnyModalOpen || ShopModalUI.Instance?.IsOpen == true || DungeonMapUI.Instance?.IsMapOpen == true;
+        internal static bool BlocksPauseOrMapInput => Instance?.IsPaused == true ||
+            DungeonMapUI.Instance?.IsMapOpen == true ||
+            (UnityEngine.InputSystem.Keyboard.current is { } keys &&
+                (HandlesPause && keys.escapeKey.wasPressedThisFrame ||
+                 DungeonMapUI.Instance != null && keys.tabKey.wasPressedThisFrame));
+        internal static bool BlocksGameplayInputThisFrame => BlocksGameplayInput || BlocksPauseOrMapInput;
+
+        internal static void RefreshOverlayCursor()
+        {
+            var player = PlayerMovement.LocalInstance;
+            if (player == null || !player.CanReadLocalInput) return;
+            bool locked = !BlocksGameplayInput && GameManager.Instance?.CanPlayerMove() != false;
+            player.SetCursorLock(locked);
+        }
         public static bool HandlesPause => Instance != null;
         public static Canvas InteractionCanvas => Instance != null ? Instance.GetComponentInParent<Canvas>() : null;
 
@@ -581,7 +596,8 @@ namespace Hellfire.UI
 
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame &&
                 !Hellfire.Player.PlayerWallet.BlocksInput && !TabStatusHUD.IsOpen && !TabStatusHUD.ConsumedEscapeThisFrame &&
-                !ShrineChoiceModalUI.ConsumedEscapeThisFrame &&
+                !ShrineChoiceModalUI.ConsumedEscapeThisFrame && !ShopModalUI.ConsumedEscapeThisFrame &&
+                ShopModalUI.Instance?.IsOpen != true &&
                 (ShrineChoiceModalUI.Instance == null || !ShrineChoiceModalUI.Instance.IsOpen) &&
                 (UIHudRoot.Instance == null || !UIHudRoot.Instance.IsAnyChoiceModalOpen))
 
@@ -613,11 +629,12 @@ namespace Hellfire.UI
 
             {
 
-                localPlayer = NetworkManager.Singleton.LocalClient.PlayerObject?.gameObject;
+                var owned = NetworkManager.Singleton.LocalClient.PlayerObject;
+                if (owned && owned.IsSpawned && owned.IsOwner) localPlayer = owned.gameObject;
 
             }
 
-            if (localPlayer == null && PlayerMovement.LocalInstance != null)
+            if (localPlayer == null && GameModeHelper.IsOffline && PlayerMovement.LocalInstance?.CanReadLocalInput == true)
                 localPlayer = PlayerMovement.LocalInstance.gameObject;
 
             if (localPlayer == null)

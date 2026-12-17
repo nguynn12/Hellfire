@@ -96,6 +96,8 @@ namespace Hellfire.Combat
 
         private Collider[] _colliders;
         private PlayerStats _playerStats;
+        private bool _wasNetworkSpawned;
+        private bool HasHealthAuthority => IsSpawned ? IsServer : !_wasNetworkSpawned && GameModeHelper.IsOffline;
 
         private void Awake()
         {
@@ -120,6 +122,7 @@ namespace Hellfire.Combat
 
         public override void OnNetworkSpawn()
         {
+            _wasNetworkSpawned = true;
             if (IsServer)
             {
                 MaxHealthNet.Value = _baseMaxHealth;
@@ -155,7 +158,7 @@ namespace Hellfire.Combat
         private void Update()
         {
             // Chỉ Server hoặc Offline mới đếm ngược thời gian gục (Mục 3.3)
-            if ((IsServer || GameModeHelper.IsOffline) && _isPlayer && IsDownedValue && !IsDeadValue)
+            if (HasHealthAuthority && _isPlayer && IsDownedValue && !IsDeadValue)
             {
                 float newTimer = DownedTimer.Value - Time.deltaTime;
                 if (IsSpawned)
@@ -218,7 +221,7 @@ namespace Hellfire.Combat
         /// <param name="payload">Gói dữ liệu sát thương bất biến Zero-GC</param>
         public void TakeDamage(DamagePayload payload)
         {
-            if (!GameModeHelper.IsServerOrOffline)
+            if (!HasHealthAuthority)
             {
                 Debug.LogWarning("[Health] Chỉ Server mới có quyền trừ máu!");
                 return;
@@ -296,9 +299,9 @@ namespace Hellfire.Combat
             }
 
             // Báo feedback cho mọi client hoặc cập nhật trực tiếp khi Offline
-            if (GameModeHelper.IsOffline)
+            OnDamageTaken?.Invoke(finalDamage, payload.Hitbox, payload.AttackerClientId);
+            if (!IsSpawned)
             {
-                OnDamageTaken?.Invoke(finalDamage, payload.Hitbox, payload.AttackerClientId);
                 ShowLocalEnemyDamage(finalDamage, payload.Hitbox);
                 OnHealthChanged?.Invoke(CurrentHealthValue, MaxHealthValue);
             }
@@ -344,10 +347,7 @@ namespace Hellfire.Combat
                     {
                         OnDownedStateChanged?.Invoke(true);
                     }
-                    else
-                    {
-                        NotifyDownedClientRpc();
-                    }
+
                     Networking.MatchSummaryManager.RecordDowned(OwnerClientId);
                     Debug.Log($"[Health] Người chơi {NetworkObjectId} đã gục! Bắt đầu đếm ngược {_downedDuration}s để cứu.");
                 }
@@ -378,15 +378,9 @@ namespace Hellfire.Combat
         private void HandleDeathServer(ulong attackerClientId)
         {
             Debug.Log($"[Health] Thực thể {gameObject.name} (NetId: {NetworkObjectId}) đã chết bởi Client {attackerClientId}!");
-            if (GameModeHelper.IsOffline)
-            {
-                DisableColliders();
-                OnDied?.Invoke(attackerClientId);
-            }
-            else
-            {
-                NotifyDiedClientRpc(attackerClientId);
-            }
+            DisableColliders();
+            OnDied?.Invoke(attackerClientId);
+            if (IsSpawned) NotifyDiedClientRpc(attackerClientId);
         }
 
         /// <summary>
@@ -394,7 +388,7 @@ namespace Hellfire.Combat
         /// </summary>
         public void IncreaseMaxHealthServer(float bonusAmount)
         {
-            if (!GameModeHelper.IsServerOrOffline || bonusAmount <= 0f) return;
+            if (!HasHealthAuthority || bonusAmount <= 0f) return;
 
             if (IsSpawned)
             {
@@ -421,7 +415,7 @@ namespace Hellfire.Combat
         /// </summary>
         public void IncreaseMaxHealthAndHeal(float bonusAmount)
         {
-            if (!GameModeHelper.IsServerOrOffline || bonusAmount <= 0f) return;
+            if (!HasHealthAuthority || bonusAmount <= 0f) return;
 
             if (IsSpawned)
             {
@@ -448,7 +442,7 @@ namespace Hellfire.Combat
         /// </summary>
         public void Heal(float amount)
         {
-            if (!GameModeHelper.IsServerOrOffline || amount <= 0f || IsDeadValue) return;
+            if (!HasHealthAuthority || amount <= 0f || IsDeadValue) return;
 
             if (IsSpawned)
             {
@@ -471,7 +465,7 @@ namespace Hellfire.Combat
         /// </summary>
         public void ServerRevive()
         {
-            if (!GameModeHelper.IsServerOrOffline)
+            if (!HasHealthAuthority)
             {
                 Debug.LogWarning("[Health] Chỉ Server mới có quyền thực thi hồi sinh!");
                 return;
@@ -550,7 +544,7 @@ namespace Hellfire.Combat
         [ClientRpc]
         private void NotifyDamageClientRpc(float damage, HitboxType hitboxType, ulong attackerClientId)
         {
-            OnDamageTaken?.Invoke(damage, hitboxType, attackerClientId);
+            if (!IsServer) OnDamageTaken?.Invoke(damage, hitboxType, attackerClientId);
             var manager = NetworkManager.Singleton;
             if (manager != null && manager.LocalClientId == attackerClientId)
                 ShowLocalEnemyDamage(damage, hitboxType);
@@ -577,14 +571,9 @@ namespace Hellfire.Combat
         }
 
         [ClientRpc]
-        private void NotifyDownedClientRpc()
-        {
-            OnDownedStateChanged?.Invoke(true);
-        }
-
-        [ClientRpc]
         private void NotifyDiedClientRpc(ulong attackerClientId)
         {
+            if (IsServer) return;
             DisableColliders();
             OnDied?.Invoke(attackerClientId);
         }
@@ -593,7 +582,6 @@ namespace Hellfire.Combat
         private void NotifyRevivedClientRpc()
         {
             OnRevived?.Invoke();
-            OnDownedStateChanged?.Invoke(false);
         }
     }
 }

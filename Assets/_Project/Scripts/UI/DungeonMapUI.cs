@@ -96,6 +96,7 @@ namespace Hellfire.UI
         {
             // Phím Tab bật/tắt bản đồ toàn màn hình (Mục 16.8)
             if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame &&
+                !Keyboard.current.escapeKey.wasPressedThisFrame &&
                 (_isMapOpen || (!GameplayHUD.BlocksGameplayInput &&
                 (Hellfire.Networking.GameManager.Instance?.CanPlayerMove() ?? true))))
             {
@@ -119,8 +120,10 @@ namespace Hellfire.UI
 
         public void ToggleMap()
         {
+            if (!_isMapOpen && (GameplayHUD.BlocksGameplayInput ||
+                Hellfire.Networking.GameManager.Instance?.CanPlayerMove() == false)) return;
             _isMapOpen = !_isMapOpen;
-            PlayerMovement.LocalInstance?.SetCursorLock(!GameplayHUD.BlocksGameplayInput);
+            GameplayHUD.RefreshOverlayCursor();
 
             if (_mapPanel != null)
             {
@@ -135,6 +138,11 @@ namespace Hellfire.UI
                 UpdatePlayerVisitations();
                 UpdateMapDisplay();
             }
+        }
+
+        internal void CloseMap()
+        {
+            if (_isMapOpen) ToggleMap();
         }
 
         private void BuildMinimap()

@@ -149,6 +149,14 @@ namespace Hellfire.Items
             _localPurchasedOfferIndices.Clear();
         }
 
+        public override void OnNetworkDespawn()
+        {
+            var modal = ShopModalUI.Instance;
+            if (modal != null && modal.CurrentStation == this) modal.CloseModal();
+            _localPurchasedOfferIndices.Clear();
+            _purchasedByClient.Clear();
+        }
+
         private void SelectOffersFromSeed()
         {
             int seed = 12345;
@@ -190,9 +198,11 @@ namespace Hellfire.Items
             }
 
             var modal = ShopModalUI.Instance;
-            var player = NetworkManager.Singleton?.LocalClient?.PlayerObject;
-            if (modal != null && modal.IsOpen && modal.CurrentStation == this &&
-                (player == null || Vector3.Distance(transform.position, player.transform.position) > _interactionDistance + 1.5f))
+            if (modal == null || !modal.IsOpen || modal.CurrentStation != this) return;
+            var player = NetworkManager?.LocalClient?.PlayerObject;
+            if (player == null || !player.IsSpawned ||
+                (player.transform.position - transform.position).sqrMagnitude > _interactionDistance * _interactionDistance ||
+                !player.TryGetComponent<Health>(out var health) || health.IsDowned.Value || health.IsDead.Value)
                 modal.CloseModal();
         }
 
@@ -255,7 +265,7 @@ namespace Hellfire.Items
         {
             ulong senderClientId = rpcParams.Receive.SenderClientId;
 
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client))
+            if (!IsSpawned || !NetworkManager.ConnectedClients.TryGetValue(senderClientId, out var client))
             {
                 return;
             }
@@ -280,8 +290,7 @@ namespace Hellfire.Items
             }
 
             // 3. Kiểm tra: GameState là Playing hoặc BossFight (Mục 17.8)
-            var state = GameManager.Instance != null ? GameManager.Instance.CurrentState.Value : GameState.Playing;
-            if (state != GameState.Playing && state != GameState.BossFight)
+            if (GameManager.Instance?.CanPlayerMove() != true)
             {
                 SendBuyResult(senderClientId, offerIndex, false, "The shop is only available during an expedition.");
                 return;
@@ -320,7 +329,15 @@ namespace Hellfire.Items
 
             // 7. Kiểm tra: Nếu là vũ khí thì người này chưa sở hữu khẩu đó (Mục 17.8)
             var weaponController = playerObj.GetComponent<WeaponController>();
-            if (itemInfo.IsWeapon && itemInfo.WeaponData != null)
+            var buffManager = playerObj.GetComponent<PlayerBuffManager>();
+            if (itemInfo.IsWeapon ? itemInfo.WeaponData == null || weaponController == null :
+                itemInfo.PowerUpData == null || buffManager == null)
+            {
+                SendBuyResult(senderClientId, offerIndex, false, "This item is no longer available.");
+                return;
+            }
+
+            if (itemInfo.IsWeapon)
             {
                 if (HasWeapon(weaponController, itemInfo.WeaponData))
                 {
@@ -338,22 +355,13 @@ namespace Hellfire.Items
             }
 
             // Trao món qua đúng đường trao vật phẩm đang có (Mục 17.8)
-            if (itemInfo.IsWeapon && itemInfo.WeaponData != null)
+            if (itemInfo.IsWeapon)
             {
-                if (weaponController != null)
-                {
-                    weaponController.AddOrSwitchWeapon(itemInfo.WeaponData);
-                    Debug.Log($"[ShopStation] Client {senderClientId} đã mua và trang bị: {itemInfo.WeaponData.WeaponName}");
-                }
+                weaponController.AddOrSwitchWeapon(itemInfo.WeaponData);
             }
-            else if (!itemInfo.IsWeapon && itemInfo.PowerUpData != null)
+            else
             {
-                var buffManager = playerObj.GetComponent<PlayerBuffManager>();
-                if (buffManager != null)
-                {
-                    buffManager.ApplyPowerUp(itemInfo.PowerUpData);
-                    Debug.Log($"[ShopStation] Client {senderClientId} đã mua và kích hoạt bùa lợi: {itemInfo.PowerUpData.PowerUpName}");
-                }
+                buffManager.ApplyPowerUp(itemInfo.PowerUpData);
             }
 
             // Đánh dấu đã mua riêng cho người chơi này (Mục 17.8)
@@ -394,7 +402,7 @@ namespace Hellfire.Items
                 }
             }
 
-            if (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen)
+            if (ShopModalUI.Instance != null && ShopModalUI.Instance.CurrentStation == this && ShopModalUI.Instance.IsOpen)
             {
                 ShopModalUI.Instance.OnPurchaseResult(offerIndex, success, message);
             }
