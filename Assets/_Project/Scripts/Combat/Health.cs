@@ -281,6 +281,11 @@ namespace Hellfire.Combat
 
             if (IsSpawned)
             {
+                if (TryGetComponent<Hellfire.Player.PlayerWallet>(out var wallet))
+                {
+                    finalDamage = wallet.Absorb(finalDamage);
+                    if (finalDamage <= 0) return;
+                }
                 float newHealth = Mathf.Max(0f, CurrentHealth.Value - finalDamage);
                 CurrentHealth.Value = newHealth;
                 _rawCurrentHealth = newHealth;

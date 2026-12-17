@@ -53,7 +53,7 @@ namespace Hellfire.UI
         /// trả về true khi bất kỳ bảng chặn input nào (Shrine, WeaponChoice, TabStatus, Pause) đang mở.
         /// </summary>
         public bool IsAnyBlockingModalOpen =>
-            IsAnyChoiceModalOpen ||
+            Hellfire.Player.PlayerWallet.BlocksInput || IsAnyChoiceModalOpen ||
             TabStatusHUD.IsOpen ||
             (_gameplayHud != null && _gameplayHud.IsPaused);
 
@@ -61,6 +61,7 @@ namespace Hellfire.UI
         /// Kiểm tra nhanh toàn cục (an toàn ngay cả khi scene chưa đặt UI_HUD).
         /// </summary>
         public static bool IsAnyModalOpen =>
+            Hellfire.Player.PlayerWallet.BlocksInput ||
             (Instance != null && Instance.IsAnyBlockingModalOpen) ||
             TabStatusHUD.IsOpen ||
             (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen) ||
@@ -306,7 +307,7 @@ namespace Hellfire.UI
         /// </summary>
         public bool CanOpenTabStatus()
         {
-            return !IsAnyChoiceModalOpen && (_gameplayHud == null || !_gameplayHud.IsPaused);
+            return !Hellfire.Player.PlayerWallet.BlocksInput && !IsAnyChoiceModalOpen && (_gameplayHud == null || !_gameplayHud.IsPaused);
         }
 
         /// <summary>

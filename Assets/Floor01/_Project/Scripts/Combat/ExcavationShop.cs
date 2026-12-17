@@ -22,9 +22,9 @@ namespace ExcavationGame.Combat
         private bool previousCursor;
         private readonly Dictionary<Health, Action<ulong>> rewards = new();
         private readonly int[] levels = new int[6];
-        private readonly string[] names = { "Túi cứu thương", "Giáp bảo hộ", "Sát thương", "Tốc độ nạp", "Nhịp bắn", "Sinh lực" };
-        private readonly string[] details = { "Nhấn H để hồi 45 HP", "Thêm 40 giáp, tối đa 80", "+20% cho cả hai súng", "+20% tốc độ nạp đạn", "+15% tốc độ bắn", "+25 HP tối đa và hồi đầy" };
-        private readonly int[] prices = { 35, 55, 95, 70, 80, 85 };
+        internal static readonly string[] names = { "Túi cứu thương", "Giáp bảo hộ", "Sát thương", "Tốc độ nạp", "Nhịp bắn", "Sinh lực" };
+        internal static readonly string[] details = { "Nhấn H để hồi 45 HP", "Thêm 40 giáp, tối đa 80", "+20% cho cả hai súng", "+20% tốc độ nạp đạn", "+15% tốc độ bắn", "+25 HP tối đa và hồi đầy" };
+        internal static readonly int[] prices = { 35, 55, 95, 70, 80, 85 };
         private static readonly Vector3[] Depots = { new(0, 0, 39), new(0, 0, 107), new(0, 0, 251) };
         private static readonly Color Amber = new(1f, .72f, .28f);
         private static readonly Color Mint = new(.36f, .92f, .76f);
@@ -155,8 +155,11 @@ namespace ExcavationGame.Combat
             Cursor.visible = previousCursor;
         }
 
-        private int Price(int i) => prices[i] + 35 * levels[i];
-        private bool Full(int i) => i == 0 ? kits >= 3 : i == 1 ? health.RunArmor >= 80 : levels[i] >= 3;
+        internal static int Price(int i, int[] levels) => prices[i] + 35 * levels[i];
+        private int Price(int i) => Price(i, levels);
+        internal static bool Full(int i, int kits, float armor, int[] levels) =>
+            i == 0 ? kits >= 3 : i == 1 ? armor >= 80 : levels[i] >= 3;
+        private bool Full(int i) => Full(i, kits, health.RunArmor, levels);
 
         private void Buy(int i)
         {
@@ -183,7 +186,17 @@ namespace ExcavationGame.Combat
 
         private readonly Dictionary<Color, Material> materials = new();
 
-        private void BuildDepot(Vector3 position, int index)
+        // Matching scenery for the other maps. Purchases there use the network wallet.
+        internal static Transform PlaceCounter(Vector3 position, int floor)
+        {
+            var counter = new GameObject($"Trạm tiếp tế {floor}").AddComponent<ExcavationShop>();
+            counter.transform.position = position;
+            counter.enabled = false;
+            counter.BuildDepot(position, floor, false);
+            return counter.transform;
+        }
+
+        private void BuildDepot(Vector3 position, int index, bool solid = true)
         {
             var root = new GameObject($"Supply Depot {index}");
             root.transform.SetParent(transform, false);
@@ -221,6 +234,7 @@ namespace ExcavationGame.Combat
                 sign.text = text;
             }
             var bounds = root.AddComponent<BoxCollider>();
+            bounds.enabled = solid;
             bounds.center = new Vector3(0, 1.1f, -.18f);
             bounds.size = new Vector3(3.6f, 2.2f, 1.05f);
             Block("Wall", new(0, 1.24f, .18f), new(3.6f, 2.48f, .26f), metal);
@@ -355,6 +369,18 @@ namespace ExcavationGame.Combat
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float w = Screen.width / scale, h = Screen.height / scale;
+            int purchase = DrawSupply(w,h,health.CurrentHealth.Value,health.MaxHealth,health.RunArmor,
+                credits,kits,station,levels,ref selected,IsOpen,notice,noticeUntil,false);
+            if (purchase >= 0) Buy(purchase);
+            GUI.matrix = old;
+        }
+
+        internal static int DrawSupply(float w, float h, float hp, float maximum, float armor,
+            int credits, int kits, int station, int[] levels, ref int selected, bool IsOpen,
+            string notice, float noticeUntil, bool portable)
+        {
+            int purchase = -1;
+            var old = GUI.matrix;
             bool showNotice = Time.unscaledTime < noticeUntil;
             if (!IsOpen)
             {
@@ -363,20 +389,22 @@ namespace ExcavationGame.Combat
                 Text(new Rect(w-58,22,36,42),"CR",14,Gold);
                 float y = h-94;
                 Box(22,y,246,72,Glass);
-                Color life = health.CurrentHealth.Value < health.MaxHealth*.3f ? Red : Color.white;
+                Color life = hp < maximum*.3f ? Red : Color.white;
                 Box(36,y+22,16,5,life);
                 Box(41.5f,y+16.5f,5,16,life);
-                Text(new Rect(61,y+2,59,42),$"{health.CurrentHealth.Value:0}",25,life,TextAnchor.MiddleLeft,true);
-                Text(new Rect(117,y+4,70,38),$"Giáp {health.RunArmor:0}",14,Ice);
+                Text(new Rect(61,y+2,59,42),$"{hp:0}",25,life,TextAnchor.MiddleLeft,true);
+                Text(new Rect(117,y+4,70,38),$"Giáp {armor:0}",14,Ice);
                 Text(new Rect(190,y+4,74,38),$"[H]  × {kits}",14,Pale);
-                Meter(36,y+43,218,8,health.CurrentHealth.Value/health.MaxHealth,life,5);
-                Meter(36,y+56,218,4,health.RunArmor/80f,Ice,4);
+                Meter(36,y+43,218,8,hp/maximum,life,5);
+                Meter(36,y+56,218,4,armor/80f,Ice,4);
                 if (showNotice)
                 {
                     Box(w-332,152,310,32,Glass);
                     Text(new Rect(w-322,152,286,32),notice,15,Gold,TextAnchor.MiddleRight);
                 }
-                if (station != 0)
+                if (portable)
+                    Text(new Rect(w-214,65,192,30),"[B]  Tiếp tế & nâng cấp",15,Gold,TextAnchor.MiddleRight);
+                if (station != 0 && !IsOpen)
                 {
                     Box(w/2-121,h-90,242,44,Glass);
                     Box(w/2-111,h-82,30,28,Gold);
@@ -390,10 +418,10 @@ namespace ExcavationGame.Combat
                 GUI.matrix *= Matrix4x4.Translate(new Vector3(w/2-356,h/2-247,0));
                 Box(0,0,712,494,Ink);
                 Box(0,0,5,80,Gold);
-                Text(new Rect(26,9,410,24),$"HELLFIRE     /     TRẠM  0{station}",13,Gold);
+                Text(new Rect(26,9,410,24),portable ? "HELLFIRE     /     TIẾP TẾ" : $"HELLFIRE     /     TRẠM  0{station}",13,Gold);
                 Text(new Rect(25,30,440,44),"Tiếp tế & nâng cấp",28,Color.white);
                 Text(new Rect(485,16,196,54),$"{credits} CR",25,Gold,TextAnchor.MiddleRight);
-                Text(new Rect(27,72,650,27),$"Máu  {health.CurrentHealth.Value:0} / {health.MaxHealth:0}         Giáp  {health.RunArmor:0} / 80         Túi cứu thương  {kits} / 3",15,Ice);
+                Text(new Rect(27,72,650,27),$"Máu  {hp:0} / {maximum:0}         Giáp  {armor:0} / 80         Túi cứu thương  {kits} / 3",15,Ice);
                 for (int i=0; i<6; i++)
                 {
                     var row = new Rect(25,111+i*50,662,46);
@@ -404,12 +432,12 @@ namespace ExcavationGame.Combat
                     Text(new Rect(87,row.y,156,46),names[i],17,Color.white);
                     Text(new Rect(246,row.y,240,46),details[i],15,Pale);
                     if (i>=2) Meter(487,row.y+21,60,5,levels[i]/3f,Ice,3);
-                    Text(new Rect(556,row.y,113,46),Full(i) ? "Đã đầy" : $"{Price(i)} CR",16,
-                        Full(i) ? Ice : credits<Price(i) ? Pale : Gold,TextAnchor.MiddleRight);
+                    Text(new Rect(556,row.y,113,46),Full(i, kits, armor, levels) ? "Đã đầy" : $"{Price(i, levels)} CR",16,
+                        Full(i, kits, armor, levels) ? Ice : credits<Price(i, levels) ? Pale : Gold,TextAnchor.MiddleRight);
                     if (GUI.Button(row, GUIContent.none, GUIStyle.none))
                     {
                         selected = i;
-                        Buy(i);
+                        purchase = i;
                     }
                 }
                 Text(new Rect(26, 414, 655, 32), showNotice ? notice : "Chọn vật phẩm hoặc nâng cấp", 16, Amber);
@@ -417,6 +445,7 @@ namespace ExcavationGame.Combat
 
             }
             GUI.matrix = old;
+            return purchase;
         }
     }
 }

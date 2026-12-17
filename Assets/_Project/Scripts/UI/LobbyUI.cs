@@ -50,8 +50,20 @@ namespace Hellfire.UI
 
         private void OnEnable() => StartCoroutine(Expedition.EnterDungeon(this));
 
+        private static void ReleaseLobbyCursor()
+        {
+            if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+            if (!Cursor.visible) Cursor.visible = true;
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused) ReleaseLobbyCursor();
+        }
+
         private void Start()
         {
+            ReleaseLobbyCursor();
             AutoResolveReferences();
             RegisterButtonListeners();
             UpdateUI();
@@ -260,6 +272,7 @@ namespace Hellfire.UI
 
         private void LateUpdate()
         {
+            ReleaseLobbyCursor();
             if (_mapChoice && PlayerIdentity.LocalIdentity && GameManager.Instance)
             {
                 var game = GameManager.Instance;

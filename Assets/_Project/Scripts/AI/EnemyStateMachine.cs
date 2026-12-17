@@ -346,9 +346,12 @@ namespace Hellfire.AI
             PlayDeathFeedbackClientRpc();
 
             // Thưởng tiền Linh hồn cho tất cả người chơi còn sống (Mục 17.7)
-            if (IsServer && _soulsReward > 0)
+            if (IsServer && (_soulsReward > 0 || (this is BossStateMachine && Hellfire.Player.PlayerWallet.UsesSupply)))
             {
-                Hellfire.Player.PlayerWallet.DistributeSoulsToLivingPlayers(_soulsReward);
+                int reward = this is BossStateMachine ? 150 : this is BruteAI ? 70 :
+                    this is RangedZombieAI || this is HellspawnArcherAI ? 40 : 30;
+                Hellfire.Player.PlayerWallet.DistributeSoulsToLivingPlayers(
+                    Hellfire.Player.PlayerWallet.UsesSupply ? reward : _soulsReward);
             }
 
             // Ghi nhận chỉ số hạ gục cho tổng kết lượt chơi (Mục 16.11)

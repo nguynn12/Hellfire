@@ -580,7 +580,7 @@ namespace Hellfire.UI
             if (UnityEngine.InputSystem.Keyboard.current != null &&
 
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame &&
-                !TabStatusHUD.IsOpen && !TabStatusHUD.ConsumedEscapeThisFrame &&
+                !Hellfire.Player.PlayerWallet.BlocksInput && !TabStatusHUD.IsOpen && !TabStatusHUD.ConsumedEscapeThisFrame &&
                 !ShrineChoiceModalUI.ConsumedEscapeThisFrame &&
                 (ShrineChoiceModalUI.Instance == null || !ShrineChoiceModalUI.Instance.IsOpen) &&
                 (UIHudRoot.Instance == null || !UIHudRoot.Instance.IsAnyChoiceModalOpen))

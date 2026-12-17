@@ -80,6 +80,12 @@ namespace Hellfire.Player
         private float _verticalVelocity;
         private Vector3 _pushbackVelocity;
         private bool _isCursorLocked = true;
+        private bool _waitingForGameplay;
+        private static bool InMenu()
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            return scene == "Lobby" || scene == "MainMenu";
+        }
         private int _pendingCursorRelockFrames = 0;
         private bool _isOnlineMode = true;
         private PlayerBuffManager _buffManager;
@@ -318,6 +324,19 @@ namespace Hellfire.Player
                 return;
             }
 
+            // The local network player also exists in the lobby. Keep UI clicks out of FPS input.
+            if (InMenu())
+            {
+                if (!_waitingForGameplay || _isCursorLocked || _pendingCursorRelockFrames > 0)
+                    SetCursorLock(false);
+                return;
+            }
+            if (_waitingForGameplay)
+            {
+                _waitingForGameplay = false;
+                SetCursorLock(!Hellfire.UI.UIHudRoot.IsAnyModalOpen);
+            }
+
             // Khóa lại chuột sau 1-2 frame khi đóng modal bằng ESC trong Unity Editor (vì Editor tự mở khóa chuột ở đúng frame bấm ESC)
             if (_pendingCursorRelockFrames > 0)
             {
@@ -397,6 +416,8 @@ namespace Hellfire.Player
 
         public void SetCursorLock(bool locked)
         {
+            _waitingForGameplay = InMenu();
+            if (_waitingForGameplay) locked = false;
             _isCursorLocked = locked;
             if (!locked) _pendingCursorRelockFrames = 0;
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;

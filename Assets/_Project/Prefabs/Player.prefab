@@ -381,6 +381,7 @@ GameObject:
   - component: {fileID: 9105000000000005002}
   - component: {fileID: 8386529912396077589}
   - component: {fileID: 8386529912396077591}
+  - component: {fileID: 3140633883873635314}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -1022,3 +1023,17 @@ MonoBehaviour:
   _maxHealth: 100
   _isPlayer: 1
   _downedDuration: 60
+
+--- !u!114 &3140633883873635314
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3990227018134108929}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c7f53a8120bd40909673966de94e1e07, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Player.PlayerWallet
+  ShowTopMostFoldoutHeaderGroup: 1

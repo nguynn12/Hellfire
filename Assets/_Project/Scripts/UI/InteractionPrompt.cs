@@ -146,7 +146,7 @@ namespace Hellfire.UI
                 ClearTarget();
             }
 
-            if ((ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
+            if (Hellfire.Player.PlayerWallet.BlocksInput || (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
                 (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen))
             {
                 ClearTarget();
