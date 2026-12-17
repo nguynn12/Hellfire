@@ -359,6 +359,12 @@ namespace Hellfire.Networking
                 if (_finished) yield break;
             }
 
+            if (!_host && _testGameOver && Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1")
+            {
+                yield return CheckClientRevivesHost();
+                if (_finished) yield break;
+            }
+
             if (!_host && _testGameOver && checkWeaponMotion)
             {
                 var player = NetworkManager.Singleton.LocalClient.PlayerObject;
@@ -368,12 +374,6 @@ namespace Hellfire.Networking
                     "downed hides local weapon viewmodel", 140f);
                 if (_finished) yield break;
                 Debug.Log(Tag + " WEAPON_PRESENTATION_DOWNED_HIDDEN");
-            }
-
-            if (!_host && _testGameOver && Environment.GetEnvironmentVariable("HELLFIRE_QA_CLIENT_REVIVE") == "1")
-            {
-                yield return CheckClientRevivesHost();
-                if (_finished) yield break;
             }
 
             GameState expected = _testGameOver ? GameState.GameOver : GameState.Victory;
