@@ -35,6 +35,7 @@ namespace Hellfire.Items
         [SerializeField] private float _lidOpenSpeed = 3f;
         [SerializeField] private TextMeshPro _promptText;
         [SerializeField] private Light _chestLight;
+        [SerializeField] private GameObject _bossRelicPresentation;
         [SerializeField] private Color _normalChestColor = new Color(0.8f, 0.6f, 0.2f);
         [SerializeField] private Color _bossChestColor = new Color(0.9f, 0.2f, 0.8f);
 
@@ -57,6 +58,7 @@ namespace Hellfire.Items
 
         private Quaternion _initialLidRotation;
         private Quaternion _targetLidRotation;
+        private GameObject _shownRelic;
         private bool _openedOffline;
         internal bool Opened => IsOpened.Value || _openedOffline;
 
@@ -114,6 +116,7 @@ namespace Hellfire.Items
             if (IsOpened.Value)
             {
                 ApplyLidState(true, true);
+                ShowRelic();
             }
         }
 
@@ -138,7 +141,7 @@ namespace Hellfire.Items
         {
             if (newValue)
             {
-                StartCoroutine(AnimateLidOpenRoutine());
+                StartCoroutine(PresentOpenRoutine());
                 if (_audioSource != null && _openSound != null)
                 {
                     _audioSource.PlayOneShot(_openSound);
@@ -325,21 +328,30 @@ namespace Hellfire.Items
             Debug.Log($"[LootChest] Đã rơi vũ khí: {chosenWeapon.WeaponName} tại {spawnPosition}");
         }
 
-        private IEnumerator AnimateLidOpenRoutine()
+        private IEnumerator PresentOpenRoutine()
         {
-            if (_chestLid == null) yield break;
-
-            float elapsed = 0f;
-            Quaternion startRot = _chestLid.localRotation;
-
-            while (elapsed < 1.0f)
+            if (_chestLid != null)
             {
-                elapsed += Time.deltaTime * _lidOpenSpeed;
-                _chestLid.localRotation = Quaternion.Slerp(startRot, _targetLidRotation, elapsed);
-                yield return null;
+                float elapsed = 0f;
+                Quaternion startRot = _chestLid.localRotation;
+                while (elapsed < 1.0f)
+                {
+                    elapsed += Time.deltaTime * _lidOpenSpeed;
+                    _chestLid.localRotation = Quaternion.Slerp(startRot, _targetLidRotation, elapsed);
+                    yield return null;
+                }
+                _chestLid.localRotation = _targetLidRotation;
             }
+            ShowRelic();
+        }
 
-            _chestLid.localRotation = _targetLidRotation;
+        private void ShowRelic()
+        {
+            if (!IsBossChest || _bossRelicPresentation == null || _shownRelic != null) return;
+            _shownRelic = Instantiate(_bossRelicPresentation, transform, false);
+            _shownRelic.name = "UltimateRelicPresentation";
+            // The visual floats beside the lid, clear of the loot sockets in front of the chest.
+            _shownRelic.transform.SetLocalPositionAndRotation(new Vector3(-.86f, .58f, -.11f), Quaternion.identity);
         }
 
         private void ApplyLidState(bool isOpen, bool instant)
