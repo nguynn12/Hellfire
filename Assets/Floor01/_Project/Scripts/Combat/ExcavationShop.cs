@@ -25,7 +25,7 @@ namespace ExcavationGame.Combat
         internal static readonly string[] names = { "Túi cứu thương", "Giáp bảo hộ", "Sát thương", "Tốc độ nạp", "Nhịp bắn", "Sinh lực" };
         internal static readonly string[] details = { "Nhấn H để hồi 45 HP", "Thêm 40 giáp, tối đa 80", "+20% cho cả hai súng", "+20% tốc độ nạp đạn", "+15% tốc độ bắn", "+25 HP tối đa và hồi đầy" };
         internal static readonly int[] prices = { 35, 55, 95, 70, 80, 85 };
-        private static readonly Vector3[] Depots = { new(0, 0, 39), new(0, 0, 107), new(0, 0, 251) };
+        internal static readonly Vector3[] Depots = { new(0, 0, 39), new(0, 0, 107), new(0, 0, 251) };
         private static readonly Color Amber = new(1f, .72f, .28f);
         private static readonly Color Mint = new(.36f, .92f, .76f);
         private static readonly Color Ink = new(.045f, .064f, .074f);
@@ -51,10 +51,23 @@ namespace ExcavationGame.Combat
                 BuildDepot(Depots[i], i + 1);
         }
 
+        internal static int Reward(EnemyStateMachine enemy) =>
+            enemy is BossStateMachine ? 150 : enemy is BruteAI ? 70 : enemy is RangedZombieAI ? 40 : 30;
+
+        internal static int MineStation(Vector3 position, int gates)
+        {
+            for (int i = 0; i < Depots.Length; i++)
+            {
+                int gate = i == 2 ? 16 : 1 << i;
+                if ((gates & gate) != 0 && (position - Depots[i]).sqrMagnitude < 16f) return i + 1;
+            }
+            return 0;
+        }
+
         private void Watch(EnemyStateMachine enemy)
         {
             if (enemy == null || !enemy.TryGetComponent<Health>(out var target) || rewards.ContainsKey(target)) return;
-            int value = enemy is BossStateMachine ? 150 : enemy is BruteAI ? 70 : enemy is RangedZombieAI ? 40 : 30;
+            int value = Reward(enemy);
             void Award(ulong attacker)
             {
                 if (!rewards.Remove(target)) return;
@@ -95,10 +108,8 @@ namespace ExcavationGame.Combat
             float z = run.PlayerRoot.position.z;
             for (int i = 0; i < signs.Count; i++)
                 signs[i].SetActive(Mathf.Abs(z - signs[i].transform.position.z) < 22f);
-            station = 0;
-            if (run.HallCleared && Vector3.Distance(run.PlayerRoot.position, Depots[0]) < 4f) station = 1;
-            if (run.PumpCleared && Vector3.Distance(run.PlayerRoot.position, Depots[1]) < 4f) station = 2;
-            if (run.CryptCleared && Vector3.Distance(run.PlayerRoot.position, Depots[2]) < 4f) station = 3;
+            station = MineStation(run.PlayerRoot.position,
+                (run.HallCleared ? 1 : 0) | (run.PumpCleared ? 2 : 0) | (run.CryptCleared ? 16 : 0));
             var keys = Keyboard.current;
             if (keys == null) return;
             if (IsOpen)
@@ -187,12 +198,12 @@ namespace ExcavationGame.Combat
         private readonly Dictionary<Color, Material> materials = new();
 
         // Matching scenery for the other maps. Purchases there use the network wallet.
-        internal static Transform PlaceCounter(Vector3 position, int floor)
+        internal static Transform PlaceCounter(Vector3 position, int floor, bool solid = false)
         {
             var counter = new GameObject($"Trạm tiếp tế {floor}").AddComponent<ExcavationShop>();
             counter.transform.position = position;
             counter.enabled = false;
-            counter.BuildDepot(position, floor, false);
+            counter.BuildDepot(position, floor, solid);
             return counter.transform;
         }
 

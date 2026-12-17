@@ -68,6 +68,8 @@ namespace Hellfire.Player
         private bool AtCounter()
         {
             var scene = SceneManager.GetActiveScene().name;
+            if (scene == Expedition.CoopMine)
+                return Supply.MineStation(transform.position,GameManager.Instance.MineGates.Value) != 0;
             if (scene == Expedition.Lava)
                 return Hellfire.Items.ShopStation.NearSupply(transform.position);
             if (scene != Expedition.Fortress) return false;
@@ -102,7 +104,7 @@ namespace Hellfire.Player
             get
             {
                 string scene = SceneManager.GetActiveScene().name;
-                return scene == Expedition.Lava || scene == Expedition.Fortress;
+                return scene == Expedition.CoopMine || scene == Expedition.Lava || scene == Expedition.Fortress;
             }
         }
 
@@ -245,36 +247,32 @@ namespace Hellfire.Player
             float scale = Scale;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
             float w = Screen.width / scale, h = Screen.height / scale;
-            int floor = hudScene == Expedition.Lava ? 2 : 3;
+            int floor = hudScene == Expedition.CoopMine ? 1 : hudScene == Expedition.Lava ? 2 : 3;
+            int station = floor == 1 ? Supply.MineStation(transform.position,GameManager.Instance.MineGates.Value) : nearCounter ? floor : 0;
             ReadLevels();
             int purchase = Supply.DrawSupply(w,h,health.CurrentHealthValue,health.MaxHealthValue,armor.Value,
-                Souls.Value,kits.Value,nearCounter ? floor : 0,levels,ref selected,open,notice,noticeUntil);
+                Souls.Value,kits.Value,station,levels,ref selected,open,notice,noticeUntil);
             if (purchase >= 0) Buy(purchase);
             if (!open)
             {
-                int cleared = 0;
-                if (floor == 2) cleared = DungeonManager.ClearedRoomsClient.Count;
-                else foreach (var room in rooms)
-                    if (room && room.CurrentState == RoomEncounterTrigger.RoomState.Cleared) cleared++;
-                Box(22,22,318,60,Glass);
-                Box(22,22,3,60,Gold);
-                Text(new Rect(39,27,285,21), $"TẦNG  0{floor}     /     ĐÃ DỌN  {cleared} KHU",13,Gold);
-                string task = GameManager.Instance.CurrentState.Value == GameState.BossFight ? "Hạ gục trùm cuối" :
-                    floor == 2 ? "Vượt qua vùng lửa và băng" : cleared >= 2 ? "Hạ chúa quỷ thành trì" : "Tiến vào thành trì";
-                Text(new Rect(39,47,296,28),task,17,Color.white);
-                if (gun && gun.CurrentWeaponData)
+                if (floor == 2)
                 {
-                    float x = w-210, y = h-94;
-                    int mag = Mathf.Max(1, gun.CurrentMagSize);
-                    Box(x,y,188,72,Glass);
-                    string title = gun.CurrentWeaponData.WeaponName.Split('(')[0].Trim();
-                    Text(new Rect(x+14,y+5,115,26),title,15,Pale);
-                    Text(new Rect(x+12,y+27,112,33),gun.IsReloading ? "Đang nạp" : "1 / 2   Đổi",14,Gold);
-                    Text(new Rect(x+98,y,52,60),gun.CurrentAmmo.ToString("00"),34,
-                        gun.CurrentAmmo <= 2 ? Red : Color.white,TextAnchor.MiddleRight,true);
-                    Text(new Rect(x+151,y+12,34,40),"/ "+mag,14,Pale);
-                    Meter(x+14,y+59,160,5,(float)gun.CurrentAmmo/mag,Gold,mag);
+                    int cleared = DungeonManager.ClearedRoomsClient.Count;
+                    string task = GameManager.Instance.CurrentState.Value == GameState.BossFight
+                        ? (cleared < 9 ? "Hạ trùm khu lửa" : "Hạ trùm khu băng")
+                        : cleared < 9 ? "Dọn sạch các phòng khu lửa" : "Vượt qua các phòng khu băng";
+                    Mission(2,Mathf.Min(14,cleared+1),task);
                 }
+                else if (floor == 3)
+                {
+                    int cleared = 0;
+                    foreach (var room in rooms)
+                        if (room && room.CurrentState == RoomEncounterTrigger.RoomState.Cleared) cleared++;
+                    Mission(3,Mathf.Min(3,cleared+1),cleared >= 2 ? "Hạ chúa quỷ thành trì" :
+                        cleared == 1 ? "Dọn sạch phòng thứ hai" : "Tiến vào thành trì");
+                }
+                if (gun && gun.CurrentWeaponData)
+                    Ammunition(w,h,gun.CurrentWeaponData.WeaponName,gun.CurrentAmmo,gun.CurrentMagSize,gun.IsReloading);
             }
             GUI.matrix = old;
             GUI.depth = depth;

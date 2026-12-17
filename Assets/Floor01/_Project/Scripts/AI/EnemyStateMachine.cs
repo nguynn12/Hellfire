@@ -308,6 +308,8 @@ namespace ExcavationGame.AI
         {
             SetState(EnemyState.Dead);
             PlayDeathFeedbackClientRpc();
+            if (IsServer && gameObject.scene.name == Hellfire.Expedition.CoopMine)
+                Hellfire.Player.PlayerWallet.DistributeSoulsToLivingPlayers(ExcavationGame.Combat.ExcavationShop.Reward(this));
 
             // Tự hủy sau 3 giây
             StartCoroutine(DespawnRoutine(3.0f));

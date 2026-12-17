@@ -104,6 +104,8 @@ namespace ExcavationGame.Combat
             while (!party.IsSpawned || party.CurrentState.Value == Hellfire.Networking.GameState.Lobby)
                 yield return null;
             ConfigureWaves(party.LockedPlayerCount.Value);
+            for (int i=0; i<ExcavationShop.Depots.Length; i++)
+                ExcavationShop.PlaceCounter(ExcavationShop.Depots[i], i+1, true);
             var me = Hellfire.Player.PlayerMovement.LocalInstance;
             var slot = me.GetComponent<Hellfire.Player.PlayerIdentity>().ColorIndex.Value;
             me.Teleport(CoopSpawn + new Vector3((slot % 2 == 0 ? -.62f : .62f), .12f, -(slot / 2)));
@@ -111,6 +113,7 @@ namespace ExcavationGame.Combat
             if (party.IsServer)
             {
                 party.MineGates.Value = 0;
+                party.MinePhase.Value = 0;
                 party.SetState(Hellfire.Networking.GameState.Playing);
             }
             ready = true;
@@ -153,11 +156,28 @@ namespace ExcavationGame.Combat
                 for (int i=0; i<gates.Length; i++)
                     if (gates[i] && !gates[i].activeSelf) flags |= 1 << i;
                 party.MineGates.Value = flags;
+                party.MinePhase.Value = wardenStarted ? 6 : cryptStarted ? 5 : galleryStarted ? 4 :
+                    BossAwakened ? 3 : PumpStarted ? 2 : CombatStarted ? 1 : 0;
                 if (Completed && party.CanPlayerMove()) party.TriggerVictory();
             }
             else
+            {
+                int phase = party.MinePhase.Value, flags = party.MineGates.Value;
+                CombatStarted = phase >= 1;
+                PumpStarted = phase >= 2;
+                BossAwakened = phase >= 3;
+                galleryStarted = phase >= 4;
+                cryptStarted = phase >= 5;
+                wardenStarted = phase >= 6;
+                HallCleared = (flags & 1) != 0;
+                PumpCleared = (flags & 2) != 0;
+                BossDefeated = (flags & 4) != 0;
+                GalleryCleared = (flags & 8) != 0;
+                CryptCleared = (flags & 16) != 0;
+                WardenDefeated = (flags & 32) != 0;
                 for (int i=0; i<gates.Length; i++)
-                    if (gates[i] && (party.MineGates.Value & (1 << i)) != 0) gates[i].SetActive(false);
+                    if (gates[i] && (flags & (1 << i)) != 0) gates[i].SetActive(false);
+            }
         }
 
         private bool Result => !Coop && ready && (Completed || PlayerHealth.IsDead.Value || PlayerHealth.IsDowned.Value);
@@ -341,7 +361,7 @@ namespace ExcavationGame.Combat
             if (!PumpStarted) return "Qua trạm tiếp tế tới phòng bơm";
             if (!PumpCleared) return "Dọn sạch phòng bơm";
             if (!BossAwakened) return "Tiến vào lò luyện";
-            if (!BossDefeated) return "Hạ " + Boss.name;
+            if (!BossDefeated) return Boss ? "Hạ " + Boss.name : "Tiến vào hành lang";
             if (LiftGate != null)
             {
                 if (!GalleryCleared) return galleryStarted ? "Dọn sạch hành lang ngập nước" : "Vào hành lang ngập nước";
@@ -355,27 +375,7 @@ namespace ExcavationGame.Combat
 
         private void OnGUI()
         {
-            if (Coop)
-            {
-                var me = Hellfire.Player.PlayerMovement.LocalInstance;
-                if (!ready || !me || !party || !party.CanPlayerMove()) return;
-                var weapon = me.GetComponent<Hellfire.Combat.WeaponController>();
-                var partyHealth = me.GetComponent<Hellfire.Combat.Health>();
-                int opened = party.MineGates.Value;
-                string next = opened < 1 ? "Đại sảnh" : opened < 3 ? "Trạm bơm" : opened < 7 ? "Hạ trùm" :
-                    opened < 15 ? "Phòng trưng bày" : opened < 31 ? "Hầm mộ" : opened < 63 ? "Cai ngục" : "Thang máy";
-                Box(16,16,250,44,Glass);
-                Text(new Rect(28,20,228,36),"01   /   " + next,18,Gold);
-                Box(16,Screen.height-68,146,48,Glass);
-                Text(new Rect(28,Screen.height-64,130,40),"+ " + Mathf.CeilToInt(partyHealth.CurrentHealthValue),22,Color.white);
-                if (weapon && weapon.CurrentWeaponData)
-                {
-                    Box(Screen.width-226,Screen.height-68,210,48,Glass);
-                    Text(new Rect(Screen.width-214,Screen.height-64,195,40),weapon.CurrentWeaponData.WeaponId.ToUpperInvariant() +
-                        "    " + (weapon.IsReloading ? "..." : weapon.CurrentAmmo.ToString()),20,Color.white);
-                }
-                return;
-            }
+            if (Coop && (!ready || !party || !party.CanPlayerMove() || Hellfire.UI.UIHudRoot.IsAnyModalOpen)) return;
             if (Result)
 
             {
@@ -392,30 +392,15 @@ namespace ExcavationGame.Combat
                 Text(new Rect(0,midY+60,bg.width,32),"Esc   /   Về menu",16,Pale,TextAnchor.MiddleCenter);
                 return;
             }
-            if (!ready || (shop != null && shop.IsOpen) || PlayerHealth.IsDead.Value) return;
+            if (!ready || (shop != null && shop.IsOpen) || (!Coop && PlayerHealth.IsDead.Value)) return;
             var old = GUI.matrix;
             float scale = FloorHud.Scale;
             float w = Screen.width / scale, h = Screen.height / scale;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
             int sector = wardenStarted ? 6 : cryptStarted ? 5 : galleryStarted ? 4 : BossAwakened ? 3 : PumpStarted ? 2 : 1;
-            Box(22,22,318,60,Glass);
-            Box(22,22,3,60,Gold);
-            Text(new Rect(39,27,270,21), $"TẦNG  01     /     KHU  0{sector}",13,Gold);
-            Text(new Rect(39,47,296,28),Objective(),17,Color.white);
-            if (playerWeapon != null && playerWeapon.CurrentWeaponData is WeaponData equipped)
-            {
-                float x = w-210, y = h-94;
-                Box(x,y,188,72,Glass);
-                var title = equipped.WeaponName;
-                int suffix = title.IndexOf(" (", StringComparison.Ordinal);
-                if (suffix > 0) title = title.Substring(0, suffix);
-                Text(new Rect(x+14,y+5,95,26),title,15,Pale);
-                Text(new Rect(x+12,y+27,112,33),playerWeapon.IsReloading ? "Đang nạp" : "1 / 2   Đổi",14,Gold);
-                Text(new Rect(x+98,y,52,60),playerWeapon.CurrentAmmo.ToString("00"),34,
-                    playerWeapon.CurrentAmmo <= 2 ? Red : Color.white,TextAnchor.MiddleRight,true);
-                Text(new Rect(x+151,y+12,34,40),"/ "+equipped.MagSize,14,Pale);
-                Meter(x+14,y+59,160,5,(float)playerWeapon.CurrentAmmo/equipped.MagSize,Gold,equipped.MagSize);
-            }
+            Mission(1,sector,Objective());
+            if (!Coop && playerWeapon != null && playerWeapon.CurrentWeaponData is WeaponData equipped)
+                Ammunition(w,h,equipped.WeaponName,playerWeapon.CurrentAmmo,equipped.MagSize,playerWeapon.IsReloading);
             var hp = wardenStarted ? wardenHealth : bossHealth;
             var boss = wardenStarted ? Warden : Boss;
             if (BossAwakened && boss != null && !Dead(boss))
@@ -427,6 +412,7 @@ namespace ExcavationGame.Combat
                 Meter(x+14,129,400,6,hp.CurrentHealth.Value/hp.MaxHealth,hp.IsInvulnerable ? Ice : Red,10);
             }
             GUI.matrix = old;
+            if (Coop) return;
             if (playerWeapon != null && playerWeapon.IsAimingDownSights &&
                 PlayerRoot.TryGetComponent<ExcavationGame.Player.ExcavationPlayerView>(out var view) && !view.IsThirdPerson) return;
             float cx = Screen.width/2, cy = Screen.height/2;

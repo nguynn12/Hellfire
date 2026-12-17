@@ -46,6 +46,7 @@ namespace Hellfire.Networking
         public bool NextChapter => LanCampaign.Value && CurrentState.Value == GameState.Victory && SelectedFloor.Value < 3;
         public bool BetweenChapters => LanCampaign.Value && SceneManager.GetActiveScene().name == _lobbySceneName;
         private readonly Dictionary<ulong, Player.PlayerIdentity.Operator> partyPicks = new();
+        public readonly NetworkVariable<int> MinePhase = new();
         public NetworkVariable<int> MineGates = new NetworkVariable<int>();
         public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value == 3 ? Expedition.Fortress : SelectedFloor.Value == 1 ? Expedition.CoopMine : Expedition.Lava);
 
