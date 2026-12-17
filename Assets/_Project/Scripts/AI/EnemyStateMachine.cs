@@ -50,6 +50,13 @@ namespace Hellfire.AI
         private Health _meleeWindupTarget;
         private float _meleeImpactTime;
         private Vector3 _spawnPosition;
+        private bool _offlineSimulation;
+        private Vector3 _pathDestination;
+        private float _nextPathRequestTime;
+        private float _normalStoppingDistance;
+
+        private const float PathRequestInterval = .25f;
+        private const float PathDestinationToleranceSquared = .25f * .25f;
 
         public EnemyState CurrentState => _currentState;
         public EnemyType Type => _enemyType;
@@ -63,6 +70,7 @@ namespace Hellfire.AI
         protected virtual void Awake()
         {
             _navAgent = GetComponent<NavMeshAgent>();
+            _normalStoppingDistance = _navAgent.stoppingDistance;
             _health = GetComponent<Health>();
             AnimationPresentation = GetComponent<Hellfire.Presentation.CharacterAnimationPresentation>();
 
@@ -76,6 +84,7 @@ namespace Hellfire.AI
         {
             if (GameModeHelper.IsOffline && !IsSpawned)
             {
+                _offlineSimulation = true;
                 _spawnPosition = transform.position;
                 if (_navAgent != null) _navAgent.speed = _moveSpeed;
                 if (_health != null)
@@ -89,6 +98,12 @@ namespace Hellfire.AI
 
         public override void OnNetworkSpawn()
         {
+            if (_offlineSimulation)
+            {
+                _health.OnDied -= HandleDeath;
+                _health.OnDamageTaken -= HandleDamageTaken;
+                _offlineSimulation = false;
+            }
             if (IsServer)
             {
                 _spawnPosition = transform.position;
@@ -108,6 +123,9 @@ namespace Hellfire.AI
         public override void OnNetworkDespawn()
         {
             _meleeWindupTarget = null;
+            _currentTarget = null;
+            _currentTargetHealth = null;
+            StopAllCoroutines();
             if (IsServer)
             {
                 _health.OnDied -= HandleDeath;
@@ -118,7 +136,8 @@ namespace Hellfire.AI
         protected virtual void Update()
         {
             // BẮT BUỘC: Logic AI chỉ chạy duy nhất trên Server hoặc khi Offline Test, tạm dừng khi đang tạo hầm ngục (Mục 15.1)
-            if (!GameModeHelper.IsServerOrOffline || _currentState == EnemyState.Dead || _health.IsDead.Value ||
+            if (!(IsSpawned ? IsServer : _offlineSimulation && GameModeHelper.IsOffline) ||
+                _currentState == EnemyState.Dead || _health.IsDead.Value ||
                 (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameState.Generating))
             {
                 return;
@@ -163,10 +182,12 @@ namespace Hellfire.AI
                     break;
 
                 case EnemyState.Chase:
+                    _nextPathRequestTime = 0f;
                     if (_navAgent.isOnNavMesh)
                     {
                         _navAgent.isStopped = false;
                         _navAgent.speed = _moveSpeed;
+                        _navAgent.stoppingDistance = _normalStoppingDistance;
                     }
                     break;
 
@@ -212,10 +233,26 @@ namespace Hellfire.AI
                 return;
             }
 
-            if (_navAgent.isOnNavMesh)
-            {
-                _navAgent.SetDestination(_currentTarget.position);
-            }
+            NavigateTo(_currentTarget.position, _normalStoppingDistance);
+        }
+
+        protected float NormalStoppingDistance => _normalStoppingDistance;
+
+        protected void NavigateTo(Vector3 destination, float stoppingDistance)
+        {
+            if (!_navAgent.isOnNavMesh) return;
+
+            bool changedIntent = _navAgent.stoppingDistance != stoppingDistance;
+            _navAgent.stoppingDistance = stoppingDistance;
+            if (!changedIntent && (_navAgent.pathPending || Time.time < _nextPathRequestTime)) return;
+            if (!changedIntent && _navAgent.hasPath && _navAgent.pathStatus == NavMeshPathStatus.PathComplete &&
+                (destination - _pathDestination).sqrMagnitude < PathDestinationToleranceSquared)
+                return;
+
+            _nextPathRequestTime = Time.time + PathRequestInterval;
+            _pathDestination = destination;
+            _navAgent.isStopped = false;
+            _navAgent.SetDestination(destination);
         }
 
         protected virtual void UpdateAttackState()
@@ -230,7 +267,7 @@ namespace Hellfire.AI
             float distToTarget = Vector3.Distance(transform.position, _currentTarget.position);
 
             // Leaving range or losing sight cancels a pending swing through SetState.
-            if (distToTarget > _attackRange * 1.25f || !HasLineOfSightTo(_currentTarget))
+            if (distToTarget > _attackRange || !HasLineOfSightTo(_currentTarget))
             {
                 SetState(EnemyState.Chase);
                 return;
@@ -344,7 +381,8 @@ namespace Hellfire.AI
         protected virtual void HandleDeath(ulong killerId)
         {
             SetState(EnemyState.Dead);
-            PlayDeathFeedbackClientRpc();
+            if (IsSpawned) PlayDeathFeedbackClientRpc();
+            else ShowDeathFeedback();
 
             // Thưởng tiền Linh hồn cho tất cả người chơi còn sống (Mục 17.7)
             if (IsServer && _soulsReward > 0)
@@ -376,7 +414,9 @@ namespace Hellfire.AI
         }
 
         [ClientRpc]
-        private void PlayDeathFeedbackClientRpc()
+        private void PlayDeathFeedbackClientRpc() => ShowDeathFeedback();
+
+        private void ShowDeathFeedback()
         {
             CombatEffects.Emit(transform.position + Vector3.up * .48f, Vector3.up,
                 new Color(.92f, .43f, .18f, .66f));
