@@ -130,12 +130,7 @@ namespace Hellfire.UI
                 _panelRoot.SetActive(true);
             }
 
-            // Mở khóa chuột để người chơi bấm nút (Mục 17.8)
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-
-            // Tắt tạm xoay camera nhìn
-            SetPlayerMovementLookEnabled(false);
+            GameplayHUD.RefreshOverlayCursor();
         }
 
         public void CloseModal()
@@ -148,9 +143,7 @@ namespace Hellfire.UI
                 _panelRoot.SetActive(false);
             }
 
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            SetPlayerMovementLookEnabled(true);
+            GameplayHUD.RefreshOverlayCursor();
 
             _currentStation = null;
         }
@@ -329,15 +322,6 @@ namespace Hellfire.UI
 
             _toastNotificationText.gameObject.SetActive(false);
             _toastCoroutine = null;
-        }
-
-        private void SetPlayerMovementLookEnabled(bool enabled)
-        {
-            var playerMove = FindObjectOfType<PlayerMovement>();
-            if (playerMove != null)
-            {
-                playerMove.SetCursorLock(enabled);
-            }
         }
 
         /// <summary>

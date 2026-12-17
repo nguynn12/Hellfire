@@ -6,7 +6,6 @@
 using System;
 using System.Collections.Generic;
 using Hellfire.Items;
-using Hellfire.Player;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -129,12 +128,7 @@ namespace Hellfire.UI
             _isOpen = true;
             if (_panelRoot != null) _panelRoot.SetActive(true);
 
-            // Mở khóa chuột để người chơi bấm nút
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-
-            // Tắt tạm thời việc xoay camera trên PlayerMovement cục bộ
-            SetPlayerMovementLookEnabled(false);
+            GameplayHUD.RefreshOverlayCursor();
         }
 
         public void SelectChoice(int index)
@@ -144,9 +138,7 @@ namespace Hellfire.UI
             _isOpen = false;
             if (_panelRoot != null) _panelRoot.SetActive(false);
 
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            SetPlayerMovementLookEnabled(true);
+            GameplayHUD.RefreshOverlayCursor();
 
             _onChoiceSelectedCallback?.Invoke(index);
             _onChoiceSelectedCallback = null;
@@ -159,20 +151,9 @@ namespace Hellfire.UI
             _isOpen = false;
             if (_panelRoot != null) _panelRoot.SetActive(false);
 
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            SetPlayerMovementLookEnabled(true);
+            GameplayHUD.RefreshOverlayCursor();
 
             _onChoiceSelectedCallback = null;
-        }
-
-        private void SetPlayerMovementLookEnabled(bool enabled)
-        {
-            var playerMove = PlayerMovement.LocalInstance != null ? PlayerMovement.LocalInstance : FindAnyObjectByType<PlayerMovement>();
-            if (playerMove != null)
-            {
-                playerMove.SetCursorLock(enabled);
-            }
         }
 
         /// <summary>

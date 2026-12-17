@@ -9,6 +9,7 @@ using Hellfire.Dungeon;
 using Hellfire.Networking;
 using Hellfire.Player;
 using Hellfire.Presentation;
+using Hellfire.UI;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -206,8 +207,15 @@ namespace Hellfire.Combat
                 return;
             }
 
+            if (GameplayHUD.BlocksGameplayInputThisFrame)
+            {
+                // Existing reloads keep their gameplay clock while an overlay owns input.
+                HandleReloading(allowInput: false);
+                return;
+            }
+
             HandleWeaponSwitching();
-            HandleReloading();
+            HandleReloading(allowInput: true);
             HandleAttackInput();
         }
 
@@ -286,10 +294,10 @@ namespace Hellfire.Combat
 
         // ================= NẠP ĐẠN LIÊN TỤC KHÔNG GIỚI HẠN (INFINITE RELOAD) =================
 
-        private void HandleReloading()
+        private void HandleReloading(bool allowInput)
         {
             // Bấm R để nạp đạn bất cứ khi nào đạn chưa đầy băng
-            if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
+            if (allowInput && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame && !_isReloading && _currentWeapon != null)
             {
                 if (_currentAmmo < _currentWeapon.MagSize)
                 {
@@ -337,8 +345,7 @@ namespace Hellfire.Combat
 
         private void HandleAttackInput()
         {
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove()) return;
-            if (_currentWeapon == null || _playerCamera == null || Hellfire.UI.GameplayHUD.BlocksGameplayInput) return;
+            if (_currentWeapon == null || _playerCamera == null) return;
 
             bool triggerPressed = false;
             if (Mouse.current != null)

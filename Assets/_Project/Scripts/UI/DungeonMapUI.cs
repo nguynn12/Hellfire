@@ -120,7 +120,7 @@ namespace Hellfire.UI
         public void ToggleMap()
         {
             _isMapOpen = !_isMapOpen;
-            PlayerMovement.LocalInstance?.SetCursorLock(!GameplayHUD.BlocksGameplayInput);
+            GameplayHUD.RefreshOverlayCursor();
 
             if (_mapPanel != null)
             {

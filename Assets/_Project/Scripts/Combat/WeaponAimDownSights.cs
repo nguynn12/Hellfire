@@ -184,7 +184,7 @@ namespace Hellfire.Combat
         private void HandleAimInput()
         {
             var mouse = Mouse.current;
-            if (mouse == null || GameplayHUD.BlocksGameplayInput ||
+            if (mouse == null || GameplayHUD.BlocksGameplayInputThisFrame ||
                 (_playerMovement != null && !GameModeHelper.CanLocalControl(_playerMovement)) ||
                 (_weaponController != null && _weaponController.IsReloading))
             {

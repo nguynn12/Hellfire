@@ -124,7 +124,7 @@ namespace Hellfire.UI
 
             float now = Time.unscaledTime;
             if (player == null || _health == null || _health.IsDowned.Value || _health.IsDead.Value ||
-                GameplayHUD.BlocksGameplayInput || GameManager.Instance?.CanPlayerMove() == false ||
+                GameplayHUD.BlocksPauseOrMapInput || GameManager.Instance?.CanPlayerMove() == false ||
                 (!GameModeHelper.ForceOfflineMode && !player.IsSpawned) ||
                 player.PlayerCamera == null || !player.PlayerCamera.isActiveAndEnabled)
             {
@@ -146,8 +146,7 @@ namespace Hellfire.UI
                 ClearTarget();
             }
 
-            if ((ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
-                (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen))
+            if (GameplayHUD.BlocksGameplayInputThisFrame)
             {
                 ClearTarget();
                 Present(false, 0f, false);

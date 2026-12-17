@@ -10,6 +10,7 @@ using Hellfire.Player;
 using TMPro;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Hellfire.UI
@@ -98,10 +99,43 @@ namespace Hellfire.UI
         private GameObject _pauseSettings;
         private Button _pauseSettingsButton;
         private static GameplayHUD _activeHud;
+        private static int _overlayInputFrame = -1;
         internal static Canvas InteractionCanvas => _activeHud == null ? null : _activeHud.GetComponentInParent<Canvas>();
         public static bool HandlesPause => _activeHud != null;
-        public static bool BlocksGameplayInput => _activeHud != null &&
+        internal static bool BlocksPauseOrMapInput => _activeHud != null &&
             (_activeHud._isPaused || (_activeHud._dungeonMapUI != null && _activeHud._dungeonMapUI.IsMapOpen));
+        public static bool BlocksGameplayInput => BlocksPauseOrMapInput ||
+            (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
+            (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen);
+
+        internal static bool BlocksGameplayInputThisFrame
+        {
+            get
+            {
+                if (BlocksGameplayInput || _overlayInputFrame == Time.frameCount) return true;
+                var keyboard = Keyboard.current;
+                return keyboard != null &&
+                    ((HandlesPause && keyboard.escapeKey.wasPressedThisFrame) ||
+                     (DungeonMapUI.Instance != null && keyboard.tabKey.wasPressedThisFrame));
+            }
+        }
+
+        internal static void RefreshOverlayCursor()
+        {
+            // A click or hotkey that dismisses a panel still belongs to the UI for this frame.
+            _overlayInputFrame = Time.frameCount;
+            bool locked = !BlocksGameplayInput;
+            var player = PlayerMovement.LocalInstance;
+            if (player != null)
+            {
+                player.SetCursorLock(locked);
+            }
+            else
+            {
+                Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+                Cursor.visible = !locked;
+            }
+        }
         private Health _localPlayerHealth;
         private WeaponController _localWeaponController;
         private PlayerBuffManager _localBuffManager;
@@ -1199,9 +1233,7 @@ namespace Hellfire.UI
                 }
             }
 
-            PlayerMovement.LocalInstance?.SetCursorLock(!BlocksGameplayInput);
-            Cursor.lockState = BlocksGameplayInput ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = BlocksGameplayInput;
+            RefreshOverlayCursor();
         }
 
         public void ResumeGame()
@@ -1212,9 +1244,7 @@ namespace Hellfire.UI
                 _pauseMenuPanel.SetActive(false);
             }
 
-            PlayerMovement.LocalInstance?.SetCursorLock(!BlocksGameplayInput);
-            Cursor.lockState = BlocksGameplayInput ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = BlocksGameplayInput;
+            RefreshOverlayCursor();
         }
 
         private void OpenPauseSettings()

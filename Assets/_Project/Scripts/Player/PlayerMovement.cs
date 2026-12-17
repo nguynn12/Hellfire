@@ -5,10 +5,12 @@
 using System.Collections;
 using Hellfire.Combat;
 using Hellfire.Networking;
+using Hellfire.UI;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace Hellfire.Player
 {
@@ -92,6 +94,9 @@ namespace Hellfire.Player
         private float _cameraKickPitch;
         private float _verticalVelocity;
         private bool _isCursorLocked = true;
+        private bool _waitingForGameplay;
+        private ulong _cursorSceneHandle = ulong.MaxValue;
+        private bool _cursorSceneIsMenu;
         private PlayerBuffManager _buffManager;
         private Vector3 _originalCamLocalPos;
         private Coroutine _shakeCoroutine;
@@ -324,15 +329,27 @@ namespace Hellfire.Player
                 return;
             }
 
+            if (IsMenuScene())
+            {
+                _waitingForGameplay = true;
+                if (_isCursorLocked || Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+                    SetCursorLock(false);
+                return;
+            }
+
             var keyboard = Keyboard.current;
-            bool hudHandlesPause = Hellfire.UI.GameplayHUD.HandlesPause;
-            // The HUD handles these edges later in the frame.
-            if (Hellfire.UI.GameplayHUD.BlocksGameplayInput ||
-                (keyboard != null && ((hudHandlesPause && keyboard.escapeKey.wasPressedThisFrame) ||
-                    (Hellfire.UI.DungeonMapUI.Instance != null && keyboard.tabKey.wasPressedThisFrame))))
+            if (GameplayHUD.BlocksGameplayInputThisFrame ||
+                (_health != null && (_health.IsDowned.Value || _health.IsDead.Value)) ||
+                (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove()))
             {
                 ApplyGravityOnly();
                 return;
+            }
+
+            if (_waitingForGameplay)
+            {
+                _waitingForGameplay = false;
+                SetCursorLock(true);
             }
 
             // Click chuột trái vào màn hình Game tự động khóa chuột
@@ -341,21 +358,7 @@ namespace Hellfire.Player
                 SetCursorLock(true);
             }
 
-            if (!hudHandlesPause) HandleCursorToggle(keyboard);
-
-            // Vô hiệu hóa di chuyển khi đang Gục (Downed) hoặc Chết (Dead) theo Mục 3.3 (chỉ check khi đã spawn mạng)
-            if (_health != null && _health.IsSpawned && (_health.IsDowned.Value || _health.IsDead.Value))
-            {
-                ApplyGravityOnly();
-                return;
-            }
-
-            // Kiểm tra trạng thái GameManager trước khi cho phép di chuyển
-            if (GameManager.Instance != null && !GameManager.Instance.CanPlayerMove())
-            {
-                ApplyGravityOnly();
-                return;
-            }
+            if (!GameplayHUD.HandlesPause) HandleCursorToggle(keyboard);
 
             if (_isCursorLocked)
             {
@@ -375,9 +378,26 @@ namespace Hellfire.Player
 
         public void SetCursorLock(bool locked)
         {
+            if (IsMenuScene())
+            {
+                _waitingForGameplay = true;
+                locked = false;
+            }
             _isCursorLocked = locked;
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !locked;
+        }
+
+        private bool IsMenuScene()
+        {
+            var scene = SceneManager.GetActiveScene();
+            ulong handle = scene.handle.GetRawData();
+            if (_cursorSceneHandle != handle)
+            {
+                _cursorSceneHandle = handle;
+                _cursorSceneIsMenu = scene.name is "MainMenu" or "Lobby";
+            }
+            return _cursorSceneIsMenu;
         }
 
         public void SetMouseSensitivity(float newSensitivity)
@@ -547,6 +567,7 @@ namespace Hellfire.Player
 
             transform.position = targetPosition;
             transform.rotation = targetRotation;
+            _verticalVelocity = 0f;
 
             var netTransform = GetComponent<NetworkTransform>();
             if (netTransform != null && netTransform.IsSpawned)
