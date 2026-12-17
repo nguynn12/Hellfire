@@ -7,7 +7,6 @@ using Hellfire.Combat;
 using Hellfire.Player;
 using TMPro;
 using Unity.Collections;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -21,6 +20,8 @@ namespace Hellfire.UI
         [SerializeField] private GameObject _itemPrefab;
 
         private readonly List<TeammateHUDItemSlot> _slots = new List<TeammateHUDItemSlot>();
+        private readonly List<PlayerIdentity> _teammates = new(3);
+        private readonly HashSet<ulong> _teammateOwners = new();
 
         private void Awake()
         {
@@ -32,29 +33,21 @@ namespace Hellfire.UI
 
         private void Start()
         {
-            PlayerIdentity.OnAnyPlayerIdentityChanged += RefreshTeammates;
-            if (NetworkManager.Singleton != null)
-            {
-                NetworkManager.Singleton.OnClientConnectedCallback += HandleClientEvent;
-                NetworkManager.Singleton.OnClientDisconnectCallback += HandleClientEvent;
-            }
+            PlayerIdentity.OnPlayerIdentityAdded += HandleRosterChange;
+            PlayerIdentity.OnPlayerIdentityRemoved += HandleRosterChange;
 
             RefreshTeammates();
         }
 
         private void OnDestroy()
         {
-            PlayerIdentity.OnAnyPlayerIdentityChanged -= RefreshTeammates;
-            if (NetworkManager.Singleton != null)
-            {
-                NetworkManager.Singleton.OnClientConnectedCallback -= HandleClientEvent;
-                NetworkManager.Singleton.OnClientDisconnectCallback -= HandleClientEvent;
-            }
+            PlayerIdentity.OnPlayerIdentityAdded -= HandleRosterChange;
+            PlayerIdentity.OnPlayerIdentityRemoved -= HandleRosterChange;
 
             ClearSlots();
         }
 
-        private void HandleClientEvent(ulong clientId)
+        private void HandleRosterChange(PlayerIdentity identity)
         {
             RefreshTeammates();
         }
@@ -65,29 +58,10 @@ namespace Hellfire.UI
         /// </summary>
         public void RefreshTeammates()
         {
-            var identities = PlayerIdentity.All;
-            var teammates = new List<PlayerIdentity>();
-
-            for (int i = 0; i < identities.Count; i++)
-            {
-                var identity = identities[i];
-                if (identity != null && !identity.IsOwner)
-                {
-                    teammates.Add(identity);
-                }
-            }
-
-            // Ẩn toàn bộ panel khi chơi một mình (0 đồng đội) theo mục 16.2
-            if (teammates.Count == 0)
-            {
-                gameObject.SetActive(false);
-                return;
-            }
-
-            gameObject.SetActive(true);
+            PlayerIdentity.CollectRemoteTeammates(_teammates, _teammateOwners);
 
             // Điều chỉnh số lượng slot trong pool phù hợp với số lượng đồng đội (tối đa 3)
-            int targetCount = Mathf.Min(teammates.Count, 3);
+            int targetCount = Mathf.Min(_teammates.Count, 3);
             while (_slots.Count < targetCount)
             {
                 var slot = CreateSlot();
@@ -99,7 +73,7 @@ namespace Hellfire.UI
                 if (i < targetCount)
                 {
                     _slots[i].gameObject.SetActive(true);
-                    _slots[i].Bind(teammates[i]);
+                    _slots[i].Bind(_teammates[i]);
                 }
                 else
                 {
@@ -107,6 +81,7 @@ namespace Hellfire.UI
                     _slots[i].gameObject.SetActive(false);
                 }
             }
+            gameObject.SetActive(targetCount > 0);
         }
 
         private TeammateHUDItemSlot CreateSlot()

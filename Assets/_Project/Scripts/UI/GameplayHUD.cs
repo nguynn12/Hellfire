@@ -95,6 +95,7 @@ namespace Hellfire.UI
         [SerializeField] private TextMeshProUGUI _gameOverStatsText;
 
         private bool _isPaused;
+        private bool _showingOutcome;
         private GameObject _pauseBox;
         private GameObject _pauseSettings;
         private Button _pauseSettingsButton;
@@ -103,7 +104,8 @@ namespace Hellfire.UI
         internal static Canvas InteractionCanvas => _activeHud == null ? null : _activeHud.GetComponentInParent<Canvas>();
         public static bool HandlesPause => _activeHud != null;
         internal static bool BlocksPauseOrMapInput => _activeHud != null &&
-            (_activeHud._isPaused || (_activeHud._dungeonMapUI != null && _activeHud._dungeonMapUI.IsMapOpen));
+            (_activeHud._isPaused || _activeHud._showingOutcome ||
+                (_activeHud._dungeonMapUI != null ? _activeHud._dungeonMapUI.IsMapOpen : DungeonMapUI.Instance?.IsMapOpen == true));
         public static bool BlocksGameplayInput => BlocksPauseOrMapInput ||
             (ShopModalUI.Instance != null && ShopModalUI.Instance.IsOpen) ||
             (ShrineChoiceModalUI.Instance != null && ShrineChoiceModalUI.Instance.IsOpen);
@@ -124,8 +126,8 @@ namespace Hellfire.UI
         {
             // A click or hotkey that dismisses a panel still belongs to the UI for this frame.
             _overlayInputFrame = Time.frameCount;
-            bool locked = !BlocksGameplayInput;
             var player = PlayerMovement.LocalInstance;
+            bool locked = player != null && !BlocksGameplayInput && GameManager.Instance?.CanPlayerMove() != false;
             if (player != null)
             {
                 player.SetCursorLock(locked);
@@ -137,6 +139,9 @@ namespace Hellfire.UI
             }
         }
         private Health _localPlayerHealth;
+        private NetworkObject _boundPlayer;
+        private PlayerIdentity _localIdentity;
+        private PlayerMovement _localMovement;
         private WeaponController _localWeaponController;
         private PlayerBuffManager _localBuffManager;
         private PlayerStats _localPlayerStats;
@@ -144,14 +149,16 @@ namespace Hellfire.UI
         private Coroutine _hitmarkerCoroutine;
         private Coroutine _buffToastCoroutine;
         private float _lastHeartbeatTime = 0f;
-        private bool _playerInfoInitialized;
 
         private void UpdateSprintStamina()
         {
             if (_staminaText == null || _staminaFill == null) return;
-            var movement = PlayerMovement.LocalInstance;
+            var movement = _localMovement;
+            if (movement == null && GameModeHelper.IsOffline && PlayerMovement.LocalInstance is { } offline &&
+                offline != null && offline.CanReadLocalInput)
+                movement = offline;
             int percent = movement == null ? 100 : Mathf.RoundToInt(movement.StaminaFraction * 100f);
-            bool visible = !_isPaused &&
+            bool visible = movement != null && !_isPaused && !_showingOutcome &&
                 (_localPlayerHealth == null || (!_localPlayerHealth.IsDowned.Value && !_localPlayerHealth.IsDead.Value));
             if (_staminaText.gameObject.activeSelf != visible)
             {
@@ -214,6 +221,11 @@ namespace Hellfire.UI
 
         private void Start()
         {
+            if (_activeHud != null && _activeHud != this)
+            {
+                enabled = false;
+                return;
+            }
             _activeHud = this;
             AutoResolveReferences();
             var root = GetComponentInParent<Canvas>().transform;
@@ -247,15 +259,10 @@ namespace Hellfire.UI
             if (_victoryOverlayPanel != null) _victoryOverlayPanel.SetActive(false);
             if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
 
-            UpdatePlayerInfo();
+            TryBindLocalPlayer();
 
             MatchSummaryManager.OnMatchSummaryReceived += HandleMatchSummaryReceived;
-
-            if (GameManager.Instance != null)
-            {
-                GameManager.Instance.OnGameStateChanged += HandleGameStateChanged;
-                HandleGameStateChanged(GameState.Lobby, GameManager.Instance.CurrentState.Value);
-            }
+            BindGameManager();
         }
 
         private void AutoResolveReferences()
@@ -586,15 +593,14 @@ namespace Hellfire.UI
 
         private void Update()
         {
-            BindFloorLabel();
+            BindGameManager();
             TryBindLocalPlayer();
             UpdateSprintStamina();
-            UpdatePlayerInfo();
             UpdateLowHealthPulse();
 
             // Cập nhật bộ đếm thời gian gục (Downed)
             if (_localPlayerHealth != null && _localPlayerHealth.IsDowned.Value &&
-                (GameManager.Instance == null || GameManager.Instance.CurrentState.Value == GameState.Playing))
+                GameManager.Instance?.CanPlayerMove() != false && !_showingOutcome)
             {
                 if (_downedOverlayPanel != null && !_downedOverlayPanel.activeSelf)
                 {
@@ -664,9 +670,12 @@ namespace Hellfire.UI
                     ShrineChoiceModalUI.Instance.CloseModal();
                     return;
                 }
-                // Chỉ cho phép mở pause menu nếu không ở màn hình kết quả
-                if ((_victoryOverlayPanel == null || !_victoryOverlayPanel.activeSelf) &&
-                    (_gameOverOverlayPanel == null || !_gameOverOverlayPanel.activeSelf))
+                if (DungeonMapUI.Instance?.IsMapOpen == true)
+                {
+                    DungeonMapUI.Instance.CloseMap();
+                    return;
+                }
+                if (!_showingOutcome && GameManager.Instance?.CanPlayerMove() != false)
                 {
                     TogglePauseMenu();
                 }
@@ -675,10 +684,26 @@ namespace Hellfire.UI
 
         private void TryBindLocalPlayer()
         {
-            if (_localPlayerHealth != null && _localWeaponController != null && _localBuffManager != null && _localPlayerWallet != null) return;
-
             var localPlayer = NetworkManager.Singleton?.LocalClient?.PlayerObject;
+            if (localPlayer == null || !localPlayer.IsSpawned || !localPlayer.IsOwner) localPlayer = null;
+            if (ReferenceEquals(_boundPlayer, localPlayer)) return;
+            if (!ReferenceEquals(_boundPlayer, null))
+            {
+                ShopModalUI.Instance?.CloseModal();
+                ShrineChoiceModalUI.Instance?.CloseModal();
+            }
+            UnbindLocalPlayer();
+            _boundPlayer = localPlayer;
+            ResetLocalPresentation();
             if (localPlayer == null) return;
+
+            _localMovement = localPlayer.GetComponent<PlayerMovement>();
+            _localIdentity = localPlayer.GetComponent<PlayerIdentity>();
+            if (_localIdentity != null)
+            {
+                _localIdentity.PlayerName.OnValueChanged += HandleLocalNameChanged;
+                UpdatePlayerInfo();
+            }
 
             if (_localPlayerHealth == null)
             {
@@ -687,9 +712,9 @@ namespace Hellfire.UI
                 {
                     _localPlayerHealth.OnHealthChanged += HandleHealthChanged;
                     _localPlayerHealth.OnDownedStateChanged += HandleDownedChanged;
-                    _localPlayerHealth.OnDamageTaken += HandleDamageTaken;
                     _localPlayerHealth.OnPlayerAttackedBy += HandlePlayerAttacked;
                     HandleHealthChanged(_localPlayerHealth.CurrentHealth.Value, _localPlayerHealth.MaxHealth);
+                    HandleDownedChanged(_localPlayerHealth.IsDowned.Value);
                 }
             }
 
@@ -709,6 +734,7 @@ namespace Hellfire.UI
                         HandleWeaponChanged(_localWeaponController.CurrentWeaponData.WeaponName);
                         HandleAmmoChanged(_localWeaponController.CurrentAmmo, _localWeaponController.CurrentWeaponData.MagSize);
                     }
+                    HandleReloadStateChanged(_localWeaponController.IsReloading);
                 }
             }
 
@@ -796,6 +822,18 @@ namespace Hellfire.UI
         private void HandleGameStateChanged(GameState prev, GameState next)
         {
             bool isHost = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+            bool outcome = next is GameState.Victory or GameState.GameOver;
+            bool wasShowingOutcome = _showingOutcome;
+            _showingOutcome = outcome;
+            if (outcome || next is GameState.Lobby or GameState.Generating)
+            {
+                ClosePauseSettings();
+                _isPaused = false;
+                if (_pauseMenuPanel != null) _pauseMenuPanel.SetActive(false);
+                ShopModalUI.Instance?.CloseModal();
+                ShrineChoiceModalUI.Instance?.CloseModal();
+                DungeonMapUI.Instance?.CloseMap();
+            }
 
             if (next == GameState.Victory)
             {
@@ -805,9 +843,6 @@ namespace Hellfire.UI
                 if (_victoryReturnButton != null) _victoryReturnButton.gameObject.SetActive(isHost);
                 if (_victoryWaitingText != null) _victoryWaitingText.gameObject.SetActive(!isHost);
                 if (isHost) InfernalTheme.Focus(_victoryReturnButton);
-
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
             }
             else if (next == GameState.GameOver)
             {
@@ -817,15 +852,15 @@ namespace Hellfire.UI
                 if (_gameOverReturnButton != null) _gameOverReturnButton.gameObject.SetActive(isHost);
                 if (_gameOverWaitingText != null) _gameOverWaitingText.gameObject.SetActive(!isHost);
                 if (isHost) InfernalTheme.Focus(_gameOverReturnButton);
-
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
             }
             else
             {
                 if (_victoryOverlayPanel != null) _victoryOverlayPanel.SetActive(false);
                 if (_gameOverOverlayPanel != null) _gameOverOverlayPanel.SetActive(false);
             }
+            if (outcome || wasShowingOutcome || next is GameState.Lobby or GameState.Generating ||
+                prev == GameState.Generating)
+                RefreshOverlayCursor();
         }
 
         private void ShowOutcomePanel(GameObject panel)
@@ -845,16 +880,22 @@ namespace Hellfire.UI
             }
         }
 
-        private void BindFloorLabel()
+        private void BindGameManager()
         {
             var manager = GameManager.Instance;
             if (_floorGameManager == manager) return;
-            if (_floorGameManager != null) _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
+            if (_floorGameManager != null)
+            {
+                _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
+                _floorGameManager.OnGameStateChanged -= HandleGameStateChanged;
+            }
             _floorGameManager = manager;
             if (_floorGameManager != null)
             {
                 _floorGameManager.CurrentFloor.OnValueChanged += UpdateFloorLabel;
+                _floorGameManager.OnGameStateChanged += HandleGameStateChanged;
                 UpdateFloorLabel(0, _floorGameManager.CurrentFloor.Value);
+                HandleGameStateChanged(GameState.Lobby, _floorGameManager.CurrentState.Value);
             }
         }
 
@@ -868,16 +909,27 @@ namespace Hellfire.UI
             if (_damageVignetteSprite != null) Destroy(_damageVignetteSprite);
             if (_damageVignetteMask != null) Destroy(_damageVignetteMask);
             if (_activeHud == this) _activeHud = null;
-            if (_floorGameManager != null) _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
-            if (_localPlayerHealth != null)
+            if (_floorGameManager != null)
+            {
+                _floorGameManager.CurrentFloor.OnValueChanged -= UpdateFloorLabel;
+                _floorGameManager.OnGameStateChanged -= HandleGameStateChanged;
+            }
+            UnbindLocalPlayer();
+            MatchSummaryManager.OnMatchSummaryReceived -= HandleMatchSummaryReceived;
+        }
+
+        private void UnbindLocalPlayer()
+        {
+            if (!ReferenceEquals(_localIdentity, null))
+                _localIdentity.PlayerName.OnValueChanged -= HandleLocalNameChanged;
+            if (!ReferenceEquals(_localPlayerHealth, null))
             {
                 _localPlayerHealth.OnHealthChanged -= HandleHealthChanged;
                 _localPlayerHealth.OnDownedStateChanged -= HandleDownedChanged;
-                _localPlayerHealth.OnDamageTaken -= HandleDamageTaken;
                 _localPlayerHealth.OnPlayerAttackedBy -= HandlePlayerAttacked;
             }
 
-            if (_localWeaponController != null)
+            if (!ReferenceEquals(_localWeaponController, null))
             {
                 _localWeaponController.OnAmmoChanged -= HandleAmmoChanged;
                 _localWeaponController.OnWeaponChanged -= HandleWeaponChanged;
@@ -886,27 +938,52 @@ namespace Hellfire.UI
                 _localWeaponController.OnKillConfirmed -= ShowKillConfirmation;
             }
 
-            if (_localBuffManager != null)
+            if (!ReferenceEquals(_localBuffManager, null))
             {
                 _localBuffManager.OnPowerUpApplied -= HandlePowerUpApplied;
             }
 
-            if (_localPlayerStats != null)
+            if (!ReferenceEquals(_localPlayerStats, null))
             {
                 _localPlayerStats.OnStatsChanged -= HandlePlayerStatsChanged;
             }
 
-            if (_localPlayerWallet != null)
+            if (!ReferenceEquals(_localPlayerWallet, null))
             {
                 _localPlayerWallet.OnSoulsChanged -= HandleSoulsChanged;
             }
 
-            if (GameManager.Instance != null)
-            {
-                GameManager.Instance.OnGameStateChanged -= HandleGameStateChanged;
-            }
+            _boundPlayer = null;
+            _localIdentity = null;
+            _localMovement = null;
+            _localPlayerHealth = null;
+            _localWeaponController = null;
+            _localBuffManager = null;
+            _localPlayerStats = null;
+            _localPlayerWallet = null;
+        }
 
-            MatchSummaryManager.OnMatchSummaryReceived -= HandleMatchSummaryReceived;
+        private void ResetLocalPresentation()
+        {
+            HandleHealthChanged(0, 0);
+            HandlePlayerStatsChanged(0, 0, 1);
+            HandleSoulsChanged(0);
+            HandleWeaponChanged(string.Empty);
+            HandleAmmoChanged(0, 0);
+            HandleReloadStateChanged(false);
+            HandleDownedChanged(false);
+            if (_playerInfoText != null) _playerInfoText.text = string.Empty;
+            if (_hitmarkerCoroutine != null) StopCoroutine(_hitmarkerCoroutine);
+            if (_buffToastCoroutine != null) StopCoroutine(_buffToastCoroutine);
+            if (_damageVignetteCoroutine != null) StopCoroutine(_damageVignetteCoroutine);
+            _hitmarkerCoroutine = _buffToastCoroutine = _damageVignetteCoroutine = null;
+            if (_hitmarkerImage != null) _hitmarkerImage.gameObject.SetActive(false);
+            if (_killConfirmText != null) _killConfirmText.gameObject.SetActive(false);
+            if (_buffToastText != null) _buffToastText.gameObject.SetActive(false);
+            if (_damageIndicatorArrow != null) _damageIndicatorArrow.gameObject.SetActive(false);
+            SetDamageVignette(0f);
+            _lastStaminaPercent = _lastShieldTenths = _lastDownedSeconds = -1;
+            _lastHeartbeatTime = 0f;
         }
 
         private void HandleMatchSummaryReceived(PlayerMatchStats[] stats, float duration)
@@ -975,13 +1052,6 @@ namespace Hellfire.UI
             {
                 _healthText.text = $"HP: {Mathf.RoundToInt(current)} / {Mathf.RoundToInt(max)}";
             }
-        }
-
-        private void HandleDamageTaken(float damage, HitboxType hitbox, ulong attackerId)
-        {
-            int roundedDamage = Mathf.RoundToInt(damage);
-            // Sát thương luôn được làm tròn thành số nguyên (Mục I.3 & II.5)
-            Debug.Log($"[GameplayHUD] Nhận {roundedDamage} sát thương vào {hitbox}.");
         }
 
         private void HandleDownedChanged(bool isDowned)
@@ -1221,6 +1291,7 @@ namespace Hellfire.UI
 
         public void TogglePauseMenu()
         {
+            if (!_isPaused && (BlocksGameplayInput || GameManager.Instance?.CanPlayerMove() == false)) return;
             _isPaused = !_isPaused;
 
             if (_pauseMenuPanel != null)
@@ -1276,15 +1347,14 @@ namespace Hellfire.UI
             }
         }
 
+        private void HandleLocalNameChanged(Unity.Collections.FixedString32Bytes _, Unity.Collections.FixedString32Bytes __)
+            => UpdatePlayerInfo();
+
         private void UpdatePlayerInfo()
         {
-            if (_playerInfoInitialized || _playerInfoText == null || NetworkManager.Singleton?.LocalClient?.PlayerObject == null) return;
-            var network = NetworkManager.Singleton;
-            var identity = network.LocalClient.PlayerObject.GetComponent<PlayerIdentity>();
-            if (identity == null) return;
-            var name = InfernalTheme.DisplayName(identity.PlayerName.Value.ToString());
-            _playerInfoText.text = name + (network.IsServer ? "  |  Host" : "");
-            _playerInfoInitialized = true;
+            if (_localIdentity == null || _playerInfoText == null) return;
+            var name = InfernalTheme.DisplayName(_localIdentity.PlayerName.Value.ToString());
+            _playerInfoText.text = name + (_localIdentity.IsServer ? "  |  Host" : "");
         }
 
         private GameObject FindInHierarchy(Transform parent, string targetName)
