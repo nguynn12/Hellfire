@@ -83,6 +83,7 @@ GameObject:
   - component: {fileID: 3174899161461298684}
   - component: {fileID: 2276031379026507545}
   - component: {fileID: 2617805552915421380}
+  - component: {fileID: 2757753262200702490}
   m_Layer: 0
   m_Name: EnemyRangedZombie
   m_TagString: Untagged
@@ -107,6 +108,7 @@ Transform:
   - {fileID: 1540666493206699063}
   - {fileID: 6281152879366775936}
   - {fileID: 1531414653490272524}
+  - {fileID: 5854757410784904253}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &3071592719776251634
@@ -267,7 +269,9 @@ MonoBehaviour:
   _targetSearchInterval: 0.5
   _soulsReward: 8
   _meshRoot: {fileID: 0}
-  _renderers: []
+  _renderers:
+  - {fileID: 8671371061336536469}
+  _shotOrigin: {fileID: 2085237513117080166}
   _minComfortDistance: 10
   _maxCombatDistance: 20
   _chargeDuration: 0.45
@@ -292,7 +296,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &6281152879366775936
 RectTransform:
   m_ObjectHideFlags: 0
@@ -473,7 +477,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1540666493206699063
 Transform:
   m_ObjectHideFlags: 0
@@ -667,7 +671,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2783302765812886710
 Transform:
   m_ObjectHideFlags: 0
@@ -808,3 +812,120 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.HitboxIdentifier
   _hitboxType: 2
   _damageableTarget: {fileID: 3174899161461298684}
+--- !u!114 &2757753262200702490
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 708636117460699387}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 959af9e8b5b4499caf17a83595e26050, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Presentation.CharacterAnimationPresentation
+  _rig: {fileID: 549555758179966535}
+  _referenceSpeed: 3.5
+  _locomotionDamping: 0.1
+  _impFootPlantSkin: {fileID: 0}
+--- !u!1001 &6254092117184275414
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 4546716883779769268}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_Name
+      value: Ranged Zombie Visual
+      objectReference: {fileID: 0}
+    - target: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_AABB.m_Extent.x
+      value: 1.1633563
+      objectReference: {fileID: 0}
+    - target: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_AABB.m_Extent.y
+      value: 1.3859695
+      objectReference: {fileID: 0}
+    - target: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_AABB.m_Extent.z
+      value: 1.176239
+      objectReference: {fileID: 0}
+    - target: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value:
+      objectReference: {fileID: 2100000, guid: 4cc681ee6343474d9120c52bbe023420, type: 2}
+    - target: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: 'm_Materials.Array.data[1]'
+      value:
+      objectReference: {fileID: 2100000, guid: d96957703b764e8ebf9dc4eff0deae9c, type: 2}
+    - target: {fileID: 5866666021909216657, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+      propertyPath: m_Controller
+      value:
+      objectReference: {fileID: 9100000, guid: 3515dca90985e465ab4794ec796b6961, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+--- !u!95 &549555758179966535 stripped
+Animator:
+  m_CorrespondingSourceObject: {fileID: 5866666021909216657, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+  m_PrefabInstance: {fileID: 6254092117184275414}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &2085237513117080166 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -3874573572332619344, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+  m_PrefabInstance: {fileID: 6254092117184275414}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &5854757410784904253 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+  m_PrefabInstance: {fileID: 6254092117184275414}
+  m_PrefabAsset: {fileID: 0}
+--- !u!137 &8671371061336536469 stripped
+SkinnedMeshRenderer:
+  m_CorrespondingSourceObject: {fileID: 3358587651048740419, guid: 3fa04df8b25ed4916bd9139fbb1584ad, type: 3}
+  m_PrefabInstance: {fileID: 6254092117184275414}
+  m_PrefabAsset: {fileID: 0}
