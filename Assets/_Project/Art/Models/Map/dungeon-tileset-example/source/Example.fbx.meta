@@ -3,7 +3,37 @@ guid: 8ac65e374333cb543a8c37f9e01b78ae
 ModelImporter:
   serializedVersion: 24501
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Archway_Mat
+    second: {fileID: 2100000, guid: 0f6317e40b125f44fb55348187c1c80e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Floor_A_Mat
+    second: {fileID: 2100000, guid: e9a81fed04623bb4e88a4e0991b41eab, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Floor_B_Mat
+    second: {fileID: 2100000, guid: e9b5e3345e147824e9ba1f55718ccc62, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Misc_Mat
+    second: {fileID: 2100000, guid: d5d2cd4acf148ac4d8b668c573b7ab63, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Roof_Mat
+    second: {fileID: 2100000, guid: 87a78e0305eead443bf8e21d79d151d7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Wall_Mat
+    second: {fileID: 2100000, guid: 1e7a692c38097944aae6e631472120e1, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
