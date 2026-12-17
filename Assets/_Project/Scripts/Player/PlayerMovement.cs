@@ -103,6 +103,9 @@ namespace Hellfire.Player
         private float _stamina;
         private float _staminaRecoveryAt;
         private bool _staminaExhausted;
+        private bool _wasNetworkSpawned;
+
+        internal bool CanReadLocalInput => IsSpawned ? IsOwner : !_wasNetworkSpawned && GameModeHelper.IsOffline;
 
         private void Reset()
         {
@@ -166,6 +169,7 @@ namespace Hellfire.Player
 
         public override void OnNetworkSpawn()
         {
+            _wasNetworkSpawned = true;
             AutoResolveReferences();
             if (IsOwner)
             {
@@ -194,7 +198,7 @@ namespace Hellfire.Player
         private void ApplyModeSettings()
         {
             // Cho phép điều khiển nếu: GameModeHelper cho phép hoặc IsOwner
-            bool canControlLocally = GameModeHelper.CanLocalControl(this);
+            bool canControlLocally = CanReadLocalInput;
 
             if (canControlLocally)
             {
@@ -307,15 +311,14 @@ namespace Hellfire.Player
 
         public override void OnNetworkDespawn()
         {
-            GameSettings.OnFOVChanged -= HandleFOVChanged;
-            if (LocalInstance == this) LocalInstance = null;
+            SetupRemotePlayer();
             base.OnNetworkDespawn();
         }
 
 
         private void HandleFOVChanged(float newFov)
         {
-            if (_playerCamera != null && GameModeHelper.CanLocalControl(this))
+            if (_playerCamera != null && CanReadLocalInput)
             {
                 _playerCamera.fieldOfView = newFov;
             }
@@ -324,7 +327,7 @@ namespace Hellfire.Player
         private void Update()
         {
             IsSprinting = false;
-            if (!GameModeHelper.CanLocalControl(this))
+            if (!CanReadLocalInput)
             {
                 return;
             }
@@ -558,12 +561,10 @@ namespace Hellfire.Player
         [ClientRpc]
         public void TeleportOwnerClientRpc(Vector3 targetPosition, Quaternion targetRotation, ClientRpcParams clientRpcParams = default)
         {
-            if (!IsOwner && !GameModeHelper.IsOffline) return;
+            if (!CanReadLocalInput) return;
 
-            if (_characterController != null)
-            {
-                _characterController.enabled = false;
-            }
+            bool restoreController = _characterController != null && _characterController.enabled;
+            if (restoreController) _characterController.enabled = false;
 
             transform.position = targetPosition;
             transform.rotation = targetRotation;
@@ -575,10 +576,7 @@ namespace Hellfire.Player
                 netTransform.Teleport(targetPosition, targetRotation, transform.localScale);
             }
 
-            if (_characterController != null)
-            {
-                _characterController.enabled = true;
-            }
+            if (restoreController) _characterController.enabled = true;
         }
 
         public void TriggerScreenShake(float duration = 0.5f, float intensity = 0.25f)

@@ -74,6 +74,7 @@ namespace Hellfire.Combat
         private int _currentAmmo;
         private float _nextFireTime;
         private bool _isReloading;
+        private bool _requireFireRelease;
         private float _reloadTimer;
         private float _activeReloadDuration;
         private int _currentWeaponIndex = 0;
@@ -209,6 +210,7 @@ namespace Hellfire.Combat
 
             if (GameplayHUD.BlocksGameplayInputThisFrame)
             {
+                _requireFireRelease = Mouse.current?.leftButton.isPressed == true;
                 // Existing reloads keep their gameplay clock while an overlay owns input.
                 HandleReloading(allowInput: false);
                 return;
@@ -345,6 +347,12 @@ namespace Hellfire.Combat
 
         private void HandleAttackInput()
         {
+            if (_requireFireRelease)
+            {
+                if (Mouse.current?.leftButton.isPressed == true) return;
+                _requireFireRelease = false;
+            }
+
             if (_currentWeapon == null || _playerCamera == null) return;
 
             bool triggerPressed = false;
