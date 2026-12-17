@@ -312,15 +312,11 @@ namespace Hellfire.UI
 
         private GameObject _aboutPanel;
         private Button _aboutButton, _teamBack;
-        private GameObject _advisor;
-        private Text _teamHeading;
+        private TMP_Text _aboutHeading;
 
         private void ShowTeam(bool ending)
         {
-            _advisor.SetActive(ending);
-            _teamHeading.text = ending ? "SINH VIÊN THỰC HIỆN" : "THÀNH VIÊN NHÓM";
-            InfernalTheme.Place(_aboutPanel.transform, new Vector2(.5f,.5f), 0, 0, 780, ending ? 720 : 570);
-            InfernalTheme.Place(_teamBack.transform, new Vector2(.5f,.5f), 0, ending ? -292 : -200, 230, 50);
+            _aboutHeading.text = ending ? "CAMPAIGN COMPLETE  ·  GROUP 09" : "DEVELOPMENT TEAM  ·  GROUP 09";
             SetPanelActive(_aboutPanel);
             InfernalTheme.Focus(_teamBack);
         }
@@ -328,61 +324,46 @@ namespace Hellfire.UI
         private void BuildAbout()
         {
             var center = new Vector2(.5f, .5f);
-            Button ActionButton(Transform parent, string id, string caption, float x, float y, float width)
-            {
-                var button = Instantiate(_mainSettingsButton, parent);
-                button.name = id;
-                button.onClick = new Button.ButtonClickedEvent();
-                button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
-                button.GetComponentInChildren<TMP_Text>(true).text = caption;
-                InfernalTheme.Place(button.transform, center, x, y, width, 50);
-                return button;
-            }
-
-            _aboutButton = ActionButton(_mainPanel.transform, "AboutButton", "ABOUT", -526, -317, 462);
-            _aboutPanel = new GameObject("AboutPanel", typeof(RectTransform), typeof(Image));
-            var panel = _aboutPanel.transform;
-            panel.SetParent(_mainPanel.transform.parent, false);
-            InfernalTheme.Place(panel, center, 0, 0, 780, 570);
-            InfernalTheme.Paint(panel, "Panel", Color.white);
-            InfernalTheme.Ornament(panel, "Sigil", center, 0, 220, 52, 52);
-            var title = InfernalTheme.Label(panel, "Title", "HELLFIRE", 0, 158, 640, 72, 56);
-            InfernalTheme.Display(title);
-            var font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Noto Sans", "Arial", "DejaVu Sans" }, 30);
-            Text Caption(Transform parent, string id, string value, float x, float y, float width, int size, Color color)
-            {
-                var label = new GameObject(id, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-                label.transform.SetParent(parent, false);
-                InfernalTheme.Place(label.transform, center, x, y, width, 52);
-                label.font = font;
-                label.fontSize = size;
-                label.color = color;
-                label.alignment = TextAnchor.MiddleCenter;
-                label.raycastTarget = false;
-                label.text = value;
-                return label;
-            }
-
-            _teamHeading = Caption(panel, "Team", "", 0, 98, 600, 24, InfernalTheme.Gold);
-            InfernalTheme.Rule(panel, 0, 66, 558);
-            void Member(string number, string fullName, float y)
-            {
-                Caption(panel, "ID" + number, number, -195, y, 160, 28, InfernalTheme.Ember).alignment = TextAnchor.MiddleLeft;
-                Caption(panel, "Name" + number, fullName, 98, y, 390, 29, InfernalTheme.Bone).alignment = TextAnchor.MiddleLeft;
-            }
-            Member("2312704", "Tạ Nhật Nguyên", 28);
-            Member("2312687", "Võ Hùng Mạnh", -35);
-            Member("2312719", "Trần Ngọc Bảo Phước", -98);
-            InfernalTheme.Rule(panel, 0, -138, 558);
-            _advisor = new GameObject("EndingCredits", typeof(RectTransform));
-            _advisor.transform.SetParent(panel, false);
-            InfernalTheme.Place(_advisor.transform, center, 0, 0, 700, 650);
-            Caption(_advisor.transform, "Complete", "HOÀN THÀNH CHIẾN DỊCH", 0, 288, 620, 24, InfernalTheme.Ember);
-            Caption(_advisor.transform, "AdvisorRole", "Giảng viên hướng dẫn", 0, -174, 600, 24, InfernalTheme.Gold);
-            Caption(_advisor.transform, "Advisor", "ThS. Thái Duy Quý", 0, -219, 600, 32, InfernalTheme.Bone);
-            _teamBack = ActionButton(panel, "AboutBackButton", "BACK", 0, -200, 230);
-            _teamBack.onClick.AddListener(CloseAbout);
+            _aboutButton = Instantiate(_mainSettingsButton, _mainPanel.transform);
+            _aboutButton.name = "AboutButton";
+            _aboutButton.onClick = new Button.ButtonClickedEvent();
+            _aboutButton.GetComponentInChildren<TMP_Text>(true).text = "ABOUT";
+            InfernalTheme.Place(_aboutButton.transform, center, -526, -317, 462, 50);
             _aboutButton.onClick.AddListener(() => ShowTeam(false));
+
+            var panel = InfernalTheme.Modal(_mainPanel.transform.parent, "AboutPanel", 850, 690);
+            _aboutPanel = panel.gameObject;
+            InfernalTheme.Display(InfernalTheme.Label(panel, "Title", "HELLFIRE", 0, 270, 750, 64, 55));
+            InfernalTheme.Label(panel, "Genre", "3D CO-OP FPS ROGUELITE", 0, 215, 750, 38, 24);
+            _aboutHeading = InfernalTheme.Label(panel, "Team", "DEVELOPMENT TEAM  ·  GROUP 09", 0, 147, 750, 40, 28);
+
+            var fontSource = Resources.Load<Font>("Infernal/Fonts/Cinzel-Regular");
+            var fallbackSource = Resources.Load<Font>("Expedition/AboutNames");
+            var fallback = fallbackSource ? TMP_FontAsset.CreateFontAsset(fallbackSource) : null;
+            var namesFont = fontSource ? TMP_FontAsset.CreateFontAsset(fontSource) : fallback;
+            if (namesFont && fallback && namesFont != fallback)
+                namesFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { fallback };
+
+            void Name(string value, float y)
+            {
+                var label = InfernalTheme.Label(panel, "Name", value, 0, y, 750, 40, 27);
+                if (!namesFont || !namesFont.material) return;
+                label.font = namesFont;
+                label.fontSharedMaterial = namesFont.material;
+                foreach (char character in value)
+                    if (!namesFont.HasCharacter(character, true, true))
+                        Debug.LogWarning($"[About] Missing glyph U+{(int)character:X4}.");
+            }
+
+            Name("2312704 — Tạ Nhật Nguyên", 87);
+            Name("2312687 — Võ Hùng Mạnh", 45);
+            Name("2312719 — Trần Ngọc Bảo Phước", 3);
+            InfernalTheme.Label(panel, "Supervisor", "SUPERVISOR", 0, -56, 750, 34, 24);
+            Name("ThS. Thái Duy Quý", -100);
+            InfernalTheme.Label(panel, "Faculty", "FACULTY OF INFORMATION TECHNOLOGY", 0, -153, 750, 36, 22);
+            InfernalTheme.Label(panel, "University", "DALAT UNIVERSITY", 0, -197, 750, 36, 23);
+            _teamBack = InfernalTheme.ActionButton(panel, "AboutBackButton", "BACK", 0, -266, 230, 50, true);
+            _teamBack.onClick.AddListener(CloseAbout);
             _aboutPanel.SetActive(false);
         }
 

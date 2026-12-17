@@ -41,6 +41,7 @@ namespace Hellfire.Networking
         [SerializeField] private string _gameplaySceneName = "Gameplay";
 
         public string LobbySceneName => _lobbySceneName;
+        public const int IndependentProcedural = 4;
         public NetworkVariable<int> SelectedFloor = new NetworkVariable<int>(1);
         public readonly NetworkVariable<bool> LanCampaign = new();
         public bool NextChapter => LanCampaign.Value && CurrentState.Value == GameState.Victory && SelectedFloor.Value < 3;
@@ -64,7 +65,13 @@ namespace Hellfire.Networking
                 MineTarget.Value = ulong.MaxValue;
         }
         public NetworkVariable<int> MineGates = new NetworkVariable<int>();
-        public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value == 3 ? Expedition.Fortress : SelectedFloor.Value == 1 ? Expedition.CoopMine : Expedition.Lava);
+        public string GameplaySceneName => Expedition.PlayScene(SelectedFloor.Value switch
+        {
+            1 => Expedition.CoopMine,
+            3 => Expedition.Fortress,
+            IndependentProcedural => _gameplaySceneName,
+            _ => Expedition.Lava
+        });
 
         public NetworkVariable<FixedString128Bytes> RoomDisplayName { get; } = new();
 
@@ -154,6 +161,11 @@ namespace Hellfire.Networking
         public void BeginIntro(Action loadMap)
         {
             if (!IsServer || !IsSpawned || IntroRunning || CurrentState.Value!=GameState.Lobby) return;
+            if (Expedition.Stage == 0 && SelectedFloor.Value == IndependentProcedural)
+            {
+                loadMap();
+                return;
+            }
             afterIntro=loadMap;
             introPending.Clear();
             foreach (var id in NetworkManager.ConnectedClientsIds) introPending.Add(id);
