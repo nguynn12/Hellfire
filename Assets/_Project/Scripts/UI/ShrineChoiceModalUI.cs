@@ -107,11 +107,6 @@ namespace Hellfire.UI
             bool managed = _managedByHudRoot || GetComponentInParent<UIHudRoot>() != null;
             _managedByHudRoot = managed;
 
-            if (!managed && Instance != null && Instance != this)
-            {
-                Destroy(gameObject);
-                return;
-            }
             if (Instance == null)
             {
                 Instance = this;

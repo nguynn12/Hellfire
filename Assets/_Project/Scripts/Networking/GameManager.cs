@@ -341,13 +341,17 @@ namespace Hellfire.Networking
             if (scene != Expedition.Fortress) return;
             StopWaitingForCitadel();
             if (!IsServer || CurrentState.Value != GameState.Generating) return;
+            var marker = SceneManager.GetSceneByName(scene).GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                .FirstOrDefault(t => t.name == "PlayerSpawnPoint");
+            var origin = marker ? marker.position : new Vector3(7.87f, .12f, -3.24f);
             int index = 0;
             foreach (var client in NetworkManager.ConnectedClientsList)
             {
                 if (!client.PlayerObject || !loaded.Contains(client.ClientId)) continue;
                 var movement = client.PlayerObject.GetComponent<Hellfire.Player.PlayerMovement>();
                 if (!movement) continue;
-                var position = new Vector3(7.87f + (index % 2) * 1.15f, .12f, -3.24f + index / 2 * 1.25f);
+                var position = origin + new Vector3((index % 2) * 1.15f, 0f, index / 2 * 1.25f);
                 movement.TeleportOwnerClientRpc(position, Quaternion.identity, new ClientRpcParams {
                     Send = new ClientRpcSendParams { TargetClientIds = new[] { client.ClientId } }
                 });

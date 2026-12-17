@@ -153,17 +153,6 @@ namespace Hellfire.Items
                 GenerateOptions();
             }
 
-            // Đảm bảo có UI modal trong scene (ưu tiên UIHudRoot sẵn có)
-            if (UIHudRoot.Instance == null && ShrineChoiceModalUI.Instance == null)
-            {
-                var existingUI = FindAnyObjectByType<ShrineChoiceModalUI>(FindObjectsInactive.Include);
-                if (existingUI == null)
-                {
-                    var uiObj = new GameObject("ShrineChoiceModalUI");
-                    uiObj.AddComponent<ShrineChoiceModalUI>();
-                }
-            }
-
             ApplyGlowVisuals();
         }
 
