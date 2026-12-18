@@ -204,7 +204,7 @@ namespace Hellfire.Items
             if (isServerAuthorized)
             {
                 _netPickupType.Value = (int)ItemPickupType.Weapon;
-                _netItemId.Value = data != null ? data.WeaponId : string.Empty;
+                _netItemId.Value = data != null ? data.NetworkKey : string.Empty;
                 _netAmmoInMag.Value = finalMag;
                 _netReserveAmmo.Value = finalReserve;
             }
@@ -228,10 +228,10 @@ namespace Hellfire.Items
             else
             {
                 _powerUpData = null;
-                if (_weaponDatabase != null)
-                {
+                if (WeaponData.IsVariantKey(id))
+                    _weaponData = WeaponData.ResolveVariantKey(id);
+                else if (_weaponDatabase != null)
                     _weaponData = _weaponDatabase.Find(w => w != null && w.WeaponId == id);
-                }
             }
         }
 

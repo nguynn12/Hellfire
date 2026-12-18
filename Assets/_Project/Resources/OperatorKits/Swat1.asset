@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
   _weaponName: Shotgun
   _weaponId: shotgun
+  _networkVariantResource: OperatorKits/Swat1
   _weaponIcon: {fileID: 0}
   _weaponType: 0
   _baseDamage: 10
@@ -44,7 +45,9 @@ MonoBehaviour:
   _viewmodelOffset: {x: 0, y: -0.05, z: 0.15}
   _viewmodelRotation: {x: 0, y: 0, z: 0}
   _hasAds: 1
-  _adsOffset: {x: -0.25, y: 0.05, z: 0.05}
+  _adsOffset: {x: 0, y: -0.104, z: 0.55}
+  _operatorMuzzlePosition: {x: 0, y: 0.0339, z: 0.3863}
+  _adsRotation: {x: 1.7, y: 0, z: 0}
   _adsFov: 65
   _adsSpreadMultiplier: 0.35
   _kickbackForce: 0.12

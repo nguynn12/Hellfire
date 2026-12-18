@@ -73,15 +73,17 @@ namespace Hellfire.Networking
             var game = GameManager.Instance;
             if (!_client)
             {
-                string[] expected = { Expedition.CoopMine, Expedition.Lava, Expedition.Fortress, "Gameplay" };
+                string[] expected = { Expedition.CoopMine, Expedition.Lava, Expedition.Fortress };
                 for (int floor = 1; floor <= expected.Length; floor++)
                 {
                     if (game.SelectedFloor.Value != floor || game.GameplaySceneName != expected[floor - 1])
                     { Fail("campaign/independent routing"); yield break; }
                     Click("SelectFloor");
                 }
-                for (int floor = 1; floor < _selection; floor++) Click("SelectFloor");
-                Debug.Log("[TEAM SMOKE] PASS campaign route Mine / Floor02 / Floor4 and independent Gameplay");
+                if (_selection == GameManager.IndependentProcedural)
+                    game.SelectedFloor.Value = _selection; // QA-only entry to the preserved procedural scene.
+                else for (int floor = 1; floor < _selection; floor++) Click("SelectFloor");
+                Debug.Log("[TEAM SMOKE] PASS visible campaign route Mine / Floor02 / Floor4");
                 Click("Operator1");
                 yield return Wait(() => GameObject.Find("ConfirmOperator"), "operator selection");
                 yield return Shot("Operator");

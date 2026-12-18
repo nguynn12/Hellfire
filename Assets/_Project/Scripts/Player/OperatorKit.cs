@@ -105,13 +105,21 @@ namespace Hellfire.Combat
         internal bool SkillBlocked => IsAttackInputBlocked();
         internal static void AlignOperatorModel(GameObject instance, string id)
         {
-            if ((id=="shotgun" || id=="smg") && instance.transform.Find("Model_Mesh") is Transform model)
-                model.localRotation=Quaternion.Euler(0,id=="smg"?90:0,0);
+            if ((id == "shotgun" || id == "smg") && instance.transform.Find("Model_Mesh") is Transform model)
+                model.localRotation = Quaternion.Euler(0, id == "smg" ? 90 : 0, 0);
+        }
+
+        internal static void AlignOperatorModel(GameObject instance, WeaponData data)
+        {
+            AlignOperatorModel(instance, data.WeaponId);
+            if (data.OperatorMuzzlePosition != Vector3.zero && instance.transform.Find("Muzzle") is Transform muzzle)
+                muzzle.localPosition = data.OperatorMuzzlePosition;
         }
 
         internal void ApplyKit(Player.PlayerIdentity owner)
         {
             operatorOwner=owner;
+            ResetServerCombatState();
             _availableWeapons.Clear();
             _runtimeWeapons.Clear();
             foreach (var data in new[]{owner.Kit.Primary,owner.Kit.Secondary})

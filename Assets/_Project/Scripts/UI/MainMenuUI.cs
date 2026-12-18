@@ -94,7 +94,7 @@ namespace Hellfire.UI
             var solo = Instantiate(_mainHostButton, _mainPanel.transform);
             solo.name = "CampaignButton";
             solo.onClick = new Button.ButtonClickedEvent();
-            solo.onClick.AddListener(() => { SavePlayerName(); StoryIntro.Play(Expedition.StartSolo); });
+            solo.onClick.AddListener(() => { SavePlayerName(); Expedition.StartSolo(this); });
             solo.GetComponentInChildren<TMP_Text>(true).text = "SOLO CAMPAIGN";
             InfernalTheme.Place(solo.transform, new Vector2(.5f,.5f), -526, -13, 476, 62);
             InfernalTheme.Place(_mainHostButton.transform, new Vector2(.5f,.5f), -526, -86, 476, 60);
@@ -334,7 +334,7 @@ namespace Hellfire.UI
             var panel = InfernalTheme.Modal(_mainPanel.transform.parent, "AboutPanel", 850, 690);
             _aboutPanel = panel.gameObject;
             InfernalTheme.Display(InfernalTheme.Label(panel, "Title", "HELLFIRE", 0, 270, 750, 64, 55));
-            InfernalTheme.Label(panel, "Genre", "3D CO-OP FPS ROGUELITE", 0, 215, 750, 38, 24);
+            InfernalTheme.Label(panel, "Genre", "3D DARK FANTASY CO-OP FPS", 0, 215, 750, 38, 24);
             _aboutHeading = InfernalTheme.Label(panel, "Team", "DEVELOPMENT TEAM  ·  GROUP 09", 0, 147, 750, 40, 28);
 
             var fontSource = Resources.Load<Font>("Infernal/Fonts/Cinzel-Regular");

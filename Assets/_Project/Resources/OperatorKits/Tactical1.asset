@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
   _weaponName: M4A1
   _weaponId: rifle
+  _networkVariantResource: OperatorKits/Tactical1
   _weaponIcon: {fileID: 0}
   _weaponType: 0
   _baseDamage: 29
@@ -44,7 +45,9 @@ MonoBehaviour:
   _viewmodelOffset: {x: 0, y: -0.05, z: 0.15}
   _viewmodelRotation: {x: 0, y: 0, z: 0}
   _hasAds: 1
-  _adsOffset: {x: -0.25, y: 0.05, z: 0.05}
+  _adsOffset: {x: 0, y: -0.101, z: 0.56}
+  _operatorMuzzlePosition: {x: 0, y: 0.0382, z: 0.3182}
+  _adsRotation: {x: 0.5, y: 0, z: 0}
   _adsFov: 65
   _adsSpreadMultiplier: 0.35
   _kickbackForce: 0.075

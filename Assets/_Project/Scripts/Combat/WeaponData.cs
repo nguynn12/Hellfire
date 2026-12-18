@@ -21,6 +21,7 @@ namespace Hellfire.Combat
         [Header("General Info")]
         [SerializeField] private string _weaponName = "Hell's Whisper";
         [SerializeField] private string _weaponId = "pistol";
+        [SerializeField] private string _networkVariantResource;
         [SerializeField] private Sprite _weaponIcon;
         [SerializeField] private WeaponType _weaponType = WeaponType.RangedGun;
         [Tooltip("Giá mua tại Shop Station (Linh hồn) (Mục 17.8)")]
@@ -139,6 +140,7 @@ namespace Hellfire.Combat
         [SerializeField] private bool _hasAds = true;
         [Tooltip("Vị trí dịch chuyển cục bộ khi ngắm ADS để đưa thước ngắm về giữa màn hình")]
         [SerializeField] private Vector3 _adsOffset = new Vector3(-0.25f, 0.05f, 0.05f);
+        [SerializeField] private Vector3 _operatorMuzzlePosition;
         [Tooltip("Góc nhìn FOV của camera khi ngắm ADS")]
         [Range(30f, 85f)]
         [SerializeField] private float _adsFov = 65.0f;
@@ -223,6 +225,16 @@ namespace Hellfire.Combat
         // Getters
         public string WeaponName => _weaponName;
         public string WeaponId => _weaponId;
+        // WeaponId identifies the weapon class. A resource key identifies the exact operator variant on the network.
+        public string NetworkKey => string.IsNullOrEmpty(_networkVariantResource) ? _weaponId : "res:" + _networkVariantResource;
+        public static bool IsVariantKey(string key) => key != null && key.StartsWith("res:OperatorKits/", System.StringComparison.Ordinal);
+        public static WeaponData ResolveVariantKey(string key)
+        {
+            if (!IsVariantKey(key)) return null;
+            var data = Resources.Load<WeaponData>(key.Substring(4));
+            return data && data.NetworkKey == key ? data : null;
+        }
+
         public Sprite WeaponIcon => _weaponIcon;
         public WeaponType Type => _weaponType;
 
@@ -275,6 +287,7 @@ namespace Hellfire.Combat
         public Vector3 ViewmodelRotation => _viewmodelRotation;
         public bool HasAds => _hasAds;
         public Vector3 AdsOffset => _adsOffset;
+        public Vector3 OperatorMuzzlePosition => _operatorMuzzlePosition;
         public float AdsFov => _adsFov > 10f ? _adsFov : 65.0f;
         public float AdsSpreadMultiplier => Mathf.Clamp(_adsSpreadMultiplier, 0.05f, 1.0f);
 

@@ -2802,7 +2802,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: LAN Co-op First-Person Roguelite
+  m_text: 3D Dark Fantasy Co-op FPS
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4b8e8f766dfe14c1b81ff859b222d750, type: 2}
   m_sharedMaterial: {fileID: 2850530696213732360, guid: 4b8e8f766dfe14c1b81ff859b222d750, type: 2}

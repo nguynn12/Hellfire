@@ -18,12 +18,13 @@ namespace Hellfire
         public static string PlayScene(string fallback) => Stage == 2 ? Lava : Stage == 3 ? Fortress : fallback;
         public const string Mine = "Hellfire_Infected_Excavation_Floor01";
         public static int Stage { get; private set; }
+        internal static bool PrivateCampaign { get; private set; }
         static Expedition runner;
         static bool loading;
         internal static bool CreditsPending;
         internal static bool CampaignStarted { get; private set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetSession() { Stage = 0; runner = null; loading = false; CreditsPending = CampaignStarted = false; }
+        static void ResetSession() { Stage = 0; runner = null; loading = false; CreditsPending = CampaignStarted = PrivateCampaign = false; }
 
 #if UNITY_EDITOR
         // Opening a floor directly in the Editor also needs the private player/network bootstrap.
@@ -37,12 +38,20 @@ namespace Hellfire
         }
 #endif
 
-        public static void StartSolo()
+        public static void StartSolo(MainMenuUI menu)
         {
-            if (loading) return;
+            if (loading || (NetworkManager.Singleton && NetworkManager.Singleton.IsListening)) return;
+            ushort port;
+            using (var socket = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                port = (ushort)((System.Net.IPEndPoint)socket.Client.LocalEndPoint).Port;
+            PrivateCampaign = true;
             CampaignStarted = true;
-            Stage = 1;
-            SwitchScene(Mine);
+            Stage = 0;
+            if (NetworkConnectManager.Instance == null || !NetworkConnectManager.Instance.StartHost("Expedition", port))
+            {
+                End();
+                menu.ShowDisconnectModal("Unable to start the local dungeon.");
+            }
         }
 
         public static void LeaveMine(bool cleared)
@@ -120,7 +129,7 @@ namespace Hellfire
 
         internal static void EnterFortress() => Stage = 3;
 
-        public static void End() { CampaignStarted = false; Stage = 0; }
+        public static void End() { CampaignStarted = PrivateCampaign = false; Stage = 0; }
 
         Texture2D loadingArt;
         void OnGUI()

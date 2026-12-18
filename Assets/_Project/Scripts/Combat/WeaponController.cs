@@ -87,6 +87,7 @@ namespace Hellfire.Combat
 
         [Tooltip("AudioSource 3D riêng để phát tiếng súng và nạp đạn của đồng đội trên mạng LAN")]
         [SerializeField] private AudioSource _remoteAudioSource;
+        private AudioSource _remoteReloadAudioSource;
 
 
 
@@ -792,6 +793,7 @@ namespace Hellfire.Combat
 
         {
 
+            if (IsServer && IsSpawned) CompleteServerReloadIfReady();
             if (!GameModeHelper.CanLocalControl(this)) return;
 
 
@@ -815,7 +817,7 @@ namespace Hellfire.Combat
                 {
 
                     if (_isReloading) CancelReload();
-
+                    _pendingSlot = -1;
                     return;
 
                 }
@@ -958,7 +960,7 @@ namespace Hellfire.Combat
             if (_currentViewmodelInstance != null && _currentWeapon != null)
             {
                 Vector3 basePos = Vector3.Lerp(_currentWeapon.ViewmodelOffset + FloorViewOffset, _currentWeapon.AdsOffset, _currentAdsFactor);
-                Vector3 baseRot = _currentWeapon.ViewmodelRotation;
+                Vector3 baseRot = Vector3.Lerp(_currentWeapon.ViewmodelRotation, _currentWeapon.ViewmodelRotation + _currentWeapon.AdsRotation, _currentAdsFactor);
                 Vector3 motionOffset = (_currentSwayOffset + _bobOffset) * (1.0f - _currentAdsFactor * 0.75f);
 
                 if (FloorViewOffset != Vector3.zero)
@@ -986,7 +988,7 @@ namespace Hellfire.Combat
 
             if (IsAttackInputBlocked()) return;
 
-            if (_availableWeapons == null || _availableWeapons.Count <= 1 || _isReloading) return;
+            if (_availableWeapons == null || _availableWeapons.Count <= 1) return;
 
 
 
@@ -1060,7 +1062,9 @@ namespace Hellfire.Combat
 
         public void SwitchWeapon(int index)
         {
-            if (FloorViewOffset != Vector3.zero && ActiveVisual && !_isReloading)
+            if (index < 0 || index >= _availableWeapons.Count || !_availableWeapons[index] || index == _currentWeaponIndex) return;
+            if (_isReloading) CancelReload();
+            if (FloorViewOffset != Vector3.zero && ActiveVisual)
             {
                 if (index >= 0 && index < _availableWeapons.Count && _availableWeapons[index])
                     _pendingSlot = index == _currentWeaponIndex ? -1 : index;
@@ -1251,7 +1255,7 @@ namespace Hellfire.Combat
             {
 
                 _currentViewmodelInstance = Instantiate(data.ViewmodelPrefab, _weaponHolder);
-                if (operatorOwner) AlignOperatorModel(_currentViewmodelInstance,data.WeaponId);
+                if (operatorOwner) AlignOperatorModel(_currentViewmodelInstance,data);
 
                 _currentViewmodelInstance.name = $"[Model]_{data.WeaponId}";
 
@@ -1423,7 +1427,7 @@ namespace Hellfire.Combat
             {
 
                 _currentWorldModelInstance = Instantiate(data.WorldModelPrefab, _worldWeaponHolder);
-                if (operatorOwner) AlignOperatorModel(_currentWorldModelInstance,data.WeaponId);
+                if (operatorOwner) AlignOperatorModel(_currentWorldModelInstance,data);
 
                 _currentWorldModelInstance.name = $"[WorldModel]_{data.WeaponId}";
 
@@ -1518,6 +1522,7 @@ namespace Hellfire.Combat
         {
             if (index < 0 || index >= _availableWeapons.Count || _availableWeapons[index] == null) return;
 
+            CancelPendingServerReload();
             // Server cập nhật slot đang cầm của người chơi để luôn chính xác khi Drop & Swap hoặc bắn
             if (!IsOwner)
             {
@@ -1532,6 +1537,7 @@ namespace Hellfire.Combat
             }
 
             SwitchWeaponClientRpc(index);
+            PublishAmmo(index, _lastServerShot);
         }
 
         private int FindInventorySlotByWeapon(WeaponData weapon)
@@ -1571,6 +1577,9 @@ namespace Hellfire.Combat
         {
             if (weapon == null) return;
             if (!GameModeHelper.IsServerOrOffline) return;
+            // A pickup can replace the slot being reloaded before the remote timer expires.
+            if (IsServer && IsSpawned) CancelPendingServerReload();
+            if (_isReloading) CancelReload();
 
             // Bảo đảm vũ khí mới cũng tồn tại trong _weaponCatalog để tra cứu ổn định
             if (_weaponCatalog != null && !_weaponCatalog.Contains(weapon))
@@ -1619,7 +1628,7 @@ namespace Hellfire.Combat
                 // Đồng bộ LAN tới cả Owner Client (cập nhật đạn/slot HUD) lẫn Observer Clients (đổi model súng trên tay)
                 if (isOnlineServer && existingRw != null)
                 {
-                    SyncWeaponSlotClientRpc(existingIndex, weapon.WeaponId, existingRw.CurrentAmmo, existingRw.ReserveAmmo, _currentWeaponIndex);
+                    SyncWeaponSlotClientRpc(existingIndex, existingRw.BaseData.NetworkKey, existingRw.CurrentAmmo, existingRw.ReserveAmmo, _currentWeaponIndex);
                 }
                 return;
             }
@@ -1642,7 +1651,7 @@ namespace Hellfire.Combat
                 // Đồng bộ LAN tới cả Owner Client lẫn Observer Clients
                 if (isOnlineServer)
                 {
-                    SyncWeaponSlotClientRpc(newIndex, weapon.WeaponId, newRw.CurrentAmmo, newRw.ReserveAmmo, _currentWeaponIndex);
+                    SyncWeaponSlotClientRpc(newIndex, weapon.NetworkKey, newRw.CurrentAmmo, newRw.ReserveAmmo, _currentWeaponIndex);
                 }
                 return;
             }
@@ -1688,7 +1697,7 @@ namespace Hellfire.Combat
             // Đồng bộ LAN tới cả Owner Client lẫn Observer Clients
             if (isOnlineServer)
             {
-                SyncWeaponSlotClientRpc(_currentWeaponIndex, weapon.WeaponId, replacedRw.CurrentAmmo, replacedRw.ReserveAmmo, _currentWeaponIndex);
+                SyncWeaponSlotClientRpc(_currentWeaponIndex, weapon.NetworkKey, replacedRw.CurrentAmmo, replacedRw.ReserveAmmo, _currentWeaponIndex);
             }
         }
 
@@ -1887,6 +1896,7 @@ namespace Hellfire.Combat
         private WeaponData FindWeaponDataById(string weaponId)
         {
             if (string.IsNullOrEmpty(weaponId)) return null;
+            if (WeaponData.IsVariantKey(weaponId)) return WeaponData.ResolveVariantKey(weaponId);
 
             // Tra cứu chính từ _weaponCatalog ổn định (không dùng Resources.LoadAll)
             if (_weaponCatalog != null)
@@ -1936,6 +1946,7 @@ namespace Hellfire.Combat
             {
                 _currentWeaponIndex = index;
                 _currentWeapon = _availableWeapons[index];
+                _currentAmmo = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.CurrentAmmo : _currentWeapon.MagSize;
                 UpdateWorldModelVisuals(_currentWeapon);
             }
         }
@@ -2006,8 +2017,7 @@ namespace Hellfire.Combat
             int effectiveMag = CurrentMagSize;
 
             if (_currentAmmo >= effectiveMag) return;
-
-
+            if (CurrentReserveAmmo <= 0 && (OfflineManager.Instance == null || !OfflineManager.Instance.InfiniteAmmo)) return;
 
             _isReloading = true;
 
@@ -2043,13 +2053,14 @@ namespace Hellfire.Combat
 
             {
 
-                CurrentRuntimeWeapon.CurrentAmmo = effectiveMag;
-
+                if (OfflineManager.Instance != null && OfflineManager.Instance.InfiniteAmmo)
+                    CurrentRuntimeWeapon.CurrentAmmo = effectiveMag;
+                else
+                    CurrentRuntimeWeapon.Reload(effectiveMag);
             }
 
-            _currentAmmo = effectiveMag;
-
-
+            _currentAmmo = CurrentRuntimeWeapon != null ? CurrentRuntimeWeapon.CurrentAmmo : effectiveMag;
+            if (IsSpawned && IsServer && IsOwner) PublishAmmo(_currentWeaponIndex, _lastServerShot);
 
             OnReloadStateChanged?.Invoke(false);
 
@@ -2141,19 +2152,17 @@ namespace Hellfire.Combat
                 Vector3 cameraPos = _playerCamera.transform.position;
                 Vector3 cameraForward = _playerCamera.transform.forward;
 
-                bool fired = _activeWeapon.TryFire(cameraPos, cameraForward);
+                int seed = UnityEngine.Random.Range(0, 100000);
+                float aim = _currentAdsFactor;
+                bool fired = _activeWeapon.TryFire(cameraPos, cameraForward, seed, aim);
                 _nextFireTime = Mathf.Max(_nextFireTime, _activeWeapon.NextFireTime);
                 if (fired)
                 {
-                    int seed = UnityEngine.Random.Range(0, 100000);
-                    if (GameModeHelper.IsOffline || !IsSpawned)
-                    {
-                        ExecuteOfflineHitscan(cameraPos, cameraForward, seed, _currentWeaponIndex);
-                    }
-                    else
-                    {
-                        FireServerRpc(cameraPos, cameraForward, seed, _currentWeaponIndex);
-                    }
+                    OnWeaponFired?.Invoke();
+                    SubmitShot(cameraPos, cameraForward, seed, aim);
+                    // A reliable fire request must precede the automatic reload request for the last round.
+                    if (_currentAmmo <= 0 && (OfflineManager.Instance == null || !OfflineManager.Instance.InfiniteAmmo))
+                        StartReload();
                 }
             }
             else
@@ -2239,72 +2248,11 @@ namespace Hellfire.Combat
 
 
 
-            // Bắn viên đạn cosmetic (Option 1) từ đầu nòng súng
-
-            int pellets = _currentWeapon.PelletCount;
-
-            float range = _currentWeapon.Range;
-
             Vector3 muzzlePos = GetMuzzlePosition();
 
 
 
-            float spreadMultiplier = Mathf.Clamp(1.0f - GlobalAccuracyBonus, 0.35f, 1.0f);
-
-            float effectiveSpread;
-            if (_currentWeapon.EnableJuiceEffects && _currentWeapon.SpreadDegrees > 0.01f)
-            {
-                float spreadDeg = _currentWeapon.SpreadDegrees * Mathf.Lerp(1.0f, _currentWeapon.AdsSpreadMultiplier, _currentAdsFactor) * spreadMultiplier;
-                effectiveSpread = Mathf.Tan(spreadDeg * Mathf.Deg2Rad * 0.5f);
-            }
-            else
-            {
-                effectiveSpread = _currentWeapon.Spread * Mathf.Lerp(1.0f, _currentWeapon.AdsSpreadMultiplier, _currentAdsFactor) * spreadMultiplier;
-            }
-
-
-
-            for (int i = 0; i < pellets; i++)
-
-            {
-
-                Vector3 shootDir = CalculateSpreadDirection(cameraForward, effectiveSpread, seed + i);
-
-                Vector3 endPoint;
-
-                bool hasHit = PerformRaycastFiltered(cameraPos, shootDir, range, out var hit);
-
-                if (hasHit)
-
-                {
-
-                    endPoint = hit.point;
-
-                    // Đảm bảo đạn luôn phóng về phía trước mặt, không bao giờ bay ngược về sau
-
-                    if (Vector3.Dot(endPoint - muzzlePos, cameraForward) < 0.2f)
-
-                    {
-
-                        endPoint = muzzlePos + cameraForward * Mathf.Max(0.6f, hit.distance);
-
-                    }
-
-                }
-
-                else
-
-                {
-
-                    endPoint = cameraPos + shootDir * range;
-
-                }
-
-
-
-                SpawnCosmeticBullet(muzzlePos, endPoint);
-
-            }
+            PredictShot(_currentWeapon, cameraPos, cameraForward, seed, _currentAdsFactor);
 
             SpawnMuzzleFlash(muzzlePos);
 
@@ -2340,27 +2288,8 @@ namespace Hellfire.Combat
 
             Vector3 baseDirection = cameraForward;
 
-            if (GameModeHelper.IsOffline || !IsSpawned)
-
-            {
-
-                // XỬ LÝ OFFLINE: Thực thi raycast trừ máu quái trực tiếp tại máy cục bộ
-
-                ExecuteOfflineHitscan(clientOrigin, baseDirection, seed, _currentWeaponIndex);
-
-            }
-
-            else
-
-            {
-
-                // XỬ LÝ ONLINE: Gửi gói tin RPC lên Server kiểm duyệt
-
-                FireServerRpc(clientOrigin, baseDirection, seed, _currentWeaponIndex);
-
-            }
-
-
+            OnWeaponFired?.Invoke();
+            SubmitShot(clientOrigin, baseDirection, seed, _currentAdsFactor);
 
             // Khi đạn hiện tại về 0: Tự động bắt đầu nạp đạn ngay lập tức (nếu không phải infinite ammo)
 
@@ -2383,22 +2312,163 @@ namespace Hellfire.Combat
         /// </summary>
 
         public void ExecuteOfflineHitscan(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
-
         {
-
-            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
-
+            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex, _currentAdsFactor);
         }
 
-
+        private void SubmitShot(Vector3 origin, Vector3 direction, int seed, float aimFactor)
+        {
+            if (GameModeHelper.IsOffline || !IsSpawned)
+                ExecuteHitscanFireLogic(origin, direction, seed, _currentWeaponIndex, aimFactor);
+            else
+            {
+                uint sequence = ++_shotSequence;
+                _lastRequestedShot[_currentWeaponIndex] = sequence;
+                FireServerRpc(origin, direction, seed, _currentWeaponIndex, aimFactor, sequence);
+            }
+        }
 
         [ServerRpc]
-        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        private void FireServerRpc(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex, float aimFactor, uint sequence)
         {
-            if (!IsSpawned || !IsServer || GetRuntimeWeaponByIndex(weaponIndex) == null) return;
-            ExecuteHitscanFireLogic(clientOrigin, baseDirection, seed, weaponIndex);
-            // Phát tiếng bắn 3D cho các đồng đội khác (!IsOwner) trên mạng LAN
-            PlayRemoteFireAudioClientRpc(weaponIndex);
+            if (!IsSpawned || !IsServer || sequence <= _lastServerShot) return;
+            _lastServerShot = sequence;
+            CompleteServerReloadIfReady();
+            var weapon = GetRuntimeWeaponByIndex(weaponIndex);
+            bool valid = weapon != null && weaponIndex == _currentWeaponIndex &&
+                (_playerHealth == null || (!_playerHealth.IsDowned.Value && !_playerHealth.IsDead.Value)) &&
+                (GameManager.Instance == null || GameManager.Instance.CanPlayerMove()) &&
+                IsFiniteVector(clientOrigin) && IsFiniteVector(baseDirection) &&
+                baseDirection.sqrMagnitude > .9f && baseDirection.sqrMagnitude < 1.1f &&
+                (clientOrigin - (transform.position + Vector3.up * 1.6f)).sqrMagnitude <= 6.25f &&
+                !float.IsNaN(aimFactor) && !float.IsInfinity(aimFactor);
+            double now = Time.unscaledTimeAsDouble;
+            if (!IsOwner)
+            {
+                // Reliable RPCs can arrive grouped by network ticks. Keep a bounded time credit
+                // for jitter while charging every accepted shot at its authoritative weapon rate.
+                double jitterCredit = System.Math.Min(.1, 2.0 / Mathf.Max(1f, NetworkManager.NetworkConfig.TickRate));
+                bool rateAllowed = now + jitterCredit >= _serverNextFireAt;
+                valid = valid && _serverReloadSlot < 0 && rateAllowed && weapon.CurrentAmmo > 0;
+                if (valid)
+                {
+                    weapon.ConsumeAmmo();
+                    _currentAmmo = weapon.CurrentAmmo;
+                    double interval = 1.0 / Mathf.Max(.1f, weapon.BaseData.AttackRateAPS * GlobalAttackSpeedMultiplier);
+                    _serverNextFireAt = System.Math.Max(now - jitterCredit, _serverNextFireAt) + interval;
+                }
+#if HELLFIRE_TEAM_RELEASE_SMOKE
+                else if (System.Environment.GetEnvironmentVariable("HF_TRACE_SHOTS") == "1")
+                    Debug.Log($"[SHOT QA] reject owner={OwnerClientId} seed={seed} rate={rateAllowed} deadlineDelta={_serverNextFireAt-now:F4} reload={_serverReloadSlot} ammo={weapon?.CurrentAmmo} slot={weaponIndex}/{_currentWeaponIndex} originDistance={Vector3.Distance(clientOrigin, transform.position + Vector3.up * 1.6f):F3}");
+#endif
+            }
+            if (valid)
+            {
+                ExecuteHitscanFireLogic(clientOrigin, baseDirection.normalized, seed, weaponIndex, Mathf.Clamp01(aimFactor));
+                PlayRemoteFireAudioClientRpc(weaponIndex);
+            }
+            if (weapon != null) PublishAmmo(weaponIndex, sequence);
+        }
+
+#if HELLFIRE_TEAM_RELEASE_SMOKE
+        private void TraceCampaignShot(string side, int seed, Vector3 direction, float spread)
+        {
+            if (System.Environment.GetEnvironmentVariable("HF_TRACE_SHOTS") != "1") return;
+            Debug.Log($"[SHOT QA] {side} owner={OwnerClientId} seed={seed} spread={spread:F6} ray={direction.x:F6},{direction.y:F6},{direction.z:F6}");
+        }
+#endif
+
+        private static bool IsFiniteVector(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
+
+        private uint _shotSequence, _lastServerShot;
+        private readonly Dictionary<int, uint> _lastRequestedShot = new Dictionary<int, uint>();
+        private int _serverReloadSlot = -1;
+        private double _serverNextFireAt, _serverReloadReadyAt;
+
+        private void ResetServerCombatState()
+        {
+            _serverReloadSlot = -1;
+            _serverNextFireAt = 0;
+            _lastRequestedShot.Clear();
+        }
+
+        private void PublishAmmo(int slot, uint sequence)
+        {
+            var weapon = GetRuntimeWeaponByIndex(slot);
+            if (weapon != null) AmmoStateClientRpc(slot, sequence, weapon.CurrentAmmo, weapon.ReserveAmmo);
+        }
+
+        [ClientRpc]
+        private void AmmoStateClientRpc(int slot, uint sequence, int ammo, int reserve)
+        {
+            if (IsServer) return;
+            var weapon = GetRuntimeWeaponByIndex(slot);
+            if (weapon == null) return;
+            if (IsOwner && ((_lastRequestedShot.TryGetValue(slot, out var latest) && latest > sequence) ||
+                           (slot == _currentWeaponIndex && _isReloading))) return;
+            weapon.CurrentAmmo = ammo;
+            weapon.ReserveAmmo = reserve;
+            if (slot != _currentWeaponIndex) return;
+            _currentAmmo = ammo;
+            if (IsOwner)
+            {
+                if (_activeWeapon != null) _activeWeapon.SetAmmo(ammo, reserve);
+                else TriggerAmmoChanged();
+            }
+        }
+
+        private void CancelPendingServerReload()
+        {
+            CompleteServerReloadIfReady();
+            if (_serverReloadSlot < 0) return;
+            int slot = _serverReloadSlot;
+            _serverReloadSlot = -1;
+            PlayRemoteReloadAudioClientRpc(false, slot);
+        }
+
+        private void CompleteServerReloadIfReady()
+        {
+            if (_serverReloadSlot < 0) return;
+            int slot = _serverReloadSlot;
+            if (_playerHealth != null && (_playerHealth.IsDead.Value || _playerHealth.IsDowned.Value))
+            {
+                _serverReloadSlot = -1;
+                PlayRemoteReloadAudioClientRpc(false, slot);
+                return;
+            }
+            if (Time.unscaledTimeAsDouble + .025 < _serverReloadReadyAt) return;
+            _serverReloadSlot = -1;
+            var weapon = GetRuntimeWeaponByIndex(slot);
+            if (weapon != null && !IsOwner)
+            {
+                weapon.Reload(GetEffectiveMagSize(weapon.BaseData));
+                if (slot == _currentWeaponIndex) _currentAmmo = weapon.CurrentAmmo;
+                PublishAmmo(slot, _lastServerShot);
+            }
+            PlayRemoteReloadAudioClientRpc(false, slot);
+        }
+
+        private float ShotSpread(WeaponData weapon, float aimFactor) =>
+            weapon.Spread * Mathf.Lerp(1f, weapon.AdsSpreadMultiplier, Mathf.Clamp01(aimFactor)) *
+            Mathf.Clamp(1f - GlobalAccuracyBonus, .35f, 1f);
+
+        internal void PredictShot(WeaponData weapon, Vector3 origin, Vector3 direction, int seed, float aimFactor)
+        {
+            float spread = ShotSpread(weapon, aimFactor);
+            Vector3 muzzle = GetMuzzlePosition();
+            for (int pellet = 0; pellet < weapon.PelletCount; pellet++)
+            {
+                Vector3 ray = CalculateSpreadDirection(direction, spread, seed + pellet);
+#if HELLFIRE_TEAM_RELEASE_SMOKE
+                if (pellet == 0) TraceCampaignShot("predict", seed, ray, spread);
+#endif
+                Vector3 end = PerformRaycastFiltered(origin, ray, weapon.Range, out var hit)
+                    ? hit.point : origin + ray * weapon.Range;
+                SpawnCosmeticBullet(muzzle, end);
+            }
         }
 
         // Khởi tạo AudioSource 3D tách biệt trên child object cho âm thanh LAN của đồng đội
@@ -2469,6 +2539,16 @@ namespace Hellfire.Combat
         [ServerRpc]
         private void ReloadAudioServerRpc(bool isStarting, int weaponIndex)
         {
+            if (!IsSpawned || !IsServer) return;
+            var weapon = GetRuntimeWeaponByIndex(weaponIndex);
+            if (weapon == null || weaponIndex != _currentWeaponIndex) return;
+            if (isStarting)
+            {
+                if (_serverReloadSlot >= 0 || (!IsOwner && (weapon.CurrentAmmo >= GetEffectiveMagSize(weapon.BaseData) || weapon.ReserveAmmo <= 0))) return;
+                _serverReloadSlot = weaponIndex;
+                _serverReloadReadyAt = Time.unscaledTimeAsDouble + EffectiveReloadTime;
+            }
+            else if (_serverReloadSlot == weaponIndex) _serverReloadSlot = -1;
             PlayRemoteReloadAudioClientRpc(isStarting, weaponIndex);
         }
 
@@ -2477,30 +2557,29 @@ namespace Hellfire.Combat
         private void PlayRemoteReloadAudioClientRpc(bool isStarting, int weaponIndex)
         {
             if (IsOwner) return;
-
-            EnsureRemoteAudioSource();
-            if (_remoteAudioSource == null) return;
-
             if (!isStarting)
             {
-                if (_remoteAudioSource.isPlaying)
-                {
-                    _remoteAudioSource.Stop();
-                }
+                if (_remoteReloadAudioSource) _remoteReloadAudioSource.Stop();
                 return;
             }
-
             WeaponData weaponData = GetWeaponDataForRemoteAudio(weaponIndex);
-            if (weaponData == null || weaponData.ReloadSound == null) return;
-
-            _remoteAudioSource.pitch = 1f;
-            _remoteAudioSource.clip = weaponData.ReloadSound;
-            _remoteAudioSource.Play();
+            if (!weaponData || !weaponData.ReloadSound) return;
+            EnsureRemoteAudioSource();
+            if (!_remoteReloadAudioSource)
+            {
+                _remoteReloadAudioSource = _remoteAudioSource.gameObject.AddComponent<AudioSource>();
+                _remoteReloadAudioSource.playOnAwake = false;
+                _remoteReloadAudioSource.spatialBlend = 1f;
+                _remoteReloadAudioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+                _remoteReloadAudioSource.minDistance = 2f;
+                _remoteReloadAudioSource.maxDistance = 35f;
+            }
+            _remoteReloadAudioSource.pitch = 1f;
+            _remoteReloadAudioSource.clip = weaponData.ReloadSound;
+            _remoteReloadAudioSource.Play();
         }
 
-
-
-        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex)
+        public void ExecuteHitscanFireLogic(Vector3 clientOrigin, Vector3 baseDirection, int seed, int weaponIndex, float aimFactor = 0f)
 
         {
 
@@ -2539,21 +2618,24 @@ namespace Hellfire.Combat
             int pellets = weaponToUse.PelletCount;
 
             float range = weaponToUse.Range;
-
-
+            float spread = ShotSpread(weaponToUse, aimFactor);
 
             for (int i = 0; i < pellets; i++)
 
             {
 
-                Vector3 shootDir = CalculateSpreadDirection(baseDirection, weaponToUse.Spread, seed + i);
+                Vector3 shootDir = CalculateSpreadDirection(baseDirection, spread, seed + i);
+#if HELLFIRE_TEAM_RELEASE_SMOKE
+                if (i == 0) TraceCampaignShot("authority", seed, shootDir, spread);
+#endif
 
 
 
-                if (PerformRaycastFiltered(clientOrigin, shootDir, range, out var hit))
-
+                bool hasHit = PerformRaycastFiltered(clientOrigin, shootDir, range, out var hit);
+                if (IsSpawned && IsServer && i == 0)
+                    RemoteShotVisualClientRpc(weaponIndex, hasHit ? hit.point : clientOrigin + shootDir * range);
+                if (hasHit)
                 {
-
                     // 1. Kiểm tra Friendly Fire (đồng đội)
 
                     if (hit.collider.CompareTag("Player") || hit.collider.GetComponentInParent<PlayerMovement>() != null)
@@ -2687,7 +2769,9 @@ namespace Hellfire.Combat
 
                             bool wasDeadBefore = damageable.IsDead;
 
-                            var payload = new DamagePayload(attackDamage, armorPen, HitboxType.Torso, OwnerClientId);
+                            var mineHitbox = hit.collider.GetComponent<ExcavationGame.Combat.HitboxIdentifier>();
+                            HitboxType type = mineHitbox ? (HitboxType)mineHitbox.Type : HitboxType.Torso;
+                            var payload = new DamagePayload(attackDamage, armorPen, type, OwnerClientId);
 
                             damageable.TakeDamage(payload);
 
@@ -2707,7 +2791,7 @@ namespace Hellfire.Combat
 
                             {
 
-                                OnHitTargetConfirmed?.Invoke(false);
+                                OnHitTargetConfirmed?.Invoke(type == HitboxType.Head);
 
                                 SpawnImpactEffectInternal(hit.point, hit.normal, true);
 
@@ -2717,7 +2801,7 @@ namespace Hellfire.Combat
 
                             {
 
-                                NotifyHitConfirmClientRpc(false);
+                                NotifyHitConfirmClientRpc(type == HitboxType.Head);
 
                                 SpawnImpactEffectClientRpc(hit.point, hit.normal, true);
 
@@ -2748,6 +2832,20 @@ namespace Hellfire.Combat
         }
 
 
+
+        [ClientRpc]
+        private void RemoteShotVisualClientRpc(int weaponIndex, Vector3 end)
+        {
+            if (IsOwner || !WorldVisual) return;
+            var data = GetRuntimeWeaponByIndex(weaponIndex)?.BaseData;
+            if (!data) return;
+            var muzzle = FindMuzzlePoint(WorldVisual);
+            if (!muzzle) return;
+            var pool = WeaponFxPool.GetOrCreate();
+            if (data.UseMuzzleFlash)
+                pool.PlayMuzzleFlash(muzzle, data.MuzzleFlashPrefab, data.FlashDuration);
+            pool.PlayShortTracer(muzzle.position, end, 220f, data.TracerLength, data.TracerSpeedJitter);
+        }
 
         private RuntimeWeapon GetRuntimeWeaponByIndex(int index)
 
@@ -3234,10 +3332,15 @@ namespace Hellfire.Combat
             var pool = WeaponFxPool.GetOrCreate();
             if (pool != null)
             {
-                pool.PlayImpact(hitPoint, hitNormal, isFlesh);
-                if (!isFlesh && _currentWeapon != null && _currentWeapon.EnableJuiceEffects && _currentWeapon.EnableDecals)
+                var data = _currentWeapon;
+                pool.PlayImpact(hitPoint, hitNormal, isFlesh, data ? (isFlesh ? data.FleshImpactVfx : data.SurfaceImpactVfx) : null);
+                if (data != null)
                 {
-                    pool.SpawnBulletDecal(hitPoint, hitNormal, hitTransform, _currentWeapon.BulletDecalPrefab);
+                    var clips = isFlesh ? data.FleshHitSounds : data.SurfaceImpactSounds;
+                    if (clips != null && clips.Length > 0)
+                        pool.PlayImpactAudio(clips[UnityEngine.Random.Range(0, clips.Length)], hitPoint, .7f);
+                    if (!isFlesh && data.EnableDecals)
+                        pool.SpawnBulletDecal(hitPoint, hitNormal, hitTransform, data.BulletHoleDecal);
                 }
             }
         }
@@ -3413,6 +3516,7 @@ namespace Hellfire.Combat
             }
             OnReloadStateChanged?.Invoke(false);
             TriggerAmmoChanged();
+            if (IsSpawned && IsServer && IsOwner) PublishAmmo(_currentWeaponIndex, _lastServerShot);
         }
 
         public void ApplyRecoilKick(WeaponData data, Vector3 shootDirection)

@@ -65,7 +65,7 @@ namespace ExcavationGame.Combat
         float Hellfire.Combat.IDamageable.MaxHealthValue => _maxHealth;
         bool Hellfire.Combat.IDamageable.IsPlayerTarget => _isPlayer;
         void Hellfire.Combat.IDamageable.TakeDamage(Hellfire.Combat.DamagePayload hit)
-            => TakeDamage(hit.RawDamage, HitboxType.Torso, hit.AttackerClientId);
+            => TakeDamage(hit.RawDamage, (HitboxType)hit.Hitbox, hit.AttackerClientId);
 
         public float RunArmor { get; set; }
         public float MaxHealth => _maxHealth;

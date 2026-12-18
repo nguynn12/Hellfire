@@ -91,7 +91,7 @@ namespace Hellfire.Networking
             _currentRoomName = string.IsNullOrWhiteSpace(roomName) ? "Hellfire Room" : roomName;
             _currentPort = port > 0 ? port : _defaultPort;
 
-            ConfigureTransport(Expedition.Stage >= 2 ? "127.0.0.1" : "0.0.0.0", _currentPort);
+            ConfigureTransport(Expedition.PrivateCampaign || Expedition.Stage >= 2 ? "127.0.0.1" : "0.0.0.0", _currentPort);
 
             var nm = NetworkManager.Singleton;
             if (nm == null)
@@ -108,7 +108,7 @@ namespace Hellfire.Networking
             if (success)
             {
                 Debug.Log($"[NetworkConnectManager] Đã khởi tạo Host thành công trên cổng {_currentPort}");
-                if (Expedition.Stage == 0 && LanDiscovery.Instance != null)
+                if (Expedition.Stage == 0 && !Expedition.PrivateCampaign && LanDiscovery.Instance != null)
                 {
                     LanDiscovery.Instance.StartBroadcasting(_currentRoomName, _currentPort, _maxPlayers, 1);
                 }
@@ -228,7 +228,7 @@ namespace Hellfire.Networking
         /// <summary>
         /// Phê duyệt kết nối: Từ chối người chơi thứ 5 trở lên (BẮT BUỘC theo mục 2.2).
         /// </summary>
-        private const string PartyBuild = "Hellfire-MineRoster-1";
+        private const string PartyBuild = "Hellfire-FinalStabilization-1";
         private void ConnectionApprovalCheck(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             var nm = NetworkManager.Singleton;
@@ -239,6 +239,12 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (Expedition.PrivateCampaign && request.ClientNetworkId != NetworkManager.ServerClientId)
+            {
+                response.Approved = false;
+                response.Reason = "Private solo campaign.";
+                return;
+            }
             if (request.ClientNetworkId != NetworkManager.ServerClientId &&
                 (request.Payload == null || System.Text.Encoding.ASCII.GetString(request.Payload) != PartyBuild))
             {

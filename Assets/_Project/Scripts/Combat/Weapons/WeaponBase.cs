@@ -91,7 +91,7 @@ namespace Hellfire.Combat
             return !IsReloading && CurrentAmmo > 0 && Time.time >= _nextFireTime;
         }
 
-        public virtual bool TryFire(Vector3 origin, Vector3 direction)
+        public virtual bool TryFire(Vector3 origin, Vector3 direction, int seed, float aimFactor)
         {
             if (IsReloading) return false;
             if (Time.time < _nextFireTime) return false;
@@ -127,7 +127,8 @@ namespace Hellfire.Combat
             _nextFireTime = Time.time + (1.0f / Mathf.Max(0.1f, finalAps));
 
             // Thực thi cơ chế bắn đặc thù của từng dòng súng
-            ExecuteFire(origin, direction);
+            if (_controller != null) _controller.PredictShot(_data, origin, direction, seed, aimFactor);
+            else ExecuteFire(origin, direction);
 
             // Hiệu ứng lực bắn và âm thanh
             PlayFireAudio();
@@ -136,7 +137,7 @@ namespace Hellfire.Combat
             ApplyRecoilAndPushback(direction);
 
             // Tự động nạp đạn khi bắn hết viên cuối
-            if (CurrentAmmo <= 0 && !isInfinite)
+            if (_controller == null && CurrentAmmo <= 0 && !isInfinite)
             {
                 StartReload();
             }

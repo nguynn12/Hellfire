@@ -267,9 +267,9 @@ namespace Hellfire.UI
         public void ChooseNextFloor()
         {
             var game = GameManager.Instance;
-            if (game && game.IsServer && !game.BetweenChapters && !game.IntroRunning && game.CurrentState.Value == GameState.Lobby)
+            if (game && game.IsServer && !Expedition.PrivateCampaign && !game.BetweenChapters && !game.IntroRunning && game.CurrentState.Value == GameState.Lobby)
             {
-                game.SelectedFloor.Value = game.SelectedFloor.Value % GameManager.IndependentProcedural + 1;
+                game.SelectedFloor.Value = game.SelectedFloor.Value % 3 + 1;
                 foreach (var client in game.NetworkManager.ConnectedClientsList)
                 {
                     if (client.ClientId == Unity.Netcode.NetworkManager.ServerClientId || !client.PlayerObject) continue;
@@ -301,7 +301,7 @@ namespace Hellfire.UI
                 if (_lastMap != map)
                 {
                     _lastMap = map;
-                    _mapChoice.interactable = game.IsServer;
+                    _mapChoice.interactable = game.IsServer && !Expedition.PrivateCampaign;
                     string floor = map switch
                     {
                         1 => "01-03  /  CAMPAIGN",
@@ -309,7 +309,7 @@ namespace Hellfire.UI
                         GameManager.IndependentProcedural => "INFERNAL DUNGEON",
                         _ => "02   /   FIRE + ICE"
                     };
-                    _mapChoice.GetComponentInChildren<TMP_Text>(true).text = game.IsServer ? (map == 1 ? floor : "MAP    " + floor) + "   >" : floor;
+                    _mapChoice.GetComponentInChildren<TMP_Text>(true).text = game.IsServer && !Expedition.PrivateCampaign ? (map == 1 ? floor : "MAP    " + floor) + "   >" : floor;
                 }
             }
             if (!_playerSlotsDirty) return;

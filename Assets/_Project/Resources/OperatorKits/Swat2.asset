@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
   _weaponName: P90
   _weaponId: smg
+  _networkVariantResource: OperatorKits/Swat2
   _weaponIcon: {fileID: 0}
   _weaponType: 0
   _baseDamage: 13
@@ -44,7 +45,9 @@ MonoBehaviour:
   _viewmodelOffset: {x: 0, y: -0.05, z: 0.1}
   _viewmodelRotation: {x: 0, y: 0, z: 0}
   _hasAds: 1
-  _adsOffset: {x: -0.25, y: 0.05, z: 0.05}
+  _adsOffset: {x: 0, y: -0.100, z: 0.42}
+  _operatorMuzzlePosition: {x: 0, y: 0.019, z: 0.2654}
+  _adsRotation: {x: 0, y: 0, z: 0}
   _adsFov: 65
   _adsSpreadMultiplier: 0.35
   _kickbackForce: 0.028
