@@ -63,7 +63,8 @@ namespace Hellfire
             Box(x,y,560,4,Won ? Gold : Red);
             void Center(float top,string value,int size,Color color) =>
                 Text(new Rect(x,y+top,560,44),value,size,color,TextAnchor.MiddleCenter);
-            Center(15,game.LanCampaign.Value ? $"HELLFIRE   /   LAN     •     TẦNG  0{game.SelectedFloor.Value} / 03" : Expedition.Stage==2?"02   /   LAVA EMBER + FROZEN MIST":Expedition.Stage==3?"03   /   CITADEL":"HELLFIRE   /   LAN",16,Gold);
+            string mode = Expedition.PrivateCampaign ? "SOLO" : "LAN";
+            Center(15,game.LanCampaign.Value ? $"HELLFIRE   /   {mode}     •     TẦNG  0{game.SelectedFloor.Value} / 03" : Expedition.Stage==2?"02   /   LAVA EMBER + FROZEN MIST":Expedition.Stage==3?"03   /   CITADEL":$"HELLFIRE   /   {mode}",16,Gold);
             Center(55,!Won?"Thất bại":"Chiến thắng",32,Color.white);
             if (Won && game.LanCampaign.Value && game.SelectedFloor.Value == 3)
             {
