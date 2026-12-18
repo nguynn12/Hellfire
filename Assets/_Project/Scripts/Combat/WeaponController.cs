@@ -816,7 +816,7 @@ namespace Hellfire.Combat
 
                 {
 
-                    if (_isReloading) CancelReload();
+                    if (_isReloading || _awaitingReload != 0) CancelReload();
                     _pendingSlot = -1;
                     return;
 
@@ -1063,7 +1063,7 @@ namespace Hellfire.Combat
         public void SwitchWeapon(int index)
         {
             if (index < 0 || index >= _availableWeapons.Count || !_availableWeapons[index] || index == _currentWeaponIndex) return;
-            if (_isReloading) CancelReload();
+            if (_isReloading || _awaitingReload != 0) CancelReload();
             if (FloorViewOffset != Vector3.zero && ActiveVisual)
             {
                 if (index >= 0 && index < _availableWeapons.Count && _availableWeapons[index])
@@ -1090,7 +1090,7 @@ namespace Hellfire.Combat
 
             _currentWeaponIndex = index;
             _currentWeapon = _availableWeapons[index];
-            if (_isReloading) CancelReload();
+            if (_isReloading || _awaitingReload != 0) CancelReload();
             _isReloading = false;
             _hasBufferedFireInput = false;
             _recoilOffset = Vector3.zero;
@@ -1579,7 +1579,7 @@ namespace Hellfire.Combat
             if (!GameModeHelper.IsServerOrOffline) return;
             // A pickup can replace the slot being reloaded before the remote timer expires.
             if (IsServer && IsSpawned) CancelPendingServerReload();
-            if (_isReloading) CancelReload();
+            if (_isReloading || _awaitingReload != 0) CancelReload();
 
             // Bảo đảm vũ khí mới cũng tồn tại trong _weaponCatalog để tra cứu ổn định
             if (_weaponCatalog != null && !_weaponCatalog.Contains(weapon))
@@ -1674,7 +1674,7 @@ namespace Hellfire.Combat
 
             _currentWeapon = weapon;
             _currentAmmo = replacedRw.CurrentAmmo;
-            if (_isReloading) CancelReload();
+            if (_isReloading || _awaitingReload != 0) CancelReload();
             _isReloading = false;
             _hasBufferedFireInput = false;
             _recoilOffset = Vector3.zero;
@@ -1871,7 +1871,7 @@ namespace Hellfire.Combat
             if (IsOwner)
             {
                 // Owner Client: hủy nạp đạn cũ, đổi model ViewModel + WorldModel và bắn đầy đủ event cập nhật HUD
-                if (_isReloading) CancelReload();
+                if (_isReloading || _awaitingReload != 0) CancelReload();
                 _isReloading = false;
                 _hasBufferedFireInput = false;
                 _recoilOffset = Vector3.zero;
@@ -2005,7 +2005,7 @@ namespace Hellfire.Combat
         private void StartReload()
 
         {
-
+            if (_awaitingReload != 0) return;
             if (_activeWeapon != null)
             {
                 _activeWeapon.StartReload();
@@ -2081,7 +2081,7 @@ namespace Hellfire.Combat
 
         public void CancelReload()
         {
-            bool wasReloading = _isReloading || (_activeWeapon != null && _activeWeapon.IsReloading);
+            bool wasReloading = _isReloading || _awaitingReload != 0 || (_activeWeapon != null && _activeWeapon.IsReloading);
 
             if (_activeWeapon != null)
             {
@@ -2134,14 +2134,14 @@ namespace Hellfire.Combat
             if (wasPressedThisFrame)
             {
                 // Input buffering: lưu lệnh bấm nếu nhấp sớm hơn thời gian hồi nòng tối đa 0.15s
-                if (Time.time < _nextFireTime && (_nextFireTime - Time.time) <= 0.15f)
+                if (_awaitingReload != 0 || (Time.time < _nextFireTime && (_nextFireTime - Time.time) <= 0.15f))
                 {
                     _hasBufferedFireInput = true;
                 }
             }
 
             // Tuân thủ chặt _nextFireTime và !IsReloading để tránh spam FireServerRpc mỗi frame và giữ Zero-GC
-            bool canFireNow = Time.time >= _nextFireTime && !_isReloading;
+            bool canFireNow = Time.time >= _nextFireTime && !_isReloading && _awaitingReload == 0;
             bool shouldFire = triggerPressed || (_hasBufferedFireInput && canFireNow);
             if (!shouldFire || !canFireNow) return;
 
@@ -2333,6 +2333,7 @@ namespace Hellfire.Combat
         {
             if (!IsSpawned || !IsServer || sequence <= _lastServerShot) return;
             _lastServerShot = sequence;
+            double networkJitterCredit = IsOwner ? 0.0 : System.Math.Min(.1, 2.0 / Mathf.Max(1f, NetworkManager.NetworkConfig.TickRate));
             CompleteServerReloadIfReady();
             var weapon = GetRuntimeWeaponByIndex(weaponIndex);
             bool valid = weapon != null && weaponIndex == _currentWeaponIndex &&
@@ -2347,19 +2348,18 @@ namespace Hellfire.Combat
             {
                 // Reliable RPCs can arrive grouped by network ticks. Keep a bounded time credit
                 // for jitter while charging every accepted shot at its authoritative weapon rate.
-                double jitterCredit = System.Math.Min(.1, 2.0 / Mathf.Max(1f, NetworkManager.NetworkConfig.TickRate));
-                bool rateAllowed = now + jitterCredit >= _serverNextFireAt;
+                bool rateAllowed = now + networkJitterCredit >= _serverNextFireAt;
                 valid = valid && _serverReloadSlot < 0 && rateAllowed && weapon.CurrentAmmo > 0;
                 if (valid)
                 {
                     weapon.ConsumeAmmo();
                     _currentAmmo = weapon.CurrentAmmo;
                     double interval = 1.0 / Mathf.Max(.1f, weapon.BaseData.AttackRateAPS * GlobalAttackSpeedMultiplier);
-                    _serverNextFireAt = System.Math.Max(now - jitterCredit, _serverNextFireAt) + interval;
+                    _serverNextFireAt = System.Math.Max(now - networkJitterCredit, _serverNextFireAt) + interval;
                 }
 #if HELLFIRE_TEAM_RELEASE_SMOKE
                 else if (System.Environment.GetEnvironmentVariable("HF_TRACE_SHOTS") == "1")
-                    Debug.Log($"[SHOT QA] reject owner={OwnerClientId} seed={seed} rate={rateAllowed} deadlineDelta={_serverNextFireAt-now:F4} reload={_serverReloadSlot} ammo={weapon?.CurrentAmmo} slot={weaponIndex}/{_currentWeaponIndex} originDistance={Vector3.Distance(clientOrigin, transform.position + Vector3.up * 1.6f):F3}");
+                    Debug.Log($"[SHOT QA] reject owner={OwnerClientId} seed={seed} rate={rateAllowed} deadlineDelta={_serverNextFireAt-now:F4} reload={_serverReloadSlot} reloadDelta={_serverReloadReadyAt-now:F4} ammo={weapon?.CurrentAmmo} slot={weaponIndex}/{_currentWeaponIndex} originDistance={Vector3.Distance(clientOrigin, transform.position + Vector3.up * 1.6f):F3}");
 #endif
             }
             if (valid)
@@ -2384,6 +2384,7 @@ namespace Hellfire.Combat
             !float.IsNaN(value.z) && !float.IsInfinity(value.z);
 
         private uint _shotSequence, _lastServerShot;
+        private uint _reloadSequence, _serverReloadSequence, _awaitingReload;
         private readonly Dictionary<int, uint> _lastRequestedShot = new Dictionary<int, uint>();
         private int _serverReloadSlot = -1;
         private double _serverNextFireAt, _serverReloadReadyAt;
@@ -2391,24 +2392,35 @@ namespace Hellfire.Combat
         private void ResetServerCombatState()
         {
             _serverReloadSlot = -1;
+            _awaitingReload = 0;
             _serverNextFireAt = 0;
             _lastRequestedShot.Clear();
         }
 
-        private void PublishAmmo(int slot, uint sequence)
+        private void PublishAmmo(int slot, uint sequence, uint reloadConfirmation = 0)
         {
             var weapon = GetRuntimeWeaponByIndex(slot);
-            if (weapon != null) AmmoStateClientRpc(slot, sequence, weapon.CurrentAmmo, weapon.ReserveAmmo);
+            if (weapon != null || reloadConfirmation != 0)
+                AmmoStateClientRpc(slot, sequence, weapon?.CurrentAmmo ?? 0, weapon?.ReserveAmmo ?? 0, reloadConfirmation);
         }
 
         [ClientRpc]
-        private void AmmoStateClientRpc(int slot, uint sequence, int ammo, int reserve)
+        private void AmmoStateClientRpc(int slot, uint sequence, int ammo, int reserve, uint reloadConfirmation)
         {
             if (IsServer) return;
+            if (IsOwner)
+            {
+                if (reloadConfirmation != 0)
+                {
+                    // Only the matching server result can release the predicted local reload.
+                    if (_awaitingReload != reloadConfirmation) return;
+                    _awaitingReload = 0;
+                }
+                else if (slot == _currentWeaponIndex && (_isReloading || _awaitingReload != 0)) return;
+                if (_lastRequestedShot.TryGetValue(slot, out var latest) && latest > sequence) return;
+            }
             var weapon = GetRuntimeWeaponByIndex(slot);
             if (weapon == null) return;
-            if (IsOwner && ((_lastRequestedShot.TryGetValue(slot, out var latest) && latest > sequence) ||
-                           (slot == _currentWeaponIndex && _isReloading))) return;
             weapon.CurrentAmmo = ammo;
             weapon.ReserveAmmo = reserve;
             if (slot != _currentWeaponIndex) return;
@@ -2436,17 +2448,18 @@ namespace Hellfire.Combat
             if (_playerHealth != null && (_playerHealth.IsDead.Value || _playerHealth.IsDowned.Value))
             {
                 _serverReloadSlot = -1;
+                if (!IsOwner) PublishAmmo(slot, _lastServerShot, _serverReloadSequence);
                 PlayRemoteReloadAudioClientRpc(false, slot);
                 return;
             }
-            if (Time.unscaledTimeAsDouble + .025 < _serverReloadReadyAt) return;
+            if (Time.unscaledTimeAsDouble < _serverReloadReadyAt) return;
             _serverReloadSlot = -1;
             var weapon = GetRuntimeWeaponByIndex(slot);
             if (weapon != null && !IsOwner)
             {
                 weapon.Reload(GetEffectiveMagSize(weapon.BaseData));
                 if (slot == _currentWeaponIndex) _currentAmmo = weapon.CurrentAmmo;
-                PublishAmmo(slot, _lastServerShot);
+                PublishAmmo(slot, _lastServerShot, _serverReloadSequence);
             }
             PlayRemoteReloadAudioClientRpc(false, slot);
         }
@@ -2529,27 +2542,36 @@ namespace Hellfire.Combat
             }
         }
 
-        // Chỉ gửi RPC âm thanh nạp đạn khi đang ở chế độ Online (Offline không gọi RPC)
         private void NotifyRemoteReloadAudio(bool isStarting)
         {
             if (GameModeHelper.IsOffline || !IsSpawned || !IsOwner) return;
-            ReloadAudioServerRpc(isStarting, _currentWeaponIndex);
+            if (isStarting) ++_reloadSequence;
+            _awaitingReload = isStarting && !IsServer ? _reloadSequence : 0;
+            RequestReloadServerRpc(isStarting, _currentWeaponIndex, _reloadSequence);
         }
 
         [ServerRpc]
-        private void ReloadAudioServerRpc(bool isStarting, int weaponIndex)
+        private void RequestReloadServerRpc(bool isStarting, int weaponIndex, uint reloadSequence)
         {
             if (!IsSpawned || !IsServer) return;
-            var weapon = GetRuntimeWeaponByIndex(weaponIndex);
-            if (weapon == null || weaponIndex != _currentWeaponIndex) return;
-            if (isStarting)
+            CompleteServerReloadIfReady();
+            if (!isStarting)
             {
-                if (_serverReloadSlot >= 0 || (!IsOwner && (weapon.CurrentAmmo >= GetEffectiveMagSize(weapon.BaseData) || weapon.ReserveAmmo <= 0))) return;
-                _serverReloadSlot = weaponIndex;
-                _serverReloadReadyAt = Time.unscaledTimeAsDouble + EffectiveReloadTime;
+                if (_serverReloadSlot == weaponIndex && _serverReloadSequence == reloadSequence)
+                    CancelPendingServerReload();
+                return;
             }
-            else if (_serverReloadSlot == weaponIndex) _serverReloadSlot = -1;
-            PlayRemoteReloadAudioClientRpc(isStarting, weaponIndex);
+            var weapon = GetRuntimeWeaponByIndex(weaponIndex);
+            if (weapon == null || weaponIndex != _currentWeaponIndex || _serverReloadSlot >= 0 ||
+                (!IsOwner && (weapon.CurrentAmmo >= GetEffectiveMagSize(weapon.BaseData) || weapon.ReserveAmmo <= 0)))
+            {
+                if (!IsOwner) PublishAmmo(weaponIndex, _lastServerShot, reloadSequence);
+                return;
+            }
+            _serverReloadSlot = weaponIndex;
+            _serverReloadSequence = reloadSequence;
+            _serverReloadReadyAt = Time.unscaledTimeAsDouble + EffectiveReloadTime;
+            PlayRemoteReloadAudioClientRpc(true, weaponIndex);
         }
 
         // Phát hoặc ngắt tiếng nạp đạn 3D trên máy đồng đội (!IsOwner)

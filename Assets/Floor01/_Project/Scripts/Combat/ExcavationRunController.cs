@@ -66,6 +66,7 @@ namespace ExcavationGame.Combat
         public Vector3 CoopSpawn;
         private Hellfire.Networking.GameManager party;
         private GameObject[] gates;
+        private readonly System.Collections.Generic.HashSet<ulong> spawnedParty = new();
 
         private void Start()
         {
@@ -249,6 +250,13 @@ namespace ExcavationGame.Combat
                     if (!id || !id.IsSpawned) continue;
                     var hp = id.GetComponent<Hellfire.Combat.Health>();
                     if (!hp || hp.IsDeadValue || hp.IsDownedValue) continue;
+                    if (!CombatStarted && !spawnedParty.Contains(id.OwnerClientId))
+                    {
+                        // Remote owner transforms may still contain the lobby pose on the first scene frame.
+                        Vector3 offset = id.transform.position - CoopSpawn;
+                        if (Mathf.Abs(offset.x) > 4f || Mathf.Abs(offset.z) > 4f) continue;
+                        spawnedParty.Add(id.OwnerClientId);
+                    }
                     if (!PlayerRoot || id.transform.position.z > PlayerRoot.position.z) PlayerRoot = id.transform;
                 }
                 if (!PlayerRoot) return;
