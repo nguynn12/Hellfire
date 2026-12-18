@@ -43,7 +43,10 @@ namespace Hellfire.Player
         private string notice;
         private float noticeUntil;
         private Health health;
+        private PlayerStats stats;
         private WeaponController gun;
+        private float hitUntil;
+        private bool headHit;
         private int crystalProgress;
         private PlayerMovement movement;
         private string hudScene;
@@ -212,6 +215,7 @@ namespace Hellfire.Player
                     {
                         case "HealthPanel": case "AmmoPanel": case "RunStatus":
                         case "PlayerInfoText": case "SoulsText": case "FloorText":
+                        case "Crosshair": case "Hitmarker":
                             var group = rect.GetComponent<CanvasGroup>() ?? rect.gameObject.AddComponent<CanvasGroup>();
                             group.alpha = 0;
                             group.blocksRaycasts = false;
@@ -234,7 +238,11 @@ namespace Hellfire.Player
                 return;
             }
             if (UIHudRoot.IsAnyModalOpen) return;
-            if (nearCounter && k.eKey.wasPressedThisFrame) OpenSupply();
+            // Floor02 already registers its shop with the shared Hold E controller.
+            // Preserve the authored counter interaction in Mine and Citadel.
+            if (nearCounter && k.eKey.wasPressedThisFrame &&
+                (scene != Expedition.Lava || !CampaignMinimap.HasInteractionPrompt) &&
+                !CampaignMinimap.HasInteractionTarget) OpenSupply();
             else if (k.hKey.wasPressedThisFrame && kits.Value > 0) UseKitServerRpc();
         }
 
@@ -253,7 +261,10 @@ namespace Hellfire.Player
             ReadLevels();
             if (!open) CampaignMinimap.Show(transform);
             int purchase = Supply.DrawSupply(w,h,health.CurrentHealthValue,health.MaxHealthValue,armor.Value,
-                Souls.Value,kits.Value,station,levels,ref selected,open,notice,noticeUntil);
+                Souls.Value,kits.Value,station,levels,ref selected,open,notice,noticeUntil,
+                stats ? stats.CurrentArmor : (float?)null,
+                stats ? stats.CurrentRedCrystals : -1, stats ? stats.CurrentGreenCrystals : -1,
+                floor != 2 || !CampaignMinimap.HasInteractionPrompt);
             if (purchase >= 0) Buy(purchase);
             if (!open && gun && Cursor.lockState == CursorLockMode.Locked && Event.current.type == EventType.Repaint)
             {
@@ -263,18 +274,35 @@ namespace Hellfire.Player
                     GUI.color=tint;
                     GUI.DrawTexture(new Rect(w*.5f+x,h*.5f+y,width,height),Texture2D.whiteTexture);
                 }
-                Mark(-2,-2,4,4,Color.black);
-                Mark(-1,-1,2,2,Color.white);
-                if (!gun.IsAiming)
+                if (!CampaignMinimap.HasInteractionTarget)
                 {
-                    foreach (int dir in new[]{-1,1})
+                    Mark(-2,-2,4,4,Color.black);
+                    Mark(-1,-1,2,2,Color.white);
+                    if (!gun.IsAiming)
                     {
-                        float offset = dir<0?-10:5;
-                        Mark(offset-1,-1.5f,7,3,Color.black);
-                        Mark(-1.5f,offset-1,3,7,Color.black);
-                        Mark(offset,-.5f,5,1,Color.white);
-                        Mark(-.5f,offset,1,5,Color.white);
+                        foreach (int dir in new[]{-1,1})
+                        {
+                            float offset = dir<0?-10:5;
+                            Mark(offset-1,-1.5f,7,3,Color.black);
+                            Mark(-1.5f,offset-1,3,7,Color.black);
+                            Mark(offset,-.5f,5,1,Color.white);
+                            Mark(-.5f,offset,1,5,Color.white);
+                        }
                     }
+                }
+                if (Time.unscaledTime < hitUntil)
+                {
+                    GUI.color = headHit ? Color.red : Color.white;
+                    var matrix = GUI.matrix;
+                    Vector2 centre = new Vector2(w*.5f,h*.5f);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float angle = 45f + i*90f;
+                        Vector2 start = centre + new Vector2(Mathf.Cos(angle*Mathf.Deg2Rad),Mathf.Sin(angle*Mathf.Deg2Rad))*7f;
+                        GUI.matrix = matrix * Matrix4x4.TRS(start, Quaternion.Euler(0f,0f,angle), Vector3.one);
+                        GUI.DrawTexture(new Rect(0f,-.75f,8f,1.5f),Texture2D.whiteTexture);
+                    }
+                    GUI.matrix = matrix;
                 }
                 GUI.color=color;
                 if (!gun.IsReloading && gun.CurrentReserveAmmo == 0 && gun.CurrentAmmo < gun.CurrentMagSize)
@@ -299,7 +327,7 @@ namespace Hellfire.Player
                         cleared == 1 ? "Dọn sạch phòng thứ hai" : "Tiến vào thành trì");
                 }
                 if (gun && gun.CurrentWeaponData)
-                    Ammunition(w,h,gun.CurrentWeaponData.WeaponName,gun.CurrentAmmo,gun.CurrentMagSize,gun.IsReloading);
+                    Ammunition(w,h,gun.CurrentWeaponData.WeaponName,gun.CurrentAmmo,gun.CurrentMagSize,gun.IsReloading,gun.CurrentReserveAmmo);
             }
             GUI.matrix = old;
             GUI.depth = depth;
@@ -308,6 +336,7 @@ namespace Hellfire.Player
         public override void OnNetworkSpawn()
         {
             health = GetComponent<Health>();
+            stats = GetComponent<PlayerStats>();
             movement = GetComponent<PlayerMovement>();
             gun = GetComponent<WeaponController>();
             if (IsServer)
@@ -322,6 +351,7 @@ namespace Hellfire.Player
             if (IsOwner)
             {
                 Souls.OnValueChanged += HandleSoulsValueChanged;
+                if (gun) gun.OnHitTargetConfirmed += OnConfirmedHit;
                 OnSoulsChanged?.Invoke(Souls.Value);
             }
         }
@@ -336,7 +366,15 @@ namespace Hellfire.Player
             if (IsOwner)
             {
                 Souls.OnValueChanged -= HandleSoulsValueChanged;
+                if (gun) gun.OnHitTargetConfirmed -= OnConfirmedHit;
             }
+        }
+
+        private void OnConfirmedHit(bool isHeadshot)
+        {
+            if (!UsesSupply) return;
+            headHit = isHeadshot;
+            hitUntil = Time.unscaledTime + .2f;
         }
 
         private void HandleSoulsValueChanged(int previousValue, int newValue)

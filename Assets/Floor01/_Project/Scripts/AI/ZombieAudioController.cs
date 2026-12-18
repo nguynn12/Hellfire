@@ -31,6 +31,8 @@ namespace ExcavationGame.AI
         private NavMeshAgent _navAgent;
         private float _lastFootstepTime;
         private bool _hasAggroPlayed = false;
+        private Vector3 _previousPosition;
+        private float _lastRemoteMotion;
 
         private void Reset()
         {
@@ -62,6 +64,8 @@ namespace ExcavationGame.AI
 
         private void OnEnable()
         {
+            _previousPosition = transform.position;
+            _lastRemoteMotion = float.NegativeInfinity;
             if (_health != null)
             {
                 _health.OnDamageTaken += HandleHurt;
@@ -82,8 +86,18 @@ namespace ExcavationGame.AI
         {
             if (_health != null && _health.IsDead.Value) return;
 
-            // 1. m thanh bước chân khi di chuyển
-            if (_navAgent != null && _navAgent.isOnNavMesh && _navAgent.velocity.sqrMagnitude > 0.2f)
+            Vector3 displacement = transform.position - _previousPosition;
+            _previousPosition = transform.position;
+            displacement.y = 0f;
+            bool moving = _navAgent != null && _navAgent.enabled && _navAgent.isOnNavMesh && _navAgent.velocity.sqrMagnitude > 0.2f;
+            if (_health && _health.IsSpawned && !_health.IsServer)
+            {
+                // Clients receive network transforms instead of running the server's NavMeshAgent.
+                if (displacement.sqrMagnitude > .00001f && displacement.sqrMagnitude < 1f)
+                    _lastRemoteMotion = Time.time;
+                moving = Time.time - _lastRemoteMotion < .12f;
+            }
+            if (moving)
             {
                 if (Time.time - _lastFootstepTime >= _footstepInterval)
                 {

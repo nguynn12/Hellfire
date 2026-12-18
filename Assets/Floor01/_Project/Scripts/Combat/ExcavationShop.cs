@@ -387,9 +387,12 @@ namespace ExcavationGame.Combat
             GUI.matrix = old;
         }
 
+        private static Texture2D redCrystal, greenCrystal;
+
         internal static int DrawSupply(float w, float h, float hp, float maximum, float armor,
             int credits, int kits, int station, int[] levels, ref int selected, bool IsOpen,
-            string notice, float noticeUntil)
+            string notice, float noticeUntil, float? baseArmor = null, int red = -1, int green = -1,
+            bool showStationPrompt = true)
         {
             int purchase = -1;
             var old = GUI.matrix;
@@ -397,18 +400,29 @@ namespace ExcavationGame.Combat
             if (!IsOpen)
             {
                 Frame(w-158,17,138,38);
-                Heading(new Rect(w-158,17,138,38),$"{credits}  CR",16,Hellfire.UI.InfernalTheme.Gold);
+                if (red >= 0 && green >= 0)
+                {
+                    Heading(new Rect(w-158,17,138,20),$"{credits}  CR",15,Hellfire.UI.InfernalTheme.Gold);
+                    if (!redCrystal) redCrystal = Resources.Load<Texture2D>("GUI_Parts/RedCrystal");
+                    if (!greenCrystal) greenCrystal = Resources.Load<Texture2D>("GUI_Parts/GreenCrystal");
+                    if (redCrystal) GUI.DrawTexture(new Rect(w-145,37,13,14),redCrystal,ScaleMode.ScaleToFit);
+                    if (greenCrystal) GUI.DrawTexture(new Rect(w-80,37,13,14),greenCrystal,ScaleMode.ScaleToFit);
+                    Text(new Rect(w-130,36,43,15),$"{red}",11,Hellfire.UI.InfernalTheme.Bone);
+                    Text(new Rect(w-65,36,43,15),$"{green}",11,Hellfire.UI.InfernalTheme.Bone);
+                }
+                else Heading(new Rect(w-158,17,138,38),$"{credits}  CR",16,Hellfire.UI.InfernalTheme.Gold);
                 float y=h-94;
                 Frame(18,y,211,77);
                 Heading(new Rect(26,y+6,195,25),$"HP   {hp:0} / {maximum:0}",16,Hellfire.UI.InfernalTheme.Bone);
                 Meter(38,y+33,171,8,hp/Mathf.Max(1,maximum),Hellfire.UI.InfernalTheme.Blood,1);
-                Text(new Rect(30,y+43,187,24),$"Giáp  {armor:0}       [H]  × {kits}",13,Hellfire.UI.InfernalTheme.Bone,TextAnchor.MiddleCenter);
+                string armorLabel = baseArmor.HasValue ? $"{baseArmor.Value:0}+{armor:0}" : $"{armor:0}";
+                Text(new Rect(30,y+43,187,24),$"Giáp  {armorLabel}       [H]  × {kits}",13,Hellfire.UI.InfernalTheme.Bone,TextAnchor.MiddleCenter);
                 if (showNotice)
                 {
                     Box(w-332,197,310,32,Glass);
                     Text(new Rect(w-322,197,286,32),notice,15,Gold,TextAnchor.MiddleRight);
                 }
-                if (station != 0 && !IsOpen)
+                if (station != 0 && !IsOpen && showStationPrompt)
                 {
                     Box(w/2-121,h-90,242,44,Glass);
                     Box(w/2-111,h-82,30,28,Gold);
@@ -425,7 +439,8 @@ namespace ExcavationGame.Combat
                 Text(new Rect(26,9,410,24),$"HELLFIRE     /     TRẠM  0{station}",13,Gold);
                 Text(new Rect(25,30,440,44),"Tiếp tế & nâng cấp",28,Color.white);
                 Text(new Rect(485,16,196,54),$"{credits} CR",25,Gold,TextAnchor.MiddleRight);
-                Text(new Rect(27,72,650,27),$"Máu  {hp:0} / {maximum:0}         Giáp  {armor:0} / 80         Túi cứu thương  {kits} / 3",15,Ice);
+                string armorSummary = baseArmor.HasValue ? $"Giáp {baseArmor.Value:0} + bảo hộ {armor:0}/80" : $"Giáp  {armor:0} / 80";
+                Text(new Rect(27,72,650,27),$"Máu  {hp:0} / {maximum:0}     {armorSummary}     Túi cứu thương  {kits} / 3",15,Ice);
                 for (int i=0; i<6; i++)
                 {
                     var row = new Rect(25,111+i*50,662,46);

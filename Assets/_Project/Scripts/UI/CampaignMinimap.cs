@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using Hellfire.Dungeon;
 using Hellfire.Player;
 using TMPro;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -20,6 +19,9 @@ namespace Hellfire.UI
         int lastDraw;
         Transform target;
         Canvas canvas;
+        InteractionPrompt interaction;
+        internal static bool HasInteractionPrompt => active && active.interaction;
+        internal static bool HasInteractionTarget => HasInteractionPrompt && active.interaction.Target != null;
         bool _revealBossRoom = true;
         bool _isMapOpen => UIHudRoot.IsAnyModalOpen || StoryIntro.IsOpen;
         public static void Show(Transform player)
@@ -38,9 +40,41 @@ namespace Hellfire.UI
                 active = go.AddComponent<CampaignMinimap>();
                 active.canvas = c;
                 active.BuildMinimap();
+                if (PlayerWallet.UsesSupply) active.BuildCampaignHud();
             }
             active.lastDraw = Time.frameCount;
             active.target = player;
+        }
+
+        private void BuildCampaignHud()
+        {
+            if (FindAnyObjectByType<TeammateHUDPanel>() == null)
+            {
+                var team = new GameObject("Campaign teammates", typeof(RectTransform), typeof(VerticalLayoutGroup));
+                team.transform.SetParent(transform, false);
+                var rect = (RectTransform)team.transform;
+                rect.anchorMin = rect.anchorMax = new Vector2(0f,1f);
+                rect.pivot = new Vector2(0f,1f);
+                rect.anchoredPosition = new Vector2(30f,-145f);
+                rect.sizeDelta = new Vector2(232f,180f);
+                var layout = team.GetComponent<VerticalLayoutGroup>();
+                layout.spacing = 5f;
+                layout.childControlWidth = layout.childControlHeight = false;
+                layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+                team.AddComponent<TeammateHUDPanel>();
+            }
+            interaction = FindAnyObjectByType<InteractionPrompt>();
+            if (interaction == null)
+            {
+                var view = new GameObject("Campaign interaction", typeof(RectTransform), typeof(InteractionPrompt));
+                view.transform.SetParent(transform, false);
+                var rect = (RectTransform)view.transform;
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                interaction = view.GetComponent<InteractionPrompt>();
+                interaction.Initialize();
+            }
         }
         void LateUpdate()
         {
@@ -153,6 +187,8 @@ namespace Hellfire.UI
 
         private DungeonGrid GetActiveGrid()
         {
+            // Hand-authored maps keep their ordered route, even if a previous scene's generator is still unloading.
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != Expedition.Lava) return null;
             if (DungeonManager.Instance != null && DungeonManager.Instance.GetComponent<DungeonGenerator>() != null)
             {
                 return DungeonManager.Instance.GetComponent<DungeonGenerator>().ActiveGrid;
@@ -186,25 +222,11 @@ namespace Hellfire.UI
             _visitedRooms.Add(grid.SpawnPosition);
 
             // Duyệt vị trí của mọi người chơi đang có trong phòng (Mục 16.8: mỗi client tự tính từ vị trí người chơi)
-            if (NetworkManager.Singleton != null)
+            foreach (var teammate in PlayerIdentity.All)
             {
-                foreach (var client in NetworkManager.Singleton.ConnectedClientsList)
-                {
-                    if (client.PlayerObject != null)
-                    {
-                        Vector3 playerPos = client.PlayerObject.transform.position;
-
-                        foreach (var kvp in grid.Rooms)
-                        {
-                            var room = kvp.Value;
-                            // Nếu người chơi ở gần tâm phòng (bán kính 9m)
-                            if (room.Contains(playerPos))
-                            {
-                                _visitedRooms.Add(room.GridPosition);
-                            }
-                        }
-                    }
-                }
+                if (!teammate || !teammate.IsSpawned) continue;
+                foreach (var room in grid.Rooms.Values)
+                    if (room.Contains(teammate.transform.position)) _visitedRooms.Add(room.GridPosition);
             }
 
             // Tính các phòng liền kề phòng đã đi qua (Revealed)

@@ -71,7 +71,7 @@ namespace ExcavationGame.Combat
             Heading(new Rect(24,25,280,18),$"FLOOR  {floor:00}    /    {sector:00}",12,Theme.Gold);
             Text(new Rect(24,43,280,25),task,15,Theme.Bone,TextAnchor.MiddleCenter);
         }
-        public static void Ammunition(float w,float h,string title,int count,int capacity,bool reloading)
+        public static void Ammunition(float w,float h,string title,int count,int capacity,bool reloading,int reserve = -1)
         {
             float x=w-218,y=h-94;
             Frame(x,y,200,77);
@@ -79,7 +79,9 @@ namespace ExcavationGame.Combat
             if(suffix>0)title=title.Substring(0,suffix);
             Text(new Rect(x+10,y+7,180,21),title,14,Theme.Gold,TextAnchor.MiddleCenter);
             Heading(new Rect(x,y+22,200,34),$"{count:00} / {capacity:00}",23,count<=2?Theme.DangerText:Theme.Bone);
-            Text(new Rect(x,y+53,200,17),reloading?"Đang nạp":"1 / 2   Đổi súng",11,Theme.Ember,TextAnchor.MiddleCenter);
+            string status = reloading ? "Đang nạp" : "1 / 2   Đổi súng";
+            if (reserve >= 0) status += $"  ·  {reserve} dự trữ";
+            Text(new Rect(x,y+53,200,17),status,11,Theme.Ember,TextAnchor.MiddleCenter);
         }
 
         public static void Meter(float x, float y, float width, float height, float ratio, Color color, int ticks)
