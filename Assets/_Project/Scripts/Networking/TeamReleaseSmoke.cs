@@ -125,6 +125,7 @@ namespace Hellfire.Networking
             InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left));
             yield return Wait(() => gun.CurrentAmmo < ammo, "fired through input");
             InputSystem.QueueStateEvent(mouse, default(MouseState));
+            yield return new WaitForSecondsRealtime(.3f);
             yield return Shot(selectedScene);
             Debug.Log($"[TEAM SMOKE] PASS load, movement and fire {selectedScene} role={(_client ? "Client" : "Host")}");
 
@@ -161,6 +162,9 @@ namespace Hellfire.Networking
                     station.Interact(local.gameObject);
                     yield return Wait(() => ShrineChoiceModalUI.Instance?.CurrentShrine == station, $"Citadel {stationCase.Name} opens");
                     var modal = ShrineChoiceModalUI.Instance;
+                    var labels = modal.GetComponentsInChildren<TMP_Text>();
+                    if (Enumerable.Range(1, 3).Any(index => !labels.Any(label => label.text == $"[{index}] SELECT")))
+                    { Fail($"Citadel {stationCase.Name} select labels"); yield break; }
                     yield return Wait(() => stats.GetCrystals(stationCase.Type) >= 2, $"Citadel {stationCase.Name} first-open reward");
                     yield return Shot("Citadel-" + stationCase.Name);
                     var before = stats.GetCrystals(stationCase.Type);

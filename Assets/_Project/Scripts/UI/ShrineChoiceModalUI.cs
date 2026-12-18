@@ -232,12 +232,6 @@ namespace Hellfire.UI
                 }
             }
             if (_rerollButtonText) _rerollButtonText.text = $"REROLL -{_rerollCost}";
-            for (int i = 0; i < _cardButtons.Length; i++)
-            {
-                var label = _cardButtons[i] ? _cardButtons[i].GetComponentInChildren<TMP_Text>(true) : null;
-                if (label) label.text = $"[{i + 1}] SELECT";
-            }
-
             if (_headerTitleText != null) _headerTitleText.text = title;
             if (_headerSubtitleText != null) _headerSubtitleText.text = subtitle;
 
