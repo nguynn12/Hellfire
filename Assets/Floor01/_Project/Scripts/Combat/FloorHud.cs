@@ -26,8 +26,17 @@ namespace ExcavationGame.Combat
         public static void Text(Rect rect, string value, int size, Color color,
             TextAnchor align = TextAnchor.MiddleLeft, bool numeric = false)
         {
-            if (!body) body = Font.CreateDynamicFontFromOSFont(
-                new[] { "Segoe UI", "Noto Sans", "Arial", "DejaVu Sans" }, 18);
+            if (!body)
+            {
+#if UNITY_EDITOR_OSX || (UNITY_STANDALONE_OSX && !UNITY_EDITOR)
+                var fallback = Resources.Load<TMPro.TMP_FontAsset>("Fonts & Materials/LiberationSans SDF - Fallback");
+                body = fallback ? fallback.sourceFontFile : null;
+                if (!body) body = Font.CreateDynamicFontFromOSFont("Arial", 18);
+#else
+                body = Font.CreateDynamicFontFromOSFont(
+                    new[] { "Segoe UI", "Noto Sans", "Arial", "DejaVu Sans" }, 18);
+#endif
+            }
             if (!display) display = Resources.Load<Font>("HellfireUI/Oswald-Bold");
             style ??= new GUIStyle { clipping = TextClipping.Clip };
             style.font = numeric ? display : body;
