@@ -13,3 +13,4 @@
 *.blend filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
 * !text !filter !merge !diff
+Releases/Hellfire-Minimap.zip filter=lfs diff=lfs merge=lfs -text

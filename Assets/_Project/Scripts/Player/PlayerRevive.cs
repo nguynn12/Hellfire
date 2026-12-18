@@ -20,6 +20,11 @@ namespace Hellfire.Player
         [Tooltip("Thời gian giữ phím tương tác để hoàn tất cứu (giây)")]
         [SerializeField] private float _reviveHoldDuration = 3.0f;
 
+#pragma warning disable CS0067
+        public event System.Action<string> OnRevivePromptChanged;
+        public event System.Action<float, float> OnReviveProgressChanged;
+#pragma warning restore CS0067
+
         internal float HoldSeconds => _reviveHoldDuration;
 
         internal Health FindTarget(Camera camera)

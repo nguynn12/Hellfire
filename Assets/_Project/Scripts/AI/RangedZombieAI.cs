@@ -21,6 +21,12 @@ namespace Hellfire.AI
 
         [Header("References")]
         [SerializeField] private RangedZombieVisuals _visuals;
+        [SerializeField] private Transform _shotOrigin;
+        private bool _showingAim;
+
+        private Vector3 VisualOrigin(Vector3 fallback) =>
+            _shotOrigin && AnimationPresentation != null && AnimationPresentation.HasBoundRig
+                ? _shotOrigin.position : fallback;
 
         // Runtime states
         private float _nextAttackTime;
@@ -154,14 +160,14 @@ namespace Hellfire.AI
                 _chargeStartTime = Time.time;
 
                 // Bật tia ngắm cảnh báo (Telegraph) tới Client
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
+                SendTelegraph(true, shootOrigin, targetAimPoint);
             }
 
             // 2. Nếu đang nạp đạn
             if (_isCharging)
             {
                 // Cập nhật hướng tia ngắm theo vị trí Player
-                NotifyTelegraphClientRpc(true, shootOrigin, targetAimPoint);
+                SendTelegraph(true, shootOrigin, targetAimPoint);
 
                 // Khi hết thời gian nạp đạn -> Bắn!
                 if (Time.time - _chargeStartTime >= _chargeDuration)
@@ -169,7 +175,7 @@ namespace Hellfire.AI
                     _isCharging = false;
                     _nextAttackTime = Time.time + _attackCooldown;
 
-                    NotifyTelegraphClientRpc(false, Vector3.zero, Vector3.zero);
+                    SendTelegraph(false, Vector3.zero, Vector3.zero);
                     ExecuteRangedShot(shootOrigin, targetAimPoint);
                 }
             }
@@ -225,7 +231,7 @@ namespace Hellfire.AI
             }
             else if (_visuals != null)
             {
-                _visuals.PlayShootVfx(shootOrigin, endPoint, hitPlayer);
+                _visuals.PlayShootVfx(VisualOrigin(shootOrigin), endPoint, hitPlayer);
             }
         }
 
@@ -238,6 +244,13 @@ namespace Hellfire.AI
             }
         }
 
+        private void ShowAim(bool active, Vector3 origin, Vector3 target)
+        {
+            if (active && !_showingAim) AnimationPresentation?.PlayAttack();
+            _showingAim = active;
+            _visuals.SetTelegraphActive(active, VisualOrigin(origin), target);
+        }
+
         private void SendTelegraph(bool active, Vector3 origin, Vector3 target)
         {
             if (IsSpawned && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
@@ -246,7 +259,7 @@ namespace Hellfire.AI
             }
             else if (_visuals != null)
             {
-                _visuals.SetTelegraphActive(active, origin, target);
+                ShowAim(active, origin, target);
             }
         }
 
@@ -308,7 +321,7 @@ namespace Hellfire.AI
         {
             if (_visuals != null)
             {
-                _visuals.SetTelegraphActive(active, origin, target);
+                ShowAim(active, origin, target);
             }
         }
 
@@ -317,7 +330,7 @@ namespace Hellfire.AI
         {
             if (_visuals != null)
             {
-                _visuals.PlayShootVfx(from, to, hitPlayer);
+                _visuals.PlayShootVfx(VisualOrigin(from), to, hitPlayer);
             }
         }
 

@@ -1473,7 +1473,7 @@ MonoBehaviour:
   _startGameButton: {fileID: 31098610}
   _leaveRoomButton: {fileID: 1621117824}
   _waitingHostText: {fileID: 883820051}
-  _gameplaySceneName: Gameplay
+  _gameplaySceneName: Floor02
 --- !u!114 &1154729858
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -35,11 +35,11 @@ namespace Hellfire.UI
             name.alignment = TextAlignmentOptions.MidlineLeft;
             Place(menu, "PlayerNameInput", column, 68, 460, 48);
             Place(menu, "HostButton", column, -20, 476, 70);
-            Place(menu, "JoinIpButton", column - 119, -103, 224, 54);
-            Place(menu, "ScanLanButton", column + 119, -103, 224, 54);
-            Rule(menu, column, -154, 460);
-            Place(menu, "SettingsButton", column - 119, -202, 224, 49);
-            Place(menu, "QuitButton", column + 119, -202, 224, 49);
+            Place(menu, "JoinIpButton", column - 119, -154, 224, 54);
+            Place(menu, "ScanLanButton", column + 119, -154, 224, 54);
+            Rule(menu, column, -207, 460);
+            Place(menu, "SettingsButton", column - 119, -252, 224, 49);
+            Place(menu, "QuitButton", column + 119, -252, 224, 49);
             var host = Find(menu, "HostButton")?.GetComponent<Button>();
             Button(host, true);
             if (host != null)
@@ -192,6 +192,7 @@ namespace Hellfire.UI
             for (int i = 1; i <= 4; i++)
             {
                 var slot = Find(panel, "PlayerSlot_" + i);
+                if (i == 4) { if(slot) slot.gameObject.SetActive(false); continue; }
                 if (slot == null) continue;
                 float y = 142 - 62 * i;
                 var row = Ornament(panel, "Panel", Centre, 220, y, 538, 54);

@@ -128,6 +128,13 @@ namespace Hellfire.Items
 
         public override void OnNetworkSpawn()
         {
+            if (PlayerWallet.UsesSupply)
+            {
+                foreach (var part in GetComponentsInChildren<Renderer>()) part.enabled = false;
+                var counter = ExcavationGame.Combat.ExcavationShop.PlaceCounter(transform.position, 2);
+                counter.SetParent(transform, true);
+                return;
+            }
             if (IsServer)
             {
                 _purchasedByClient.Clear();
@@ -199,20 +206,40 @@ namespace Hellfire.Items
                 modal.CloseModal();
         }
 
-        private void OnEnable() => InteractionPrompt.Register(this);
-        private void OnDisable() => InteractionPrompt.Unregister(this);
+        private static readonly HashSet<ShopStation> stations = new();
 
-        string IWorldInteraction.Prompt => "Open Shop";
+        internal static bool NearSupply(Vector3 position)
+        {
+            foreach (var station in stations)
+                if (station && ((IWorldInteraction)station).IsAvailable(position)) return true;
+            return false;
+        }
+
+        private void OnEnable()
+        {
+            stations.Add(this);
+            InteractionPrompt.Register(this);
+        }
+        private void OnDisable()
+        {
+            stations.Remove(this);
+            InteractionPrompt.Unregister(this);
+        }
+
+        string IWorldInteraction.Prompt => PlayerWallet.UsesSupply ? "Mở trạm tiếp tế" : "Open Shop";
         float IWorldInteraction.HoldSeconds => _interactionHoldSeconds;
         Vector3 IWorldInteraction.InteractionPoint => transform.position + Vector3.up;
-        bool IWorldInteraction.Confirmed => ShopModalUI.Instance?.CurrentStation == this && ShopModalUI.Instance.IsOpen;
+        bool IWorldInteraction.Confirmed => PlayerWallet.BlocksInput || ShopModalUI.Instance?.CurrentStation == this && ShopModalUI.Instance.IsOpen;
 
         bool IWorldInteraction.IsAvailable(Vector3 position) =>
             IsSpawned && (transform.position - position).sqrMagnitude <= _interactionDistance * _interactionDistance;
 
         void IWorldInteraction.Interact(PlayerMovement player)
         {
-            if (((IWorldInteraction)this).IsAvailable(player.transform.position)) OpenShopModalLocally();
+            if (!((IWorldInteraction)this).IsAvailable(player.transform.position)) return;
+            if (PlayerWallet.UsesSupply && player.TryGetComponent<PlayerWallet>(out var wallet))
+                wallet.OpenSupply();
+            else OpenShopModalLocally();
         }
 
         private void OpenShopModalLocally()

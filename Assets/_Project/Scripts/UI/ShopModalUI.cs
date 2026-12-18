@@ -21,6 +21,8 @@ namespace Hellfire.UI
     public class ShopModalUI : MonoBehaviour
     {
         public static ShopModalUI Instance { get; private set; }
+        private static int _escapeFrame = -1;
+        internal static bool ConsumedEscapeThisFrame => _escapeFrame == Time.frameCount;
 
         [Header("UI Panel Elements")]
         [SerializeField] private GameObject _panelRoot;
@@ -102,8 +104,9 @@ namespace Hellfire.UI
                 {
                     TryBuyOffer(4);
                 }
-                else if (!GameplayHUD.HandlesPause && Keyboard.current.escapeKey.wasPressedThisFrame)
+                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
+                    _escapeFrame = Time.frameCount;
                     CloseModal();
                 }
             }

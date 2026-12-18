@@ -30,7 +30,7 @@ namespace Hellfire.Networking
         public int MaxPlayers => _maxPlayers;
         public ushort CurrentPort => _currentPort;
         public string CurrentRoomName => _currentRoomName;
-        public string GameplaySceneName => _gameplaySceneName;
+        public string GameplaySceneName => GameManager.Instance ? GameManager.Instance.GameplaySceneName : Expedition.PlayScene(_gameplaySceneName);
         public string DisconnectReason { get; private set; } = string.Empty;
 
         public event Action<ulong> OnPlayerConnected;
@@ -91,7 +91,7 @@ namespace Hellfire.Networking
             _currentRoomName = string.IsNullOrWhiteSpace(roomName) ? "Hellfire Room" : roomName;
             _currentPort = port > 0 ? port : _defaultPort;
 
-            ConfigureTransport("0.0.0.0", _currentPort);
+            ConfigureTransport(Expedition.PrivateCampaign || Expedition.Stage >= 2 ? "127.0.0.1" : "0.0.0.0", _currentPort);
 
             var nm = NetworkManager.Singleton;
             if (nm == null)
@@ -108,7 +108,7 @@ namespace Hellfire.Networking
             if (success)
             {
                 Debug.Log($"[NetworkConnectManager] Đã khởi tạo Host thành công trên cổng {_currentPort}");
-                if (LanDiscovery.Instance != null)
+                if (Expedition.Stage == 0 && !Expedition.PrivateCampaign && LanDiscovery.Instance != null)
                 {
                     LanDiscovery.Instance.StartBroadcasting(_currentRoomName, _currentPort, _maxPlayers, 1);
                 }
@@ -144,6 +144,7 @@ namespace Hellfire.Networking
                 return false;
             }
 
+            nm.NetworkConfig.ConnectionData = System.Text.Encoding.ASCII.GetBytes(PartyBuild);
             bool success = nm.StartClient();
             if (success)
             {
@@ -173,6 +174,7 @@ namespace Hellfire.Networking
         {
             if (_isShuttingDownIntentionally) return;
             _isShuttingDownIntentionally = true;
+            Expedition.End();
             DisconnectReason = reason;
 
             if (_connectTimeoutCoroutine != null)
@@ -213,6 +215,8 @@ namespace Hellfire.Networking
                 {
                     nm.NetworkConfig.NetworkTransport = utp;
                 }
+                // A chapter load can deliver all mine agents and players in one frame.
+                utp.MaxPacketQueueSize = Mathf.Max(512, utp.MaxPacketQueueSize);
                 utp.SetConnectionData(ipAddress, port);
             }
             else
@@ -224,6 +228,7 @@ namespace Hellfire.Networking
         /// <summary>
         /// Phê duyệt kết nối: Từ chối người chơi thứ 5 trở lên (BẮT BUỘC theo mục 2.2).
         /// </summary>
+        private const string PartyBuild = "Hellfire-FinalStabilization-1";
         private void ConnectionApprovalCheck(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             var nm = NetworkManager.Singleton;
@@ -234,6 +239,25 @@ namespace Hellfire.Networking
                 return;
             }
 
+            if (Expedition.PrivateCampaign && request.ClientNetworkId != NetworkManager.ServerClientId)
+            {
+                response.Approved = false;
+                response.Reason = "Private solo campaign.";
+                return;
+            }
+            if (request.ClientNetworkId != NetworkManager.ServerClientId &&
+                (request.Payload == null || System.Text.Encoding.ASCII.GetString(request.Payload) != PartyBuild))
+            {
+                response.Approved = false;
+                response.Reason = "Different Hellfire version. Use the same ZIP as the host.";
+                return;
+            }
+            if (GameManager.Instance && (GameManager.Instance.IntroRunning || GameManager.Instance.LanCampaign.Value))
+            {
+                response.Approved=false;
+                response.Reason="The party has started the mission.";
+                return;
+            }
             int currentConnected = nm.ConnectedClientsIds.Count;
             if (currentConnected >= _maxPlayers)
             {

@@ -1,0 +1,82 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 266aef6efdfbb31409e3e8246ce1bd6f, type: 3}
+  m_Name: Tactical1
+  m_EditorClassIdentifier: Assembly-CSharp::Hellfire.Combat.WeaponData
+  _weaponName: M4A1
+  _weaponId: rifle
+  _networkVariantResource: OperatorKits/Tactical1
+  _weaponIcon: {fileID: 0}
+  _weaponType: 0
+  _baseDamage: 29
+  _attackRateAPS: 8
+  _armorPenetration: 0
+  _critChance: 0.1
+  _critDamageMultiplier: 1.5
+  _headMultiplier: 2
+  _torsoMultiplier: 1
+  _limbMultiplier: 0.75
+  _fireRate: 0.125
+  _range: 150
+  _pelletCount: 1
+  _spread: 0.01
+  _isAutomatic: 0
+  _allowHoldToFire: 1
+  _magSize: 30
+  _reloadTime: 1.8
+  _meleeRange: 2.5
+  _meleeSwingAngle: 70
+  _viewmodelPrefab: {fileID: 6088924022661037247, guid: 3d7cac855e161d746954600634e891f4, type: 3}
+  _worldModelPrefab: {fileID: 6088924022661037247, guid: 39e97d1fa9434846af29ff67f8c9f7da, type: 3}
+  _muzzleFlashPrefab: {fileID: 0}
+  _tracerPrefab: {fileID: 0}
+  _impactEffectPrefab: {fileID: 0}
+  _fleshImpactEffectPrefab: {fileID: 0}
+  _casingPrefab: {fileID: 0}
+  _viewmodelOffset: {x: 0, y: -0.05, z: 0.15}
+  _viewmodelRotation: {x: 0, y: 0, z: 0}
+  _hasAds: 1
+  _adsOffset: {x: 0, y: -0.101, z: 0.56}
+  _operatorMuzzlePosition: {x: 0, y: 0.0382, z: 0.3182}
+  _adsRotation: {x: 0.5, y: 0, z: 0}
+  _adsFov: 65
+  _adsSpreadMultiplier: 0.35
+  _kickbackForce: 0.075
+  _kickbackAngle: 3.8
+  _cameraRecoilPitch: 1.8
+  _cameraRecoilYaw: 0.35
+  _recoilRecoverySpeed: 11
+  _effectiveRange: 30
+  _minDamageMultiplier: 0.3
+  _enableJuiceEffects: 1
+  _useMuzzleFlash: 1
+  _flashDuration: 0.04
+  _spreadDegrees: 2.5
+  _tracerSpeedJitter: 0.1
+  _tracerLength: 3.5
+  _playerPushbackForce: 1.8
+  _enableShellEjection: 1
+  _shellPrefab: {fileID: 0}
+  _shellEjectionVelocity: {x: 3, y: 2.5, z: 0}
+  _enableDecals: 1
+  _bulletDecalPrefab: {fileID: 0}
+  _enableKillSlowMo: 1
+  _killSlowMoScale: 0.25
+  _killSlowMoDuration: 0.3
+  _enemyDeathImpulse: 16.0
+  _fireSound: {fileID: 8300000, guid: ef8c88ca7d7ea1242aa16b8b056e0fa4, type: 3}
+  _fireSounds: []
+  _fireVolume: 0.9
+  _firePitchVariation: {x: 0.95, y: 1.05}
+  _reloadSound: {fileID: 8300000, guid: 23e0f3c6577d7ce48b3dac83ebff0195, type: 3}
+  _emptySound: {fileID: 0}
+  _meleeSwingSound: {fileID: 0}

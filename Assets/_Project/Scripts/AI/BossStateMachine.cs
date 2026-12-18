@@ -77,6 +77,15 @@ namespace Hellfire.AI
             _soulsReward = 0; // Boss thưởng 0 Linh hồn trực tiếp (Mục 17.7)
         }
 
+        private bool waitingForArena;
+
+        internal void EnterArena()
+        {
+            if (!IsServer || !waitingForArena) return;
+            waitingForArena = false;
+            _health.IsInvulnerable = false;
+        }
+
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
@@ -86,6 +95,8 @@ namespace Hellfire.AI
 
             if (IsServer)
             {
+                waitingForArena = gameObject.scene.name == Expedition.Fortress;
+                if (waitingForArena) _health.IsInvulnerable = true;
                 _bossRoomCenter = transform.position;
                 _lastSummonHealthThreshold = 400f; // Bắt đầu theo dõi ngưỡng mất 20% từ mốc 50% (400 HP)
             }
@@ -110,7 +121,7 @@ namespace Hellfire.AI
 
         protected override void Update()
         {
-            if (!IsSpawned || !IsServer || _health.IsDead.Value) return;
+            if (waitingForArena || !IsSpawned || !IsServer || !_health || _health.IsDeadValue) return;
             if (_pendingMelee != null) return;
 
             // Nếu đang trong PhaseTransition thì không chạy logic thường (đang đợi coroutine chuyển phase)
@@ -210,7 +221,7 @@ namespace Hellfire.AI
             NotifyPhaseTransitionClientRpc();
 
             yield return new WaitForSeconds(2.0f);
-            if (!IsSpawned || _health.IsDead.Value) yield break;
+            if (!_health || _health.IsDeadValue || !IsSpawned) yield break;
 
             // Kết thúc 2 giây bất tử: Tắt cờ miễn sát thương và chuyển sang Phase 2
             _health.IsInvulnerable = false;
@@ -553,8 +564,15 @@ namespace Hellfire.AI
             // Thông báo DungeonManager mở cổng phòng boss và dọn sạch quái triệu hồi (Mục 17.4)
             if (Hellfire.Dungeon.DungeonManager.Instance != null)
             {
-                Hellfire.Dungeon.DungeonManager.Instance.NotifyBossDied(
+                var dungeon = Hellfire.Dungeon.DungeonManager.Instance;
+                bool intermediate = dungeon.EncounterBoss != dungeon.Generator.ActiveGrid.BossRoom;
+                dungeon.NotifyBossDied(
                     AnimationPresentation != null && AnimationPresentation.PresentsDeath ? gameObject : null);
+                if (intermediate)
+                {
+                    Hellfire.Networking.GameManager.Instance.SetState(Hellfire.Networking.GameState.Playing);
+                    return;
+                }
             }
 
             // 1. Sinh Rương Boss (Mục 6.3: 100% rơi bùa lợi, 50% rơi thêm vũ khí)

@@ -589,6 +589,14 @@ namespace Hellfire.Dungeon
                     {
                         // Xếp so le vị trí các người chơi trong phòng spawn và kiểm tra NavMesh (Mục 15.2)
                         Vector3 offset = new Vector3((index % 2 == 0 ? 1f : -1f) * 2f, 0f, (index > 1 ? 2f : -2f));
+                        var facing = Quaternion.identity;
+                        if (Expedition.Stage >= 2 && spawnRoom.ConnectedNeighbors.Count > 0)
+                        {
+                            // Solo starts on the doorway axis. Keep the staggered party layout for LAN.
+                            offset = Vector3.zero;
+                            var neighbor = _generator.ActiveGrid.Rooms[spawnRoom.ConnectedNeighbors[0]];
+                            facing = Quaternion.LookRotation(neighbor.WorldCenter - spawnRoom.WorldCenter);
+                        }
                         Vector3 proposedPos = spawnCenter + offset;
                         Vector3 targetPos = DungeonEnemySpawner.GetValidSpawnPosition(
                             proposedPos, spawnRoom, "Phòng Spawn (Vị trí Player)", 3.0f
@@ -604,7 +612,7 @@ namespace Hellfire.Dungeon
                                     TargetClientIds = new[] { client.ClientId }
                                 }
                             };
-                            movement.TeleportOwnerClientRpc(targetPos, Quaternion.identity, rpcParams);
+                            movement.TeleportOwnerClientRpc(targetPos, facing, rpcParams);
                         }
                         else
                         {
@@ -633,11 +641,23 @@ namespace Hellfire.Dungeon
             return Vector3.zero;
         }
 
+        public DungeonRoomNode EncounterBoss
+        {
+            get
+            {
+                var grid = _generator?.ActiveGrid;
+                if (grid != null && _activeEncounter is Vector2Int cell &&
+                    grid.Rooms.TryGetValue(cell,out var room) && room.RoomType == DungeonRoomType.Boss)
+                    return room;
+                return grid?.BossRoom;
+            }
+        }
+
         public Vector3 GetBossRoomCenter()
         {
             if (_generator != null && _generator.ActiveGrid != null && _generator.ActiveGrid.BossRoom != null)
             {
-                return _generator.ActiveGrid.BossRoom.WorldCenter;
+                return EncounterBoss.WorldCenter;
             }
             return Vector3.zero;
         }
@@ -943,7 +963,7 @@ namespace Hellfire.Dungeon
 
             if (_generator != null && _generator.ActiveGrid != null && _generator.ActiveGrid.BossRoom != null)
             {
-                var bossRoom = _generator.ActiveGrid.BossRoom;
+                var bossRoom = EncounterBoss;
                 if (_roomLockStates.TryGetValue(bossRoom.GridPosition, out var state) && state != RoomLockState.Cleared)
                 {
                     ClearRoom(bossRoom, finishingDeath);

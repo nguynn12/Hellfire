@@ -91,7 +91,28 @@ namespace Hellfire.UI
                 _hostRoomNameInput.characterLimit = 30;
                 _hostRoomNameInput.onValidateInput = (_, _, value) => InfernalTheme.SupportedNameCharacter(value);
             }
+            var solo = Instantiate(_mainHostButton, _mainPanel.transform);
+            solo.name = "CampaignButton";
+            solo.onClick = new Button.ButtonClickedEvent();
+            solo.onClick.AddListener(() => { SavePlayerName(); Expedition.StartSolo(this); });
+            solo.GetComponentInChildren<TMP_Text>(true).text = "SOLO CAMPAIGN";
+            InfernalTheme.Place(solo.transform, new Vector2(.5f,.5f), -526, -13, 476, 62);
+            InfernalTheme.Place(_mainHostButton.transform, new Vector2(.5f,.5f), -526, -86, 476, 60);
+            var nav = _mainHostButton.navigation;
+            nav.selectOnUp = solo;
+            _mainHostButton.navigation = nav;
+            nav = solo.navigation;
+            nav.selectOnDown = _mainHostButton;
+            solo.navigation = nav;
+            BuildAbout();
+            if (Expedition.CreditsPending)
+            {
+                Expedition.CreditsPending = false;
+                ShowTeam(true);
+            }
+            else InfernalTheme.Focus(solo);
             AttachButtonFeedbacks();
+            StartCoroutine(Expedition.Resume(this));
 
             if (LanDiscovery.Instance != null)
             {
@@ -289,6 +310,76 @@ namespace Hellfire.UI
             }
         }
 
+        private GameObject _aboutPanel;
+        private Button _aboutButton, _teamBack;
+        private TMP_Text _aboutHeading;
+
+        private void ShowTeam(bool ending)
+        {
+            _aboutHeading.text = ending ? "CAMPAIGN COMPLETE  ·  GROUP 09" : "DEVELOPMENT TEAM  ·  GROUP 09";
+            SetPanelActive(_aboutPanel);
+            InfernalTheme.Focus(_teamBack);
+        }
+
+        private void BuildAbout()
+        {
+            var center = new Vector2(.5f, .5f);
+            _aboutButton = Instantiate(_mainSettingsButton, _mainPanel.transform);
+            _aboutButton.name = "AboutButton";
+            _aboutButton.onClick = new Button.ButtonClickedEvent();
+            _aboutButton.GetComponentInChildren<TMP_Text>(true).text = "ABOUT";
+            InfernalTheme.Place(_aboutButton.transform, center, -526, -317, 462, 50);
+            _aboutButton.onClick.AddListener(() => ShowTeam(false));
+
+            var panel = InfernalTheme.Modal(_mainPanel.transform.parent, "AboutPanel", 850, 690);
+            _aboutPanel = panel.gameObject;
+            InfernalTheme.Display(InfernalTheme.Label(panel, "Title", "HELLFIRE", 0, 270, 750, 64, 55));
+            InfernalTheme.Label(panel, "Genre", "3D DARK FANTASY CO-OP FPS", 0, 215, 750, 38, 24);
+            _aboutHeading = InfernalTheme.Label(panel, "Team", "DEVELOPMENT TEAM  ·  GROUP 09", 0, 147, 750, 40, 28);
+
+            var fontSource = Resources.Load<Font>("Infernal/Fonts/Cinzel-Regular");
+            var fallbackSource = Resources.Load<Font>("Expedition/AboutNames");
+            var fallback = fallbackSource ? TMP_FontAsset.CreateFontAsset(fallbackSource) : null;
+            var namesFont = fontSource ? TMP_FontAsset.CreateFontAsset(fontSource) : fallback;
+            if (namesFont && fallback && namesFont != fallback)
+                namesFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { fallback };
+
+            void Name(string value, float y)
+            {
+                var label = InfernalTheme.Label(panel, "Name", value, 0, y, 750, 40, 27);
+                if (!namesFont || !namesFont.material) return;
+                label.font = namesFont;
+                label.fontSharedMaterial = namesFont.material;
+                foreach (char character in value)
+                    if (!namesFont.HasCharacter(character, true, true))
+                        Debug.LogWarning($"[About] Missing glyph U+{(int)character:X4}.");
+            }
+
+            Name("2312704 — Tạ Nhật Nguyên", 87);
+            Name("2312687 — Võ Hùng Mạnh", 45);
+            Name("2312719 — Trần Ngọc Bảo Phước", 3);
+            InfernalTheme.Label(panel, "Supervisor", "SUPERVISOR", 0, -56, 750, 34, 24);
+            Name("ThS. Thái Duy Quý", -100);
+            InfernalTheme.Label(panel, "Faculty", "FACULTY OF INFORMATION TECHNOLOGY", 0, -153, 750, 36, 22);
+            InfernalTheme.Label(panel, "University", "DALAT UNIVERSITY", 0, -197, 750, 36, 23);
+            _teamBack = InfernalTheme.ActionButton(panel, "AboutBackButton", "BACK", 0, -266, 230, 50, true);
+            _teamBack.onClick.AddListener(CloseAbout);
+            _aboutPanel.SetActive(false);
+        }
+
+        private void CloseAbout()
+        {
+            ShowMainPanel();
+            InfernalTheme.Focus(_aboutButton);
+        }
+
+        private void Update()
+        {
+            if (_aboutPanel && _aboutPanel.activeInHierarchy &&
+                UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                CloseAbout();
+        }
+
         public void ShowMainPanel()
         {
             SetPanelActive(_mainPanel);
@@ -334,6 +425,7 @@ namespace Hellfire.UI
         private void SetPanelActive(GameObject targetPanel)
         {
             SetStatus(string.Empty);
+            if (_aboutPanel != null) _aboutPanel.SetActive(_aboutPanel == targetPanel);
             if (_mainPanel != null) _mainPanel.SetActive(_mainPanel == targetPanel);
             if (_hostPanel != null) _hostPanel.SetActive(_hostPanel == targetPanel);
             if (_joinIpPanel != null) _joinIpPanel.SetActive(_joinIpPanel == targetPanel);
