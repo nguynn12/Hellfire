@@ -218,6 +218,18 @@ namespace Hellfire.UI
         {
 
             AutoResolveReferences();
+            if (gameObject.scene.name == "Gameplay")
+            {
+                var canvas = GetComponentInParent<Canvas>();
+                if (canvas)
+                {
+                    InfernalTheme.Paint(InfernalTheme.Find(canvas.transform, "HealthPanel"), "Panel", InfernalTheme.FramedPanel);
+                    InfernalTheme.Paint(InfernalTheme.Find(canvas.transform, "AmmoPanel"), "Panel", InfernalTheme.FramedPanel);
+                }
+                InfernalTheme.Meter(_healthSlider, InfernalTheme.Blood);
+                if (_healthText) InfernalTheme.Type(_healthText, _healthText.fontSize, InfernalTheme.Bone, true);
+                if (_ammoText) InfernalTheme.Type(_ammoText, _ammoText.fontSize, InfernalTheme.Bone, true);
+            }
             SubscribeToDebugHealthPreview();
 
             // Bind ở Start để nhận snapshot dù Player khởi tạo trước hay sau HUD.
@@ -531,7 +543,7 @@ namespace Hellfire.UI
                     if (secondsLeft != _lastCachedDownedSeconds)
                     {
                         _lastCachedDownedSeconds = secondsLeft;
-                        _downedTimerText.SetText("BẠN ĐANG GỤC! CHỜ CỨU... ({0}s)", secondsLeft);
+                        _downedTimerText.SetText("DOWNED. WAIT FOR REVIVE... ({0}s)", secondsLeft);
                     }
 
                 }
@@ -570,7 +582,7 @@ namespace Hellfire.UI
 
                 {
 
-                    _shieldTimerText.text = $"[KHIÊN BẢO VỆ] {_localBuffManager.ShieldTimeRemaining:F1}s";
+                    _shieldTimerText.text = $"[GUARDIAN SHIELD] {_localBuffManager.ShieldTimeRemaining:F1}s";
 
                 }
 
@@ -788,25 +800,25 @@ namespace Hellfire.UI
 
                 case PowerUpType.MaxHealthUp:
 
-                    msg = $"<color=#00FF88>+ {value} MÁU TỐI ĐA & HỒI ĐẦY MÁU!</color>";
+                    msg = $"<color=#00FF88>+ {value} MAX HEALTH AND FULL HEAL</color>";
 
                     break;
 
                 case PowerUpType.SwiftBoots:
 
-                    msg = $"<color=#00FFFF>+ {(value * 100):0}% TỐC ĐỘ DI CHUYỂN!</color>";
+                    msg = $"<color=#00FFFF>+ {(value * 100):0}% MOVE SPEED</color>";
 
                     break;
 
                 case PowerUpType.BerserkerCharm:
 
-                    msg = $"<color=#FF4444>+ {(value * 100):0}% SÁT THƯƠNG SÚNG!</color>";
+                    msg = $"<color=#FF4444>+ {(value * 100):0}% WEAPON DAMAGE</color>";
 
                     break;
 
                 case PowerUpType.GuardianShield:
 
-                    msg = "<color=#FFFF00>🛡️ KHIÊN BẢO VỆ KÍCH HOẠT (8 GIÂY BẤT TỬ)!</color>";
+                    msg = "<color=#FFFF00>GUARDIAN SHIELD ACTIVE (8s)</color>";
 
                     break;
 
@@ -1338,7 +1350,7 @@ namespace Hellfire.UI
 
                 {
 
-                    _reloadPromptText.text = "ĐANG NẠP ĐẠN...";
+                    _reloadPromptText.text = "RELOADING...";
 
                 }
 

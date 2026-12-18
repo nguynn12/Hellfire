@@ -222,6 +222,22 @@ namespace Hellfire.UI
 
             RefreshFallbackTextCache();
 
+            if (InfernalTheme.Regular && _panelRoot)
+            {
+                foreach (var label in _panelRoot.GetComponentsInChildren<TMP_Text>(true))
+                {
+                    if (Array.IndexOf(_cardStarTexts, label) >= 0) continue;
+                    label.font = InfernalTheme.Regular;
+                    label.fontSharedMaterial = InfernalTheme.Regular.material;
+                }
+            }
+            if (_rerollButtonText) _rerollButtonText.text = $"REROLL -{_rerollCost}";
+            for (int i = 0; i < _cardButtons.Length; i++)
+            {
+                var label = _cardButtons[i] ? _cardButtons[i].GetComponentInChildren<TMP_Text>(true) : null;
+                if (label) label.text = $"[{i + 1}] SELECT";
+            }
+
             if (_headerTitleText != null) _headerTitleText.text = title;
             if (_headerSubtitleText != null) _headerSubtitleText.text = subtitle;
 
@@ -525,10 +541,10 @@ namespace Hellfire.UI
             int crystals = _cachedPlayerStats != null ? _cachedPlayerStats.GetCrystals(_shrineType) : 0;
             _fallbackCrystalCountText = $"x{crystals}";
             _fallbackSubtitleText = _shrineType == ShrineType.WeaponModifierShrine
-                ? $"Mỗi lần nâng cấp tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê"
-                : $"Mỗi lần ban phước tốn {_upgradeCost} Pha Lê  •  Làm mới tốn {_rerollCost} Pha Lê";
-            _fallbackUpgradeButtonText = $"Nâng Cấp  (-{_upgradeCost})";
-            _fallbackRerollText = $"Làm Mới  (-{_rerollCost})";
+                ? $"Upgrade {_upgradeCost} Crystals / Reroll {_rerollCost}"
+                : $"Blessing {_upgradeCost} Crystals / Reroll {_rerollCost}";
+            _fallbackUpgradeButtonText = $"UPGRADE (-{_upgradeCost})";
+            _fallbackRerollText = $"REROLL (-{_rerollCost})";
             _fallbackUpgradeButtonContent = new GUIContent(_fallbackUpgradeButtonText);
             _fallbackRerollContent = new GUIContent(_fallbackRerollText);
         }
@@ -742,7 +758,7 @@ namespace Hellfire.UI
             DrawBorder(titleRect, 2f, titleBorder);
             DrawBorder(new Rect(titleRect.x + 3f, titleRect.y + 3f, titleRect.width - 6f, titleRect.height - 6f), 1f, new Color(titleBorder.r, titleBorder.g, titleBorder.b, 0.35f));
 
-            string titleStr = _shrineType == ShrineType.WeaponModifierShrine ? "BÀN CƯỜNG HÓA VŨ KHÍ" : "BAN PHƯỚC TẾ ĐÀN";
+            string titleStr = _shrineType == ShrineType.WeaponModifierShrine ? "WEAPON WORKBENCH" : "STATS ALTAR";
             DrawShadowLabel(titleRect, titleStr, _fallbackTitleStyle, new Color(0.0f, 0.98f, 1.0f));
 
             // 3b. VẼ BADGE SỐ LƯỢNG PHA LÊ (GÓC TRÊN BÊN PHẢI: CHỈ ĐỂ ẢNH VÀ SỐ LƯỢNG)
@@ -863,7 +879,7 @@ namespace Hellfire.UI
                     // Không đủ pha lê
                     DrawRect(btnRect, new Color(0.2f, 0.05f, 0.05f, 0.8f));
                     DrawBorder(btnRect, 1.5f, new Color(0.8f, 0.2f, 0.2f, 0.8f));
-                    DrawShadowLabel(btnRect, "Chưa Đủ Pha Lê", _fallbackDisabledStyle, new Color(1f, 0.45f, 0.45f));
+                    DrawShadowLabel(btnRect, "Not Enough Crystals", _fallbackDisabledStyle, new Color(1f, 0.45f, 0.45f));
                 }
 
                 // Xử lý Click trên thẻ hoặc nút
@@ -912,7 +928,7 @@ namespace Hellfire.UI
             }
             else
             {
-                DrawShadowLabel(rerollRect, "Chưa Đủ Pha Lê Làm Mới", _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
+                DrawShadowLabel(rerollRect, "Not Enough Crystals", _fallbackRerollStyle, _fallbackRerollStyle.normal.textColor);
             }
 
             if (Event.current.type == EventType.MouseDown && rerollRect.Contains(Event.current.mousePosition))
@@ -926,7 +942,7 @@ namespace Hellfire.UI
 
             // Dòng hướng dẫn phím ở giữa
             DrawShadowLabel(new Rect(startX + rerollW + 10f, bottomY + 6f, panelW - rerollW - 150f, 24f), 
-                "Phím tắt: 1, 2, 3 Nâng cấp • R Làm mới • ESC Đóng", _fallbackHintStyle, new Color(0.8f, 0.88f, 0.98f));
+                "1 / 2 / 3 Upgrade   R Reroll   ESC Close", _fallbackHintStyle, new Color(0.8f, 0.88f, 0.98f));
 
             // Nút Đóng (Close)
             float closeW = 100f;
@@ -940,7 +956,7 @@ namespace Hellfire.UI
                 DrawBorder(closeRect, 2f, new Color(1f, 0.35f, 0.35f, 1f));
             }
 
-            DrawShadowLabel(closeRect, "Đóng", _fallbackCloseStyle, Color.white);
+            DrawShadowLabel(closeRect, "Close", _fallbackCloseStyle, Color.white);
 
             if (Event.current.type == EventType.MouseDown && closeRect.Contains(Event.current.mousePosition))
             {

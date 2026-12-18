@@ -86,7 +86,7 @@ namespace Hellfire.UI
             skip=box.gameObject.AddComponent<Button>();
             skip.targetGraphic=box.GetComponent<Image>();
             skip.navigation=new Navigation{mode=Navigation.Mode.None};
-            Caption(box,"BỎ QUA   /   SPACE",17);
+            Caption(box,"SKIP   /   SPACE",17);
             skip.onClick.AddListener(Complete);
             if(EventSystem.current)
             {
@@ -163,7 +163,7 @@ namespace Hellfire.UI
             player.Stop();
             GetComponentInChildren<RawImage>().enabled=false;
             skip.gameObject.SetActive(false);
-            status.text=multiplayer?"Đang chờ đồng đội...":"Đang vào màn...";
+            status.text=multiplayer?"Waiting for the party...":"Entering the dungeon...";
             callback();
         }
 

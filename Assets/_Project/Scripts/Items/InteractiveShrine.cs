@@ -1,5 +1,5 @@
 // Script: InteractiveShrine.cs
-// Mục đích: Quản lý Tế đàn (Shrine) và Bàn Cường Hóa (Modifier Station) với 3 lựa chọn nâng cấp chỉ số.
+// Mục đích: Quản lý Tế đàn (Shrine) và Workbench (Modifier Station) với 3 lựa chọn nâng cấp chỉ số.
 //           Nâng cấp vũ khí áp dụng TOÀN CỤC (khi đổi súng vẫn giữ nguyên).
 // Môi trường thực thi: Cả hai (Client hiển thị gợi ý 3D & mở UI 3 thẻ chọn, Server xác thực & áp dụng chỉ số).
 
@@ -21,7 +21,7 @@ namespace Hellfire.Items
     public enum ShrineType
     {
         BodyShrine,             // Tế đàn Thân Thể (3 lựa chọn Máu, Giáp, Tốc độ)
-        WeaponModifierShrine,   // Bàn Cường Hóa / Modifier (3 lựa chọn Sát thương, Tốc bắn, Xuyên giáp, Chí mạng)
+        WeaponModifierShrine,   // Workbench / Modifier (3 lựa chọn Sát thương, Tốc bắn, Xuyên giáp, Chí mạng)
         HybridShrine            // Tế đàn Hỗn Hợp (3 lựa chọn ngẫu nhiên từ cả 2 nhóm)
     }
 
@@ -80,8 +80,8 @@ namespace Hellfire.Items
         public const int RerollCost = 1;
 
         // Chuỗi gợi ý tương tác hằng số (Zero-GC khi trả về trong GetInteractPrompt)
-        private const string PROMPT_WEAPON_WORKBENCH = "[E] Bàn Cường Hóa Vũ Khí";
-        private const string PROMPT_STATS_ALTAR = "[E] Cầu Nguyện Tế Đàn";
+        private const string PROMPT_WEAPON_WORKBENCH = "[E] Weapon Workbench";
+        private const string PROMPT_STATS_ALTAR = "[E] Stats Altar";
 
         private bool _isUsedByLocalPlayer = false;
         private ShrineChoiceModalUI _spawnedShrineModal;
@@ -181,7 +181,7 @@ namespace Hellfire.Items
                     case ShrineType.BodyShrine:
                         return new Color(1.0f, 0.15f, 0.15f, 1.0f); // Đỏ Rực (Máu / Sinh mệnh)
                     case ShrineType.WeaponModifierShrine:
-                        return new Color(0.15f, 1.0f, 0.35f, 1.0f); // Xanh Lá / Xanh Lục Bảo (Bàn Cường Hóa Vũ Khí)
+                        return new Color(0.15f, 1.0f, 0.35f, 1.0f); // Xanh Lá / Xanh Lục Bảo (Workbench Vũ Khí)
                     case ShrineType.HybridShrine:
                     default:
                         return new Color(0.15f, 0.9f, 0.85f, 1.0f); // Xanh Lam Ngọc (Hỗn hợp)
@@ -354,7 +354,7 @@ namespace Hellfire.Items
                 float panelX = (Screen.width - panelW) / 2f;
                 float panelY = (Screen.height - panelH) / 2f;
 
-                GUI.Box(new Rect(panelX, panelY, panelW, panelH), "\n=== CHỌN BAN PHƯỚC TẾ ĐÀN ===", _cachedFallbackPanelStyle);
+                GUI.Box(new Rect(panelX, panelY, panelW, panelH), "\n=== CHOOSE A BLESSING ===", _cachedFallbackPanelStyle);
 
                 float cardW = (panelW - 60f) / 3f;
                 float cardH = panelH * 0.6f;
@@ -382,7 +382,7 @@ namespace Hellfire.Items
                 if (i < _cachedOptions.Count)
                 {
                     var option = _cachedOptions[i];
-                    _fallbackOptionLabels[i] = $"{option.GetStarIcons()} ({option.GetTierName()})\n\n{option.Title}\n\n{option.Description}\n\n(Bấm để chọn)";
+                    _fallbackOptionLabels[i] = $"{option.GetStarIcons()} ({option.GetTierName()})\n\n{option.Title}\n\n{option.Description}\n\n(Select)";
                 }
                 else
                 {
@@ -491,7 +491,7 @@ namespace Hellfire.Items
             {
                 if (!playerStats.TrySpendCrystals(_shrineType, RerollCost))
                 {
-                    Debug.LogWarning($"[InteractiveShrine] Không đủ {RerollCost} Pha Lê để đổi thẻ!");
+                    Debug.LogWarning($"[InteractiveShrine] Reroll costs {RerollCost} Crystals.");
                     return;
                 }
 
@@ -539,24 +539,24 @@ namespace Hellfire.Items
                     if (selectedOpt.Id == "hp")
                     {
                         success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
-                        successMsg = $"+{selectedOpt.PrimaryValue} Máu Tối Đa!";
+                        successMsg = $"+{selectedOpt.PrimaryValue} Max Health!";
                     }
                     else if (selectedOpt.Id == "armor")
                     {
                         success = playerStats.TryApplyBodyBuff(0f, selectedOpt.PrimaryValue, 0f);
-                        successMsg = $"+{selectedOpt.PrimaryValue} Giáp Thân Thể!";
+                        successMsg = $"+{selectedOpt.PrimaryValue} Armor!";
                     }
                     else if (selectedOpt.Id == "speed")
                     {
                         success = playerStats.TryApplyBodyBuff(0f, 0f, selectedOpt.PrimaryValue);
-                        successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tốc Độ Di Chuyển!";
+                        successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Move Speed!";
                     }
                     else if (selectedOpt.Id == "full_heal")
                     {
                         success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
                         var health = playerMove.GetComponent<Health>();
                         if (success && health != null) health.Heal(100f);
-                        successMsg = $"Hồi Đầy Máu & +{selectedOpt.PrimaryValue} Máu Tối Đa!";
+                        successMsg = $"Restored all health and +{selectedOpt.PrimaryValue} Max Health!";
                     }
                     break;
 
@@ -591,7 +591,7 @@ namespace Hellfire.Items
                         }
 
                         success = true;
-                        successMsg = $"Đã cường hóa vũ khí: {selectedOpt.Title}!";
+                        successMsg = $"Weapon upgraded: {selectedOpt.Title}!";
                     }
                     break;
             }
@@ -665,21 +665,21 @@ namespace Hellfire.Items
             _localBountyClaimed = true;
 
             string stationName = type == ShrineType.WeaponModifierShrine
-                ? "Bàn Cường Hóa"
-                : (type == ShrineType.HybridShrine ? "Tế Đàn Hỗn Hợp" : "Tế Đàn");
+                ? "Workbench"
+                : (type == ShrineType.HybridShrine ? "Hybrid Shrine" : "Altar");
             string toastMsg;
             Color toastColor;
             if (type == ShrineType.HybridShrine)
             {
                 int red = amount / 2;
                 int green = amount - red;
-                toastMsg = $"+{red} Pha Lê Đỏ, +{green} Pha Lê Xanh (Khai mở {stationName} lần đầu!)";
+                toastMsg = $"+{red} Red Crystals, +{green} Green Crystals (First visit to {stationName})";
                 toastColor = new Color(0.15f, 0.9f, 0.85f);
             }
             else
             {
-                string crystalName = type == ShrineType.WeaponModifierShrine ? "Pha Lê Xanh" : "Pha Lê Đỏ";
-                toastMsg = $"+{amount} {crystalName} (Khai mở {stationName} lần đầu!)";
+                string crystalName = type == ShrineType.WeaponModifierShrine ? "Green Crystals" : "Red Crystals";
+                toastMsg = $"+{amount} {crystalName} (First visit to {stationName})";
                 toastColor = type == ShrineType.WeaponModifierShrine ? new Color(0.15f, 1f, 0.35f) : new Color(1f, 0.25f, 0.25f);
             }
 
@@ -748,24 +748,24 @@ namespace Hellfire.Items
                     if (selectedOpt.Id == "hp")
                     {
                         success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
-                        successMsg = $"+{selectedOpt.PrimaryValue} Máu Tối Đa!";
+                        successMsg = $"+{selectedOpt.PrimaryValue} Max Health!";
                     }
                     else if (selectedOpt.Id == "armor")
                     {
                         success = playerStats.TryApplyBodyBuff(0f, selectedOpt.PrimaryValue, 0f);
-                        successMsg = $"+{selectedOpt.PrimaryValue} Giáp Thân Thể!";
+                        successMsg = $"+{selectedOpt.PrimaryValue} Armor!";
                     }
                     else if (selectedOpt.Id == "speed")
                     {
                         success = playerStats.TryApplyBodyBuff(0f, 0f, selectedOpt.PrimaryValue);
-                        successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tốc Độ Di Chuyển!";
+                        successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Move Speed!";
                     }
                     else if (selectedOpt.Id == "full_heal")
                     {
                         success = playerStats.TryApplyBodyBuff(selectedOpt.PrimaryValue, 0f, 0f);
                         var health = playerObj.GetComponent<Health>();
                         if (success && health != null) health.Heal(100f);
-                        successMsg = $"Hồi Đầy Máu & +{selectedOpt.PrimaryValue} Máu Tối Đa!";
+                        successMsg = $"Restored all health and +{selectedOpt.PrimaryValue} Max Health!";
                     }
                     break;
 
@@ -776,37 +776,37 @@ namespace Hellfire.Items
                         if (selectedOpt.Id == "wpn_damage")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusDamagePercent: selectedOpt.PrimaryValue);
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Sát Thương (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Sát Thương (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_aps")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusApsPercent: selectedOpt.PrimaryValue);
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tốc Độ Bắn (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Fire Rate (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_reload")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusReloadSpeedPercent: selectedOpt.PrimaryValue);
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tốc Độ Nạp Đạn (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Reload Speed (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_accuracy")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusAccuracyPercent: selectedOpt.PrimaryValue);
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Độ Chính Xác / Giảm Tản Đạn (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Accuracy / Giảm Tản Đạn (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_mag")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusMagPercent: selectedOpt.PrimaryValue);
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Dung Lượng Băng Đạn (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Magazine Capacity (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_recoil")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusRecoilReduction: selectedOpt.PrimaryValue);
-                            successMsg = $"-{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Độ Giật Súng & Camera (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"-{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Weapon and Camera Recoil (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_pen")
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusArmorPen: selectedOpt.PrimaryValue);
-                            successMsg = $"+{selectedOpt.PrimaryValue} Xuyên Giáp (Áp dụng TẤT CẢ vũ khí)!";
+                            successMsg = $"+{selectedOpt.PrimaryValue} Armor Penetration (All Weapons)!";
                         }
                         else if (selectedOpt.Id == "wpn_crit")
                         {
@@ -814,12 +814,12 @@ namespace Hellfire.Items
                                 bonusCritChance: selectedOpt.PrimaryValue,
                                 bonusCritMultiplier: selectedOpt.SecondaryValue
                             );
-                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Tỷ Lệ Chí Mạng & +{Mathf.RoundToInt(selectedOpt.SecondaryValue * 100)}% Sát Thương Crit!";
+                            successMsg = $"+{Mathf.RoundToInt(selectedOpt.PrimaryValue * 100)}% Crit Chance & +{Mathf.RoundToInt(selectedOpt.SecondaryValue * 100)}% Sát Thương Crit!";
                         }
                         else
                         {
                             weaponCtrl.ApplyGlobalWeaponUpgradeServer(bonusDamagePercent: 0.15f, bonusApsPercent: 0.08f, bonusArmorPen: 5f);
-                            successMsg = "Cường Hóa Toàn Diện Hỏa Lực Cho Tất Cả Vũ Khí!";
+                            successMsg = "All weapons upgraded.";
                         }
                         success = true;
                     }
@@ -834,7 +834,7 @@ namespace Hellfire.Items
             else
             {
                 playerStats.AddCrystals(_shrineType, UpgradeCost);
-                NotifyFeedbackClientRpc("Chỉ số của bạn đã đạt mức tối đa (Max Cap)!", false, GetTargetClientRpcParams(senderClientId));
+                NotifyFeedbackClientRpc("You have reached the stat cap.", false, GetTargetClientRpcParams(senderClientId));
             }
 
             if (success)
@@ -858,7 +858,7 @@ namespace Hellfire.Items
 
             if (!playerStats.TrySpendCrystals(_shrineType, RerollCost))
             {
-                NotifyFeedbackClientRpc($"Không đủ {RerollCost} Pha Lê để đổi thẻ!", false, GetTargetClientRpcParams(senderClientId));
+                NotifyFeedbackClientRpc($"Reroll costs {RerollCost} Crystals.", false, GetTargetClientRpcParams(senderClientId));
                 return;
             }
 
@@ -914,11 +914,11 @@ namespace Hellfire.Items
             {
                 var bodyPool = new List<System.Func<UpgradeOptionData>>
                 {
-                    () => CreateStarOption("hp", "Sinh Lực Bất Diệt", "THÂN THỂ", UpgradeCategory.BodyStat, 30f, 0f, "Máu Tối Đa", rng),
-                    () => CreateStarOption("armor", "Giáp Hắc Thiết", "THÂN THỂ", UpgradeCategory.BodyStat, 15f, 0f, "Giáp Thân Thể", rng),
-                    () => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.12f, 0f, "Tốc Độ Chạy", rng),
-                    () => CreateStarOption("hp", "Huyết Khí Tinh Hoa", "THÂN THỂ", UpgradeCategory.BodyStat, 40f, 0f, "Máu Tối Đa", rng),
-                    () => CreateStarOption("armor", "Kim Cang Hộ Thể", "THÂN THỂ", UpgradeCategory.BodyStat, 20f, 0f, "Giáp Thân Thể", rng)
+                    () => CreateStarOption("hp", "Immortal Vigor", "BODY", UpgradeCategory.BodyStat, 30f, 0f, "Max Health", rng),
+                    () => CreateStarOption("armor", "Black Iron Ward", "BODY", UpgradeCategory.BodyStat, 15f, 0f, "Armor", rng),
+                    () => CreateStarOption("speed", "Ghost Step", "BODY", UpgradeCategory.BodyStat, 0.12f, 0f, "Run Speed", rng),
+                    () => CreateStarOption("hp", "Blood Essence", "BODY", UpgradeCategory.BodyStat, 40f, 0f, "Max Health", rng),
+                    () => CreateStarOption("armor", "Diamond Ward", "BODY", UpgradeCategory.BodyStat, 20f, 0f, "Armor", rng)
                 };
 
                 for (int i = bodyPool.Count - 1; i > 0; i--)
@@ -938,14 +938,14 @@ namespace Hellfire.Items
             {
                 var weaponPool = new List<System.Func<UpgradeOptionData>>
                 {
-                    () => CreateStarOption("wpn_damage", "Hỏa Lực Cuồng Nộ", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Sát Thương Toàn Cục", rng),
-                    () => CreateStarOption("wpn_aps", "Xả Đạn Thần Tốc", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.15f, 0f, "Tốc Độ Bắn", rng),
-                    () => CreateStarOption("wpn_reload", "Thay Đạn Siêu Tốc", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Tốc Độ Nạp Đạn", rng),
-                    () => CreateStarOption("wpn_accuracy", "Bách Phát Bách Trúng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Độ Chính Xác (Giảm Tản Đạn)", rng),
-                    () => CreateStarOption("wpn_mag", "Băng Đạn Mở Rộng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Dung Lượng Băng Đạn", rng),
-                    () => CreateStarOption("wpn_recoil", "Ổn Định Báng Súng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Giảm Độ Giật", rng),
-                    () => CreateStarOption("wpn_pen", "Đạn Phá Giáp", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 15f, 0f, "Xuyên Giáp", rng),
-                    () => CreateStarOption("wpn_crit", "Điểm Huyệt Tử Thần", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.10f, 0.30f, "Chí Mạng & Sát Thương Crit", rng)
+                    () => CreateStarOption("wpn_damage", "Furious Fire", "WEAPON", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Weapon Damage", rng),
+                    () => CreateStarOption("wpn_aps", "Rapid Fire", "WEAPON", UpgradeCategory.GlobalWeapon, 0.15f, 0f, "Fire Rate", rng),
+                    () => CreateStarOption("wpn_reload", "Quick Reload", "WEAPON", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Reload Speed", rng),
+                    () => CreateStarOption("wpn_accuracy", "Unerring Aim", "WEAPON", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Accuracy", rng),
+                    () => CreateStarOption("wpn_mag", "Deep Magazine", "WEAPON", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Magazine Capacity", rng),
+                    () => CreateStarOption("wpn_recoil", "Steady Stock", "WEAPON", UpgradeCategory.GlobalWeapon, 0.25f, 0f, "Recoil Reduction", rng),
+                    () => CreateStarOption("wpn_pen", "Armor Breaker", "WEAPON", UpgradeCategory.GlobalWeapon, 15f, 0f, "Armor Penetration", rng),
+                    () => CreateStarOption("wpn_crit", "Deathblow", "WEAPON", UpgradeCategory.GlobalWeapon, 0.10f, 0.30f, "Crit Chance and Crit Damage", rng)
                 };
 
                 // Trộn ngẫu nhiên (Fisher-Yates Shuffle) bằng RNG deterministic
@@ -966,14 +966,14 @@ namespace Hellfire.Items
             {
                 var hybridPool = new List<System.Func<UpgradeOptionData>>
                 {
-                    () => CreateStarOption("wpn_damage", "Cường Hóa Sát Thương", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.18f, 0f, "Sát Thương Toàn Cục", rng),
-                    () => CreateStarOption("hp", "Cường Hóa Sinh Lực", "THÂN THỂ", UpgradeCategory.BodyStat, 25f, 0f, "Máu Tối Đa", rng),
-                    () => CreateStarOption("wpn_reload", "Thay Đạn Thần Tốc", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Tốc Độ Nạp Đạn", rng),
-                    () => CreateStarOption("armor", "Giáp Hắc Thiết", "THÂN THỂ", UpgradeCategory.BodyStat, 15f, 0f, "Giáp Thân Thể", rng),
-                    () => CreateStarOption("wpn_recoil", "Ổn Định Báng Súng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Giảm Độ Giật", rng),
-                    () => CreateStarOption("speed", "Thần Hành Bộ", "THÂN THỂ", UpgradeCategory.BodyStat, 0.10f, 0f, "Tốc Độ Chạy", rng),
-                    () => CreateStarOption("wpn_accuracy", "Tập Trung Ngắm Bắn", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.18f, 0f, "Độ Chính Xác", rng),
-                    () => CreateStarOption("wpn_mag", "Băng Đạn Mở Rộng", "VŨ KHÍ", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Dung Lượng Băng Đạn", rng)
+                    () => CreateStarOption("wpn_damage", "Sharpened Edge", "WEAPON", UpgradeCategory.GlobalWeapon, 0.18f, 0f, "Weapon Damage", rng),
+                    () => CreateStarOption("hp", "Greater Vigor", "BODY", UpgradeCategory.BodyStat, 25f, 0f, "Max Health", rng),
+                    () => CreateStarOption("wpn_reload", "Swift Reload", "WEAPON", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Reload Speed", rng),
+                    () => CreateStarOption("armor", "Black Iron Ward", "BODY", UpgradeCategory.BodyStat, 15f, 0f, "Armor", rng),
+                    () => CreateStarOption("wpn_recoil", "Steady Stock", "WEAPON", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Recoil Reduction", rng),
+                    () => CreateStarOption("speed", "Ghost Step", "BODY", UpgradeCategory.BodyStat, 0.10f, 0f, "Run Speed", rng),
+                    () => CreateStarOption("wpn_accuracy", "Keen Focus", "WEAPON", UpgradeCategory.GlobalWeapon, 0.18f, 0f, "Accuracy", rng),
+                    () => CreateStarOption("wpn_mag", "Deep Magazine", "WEAPON", UpgradeCategory.GlobalWeapon, 0.20f, 0f, "Magazine Capacity", rng)
                 };
 
                 for (int i = hybridPool.Count - 1; i > 0; i--)
@@ -1022,7 +1022,7 @@ namespace Hellfire.Items
             float finalSecondary = baseSecondary * multiplier;
 
             string starIcons = stars == 3 ? "★★★" : (stars == 2 ? "★★☆" : "★☆☆");
-            string tierName = stars == 3 ? "HUYỀN THOẠI (+200%)" : (stars == 2 ? "HIẾM (+150%)" : "CƠ BẢN (+100%)");
+            string tierName = stars == 3 ? "LEGENDARY (2x)" : (stars == 2 ? "RARE (1.5x)" : "COMMON (1x)");
 
             string desc;
             if (id == "hp" || id == "armor" || id == "wpn_pen")
@@ -1031,15 +1031,15 @@ namespace Hellfire.Items
             }
             else if (id == "wpn_crit")
             {
-                desc = $"+{Mathf.RoundToInt(finalPrimary * 100f)}% Tỉ Lệ & +{Mathf.RoundToInt(finalSecondary * 100f)}% DMG Crit";
+                desc = $"+{Mathf.RoundToInt(finalPrimary * 100f)}% Crit Chance and +{Mathf.RoundToInt(finalSecondary * 100f)}% Crit Damage";
             }
             else if (id == "wpn_recoil")
             {
-                desc = $"-{Mathf.RoundToInt(finalPrimary * 100f)}% Độ Giật Súng";
+                desc = $"-{Mathf.RoundToInt(finalPrimary * 100f)}% Recoil";
             }
             else if (id == "wpn_accuracy")
             {
-                desc = $"-{Mathf.RoundToInt(finalPrimary * 100f)}% Độ Lệch Đạn";
+                desc = $"-{Mathf.RoundToInt(finalPrimary * 100f)}% Spread";
             }
             else
             {

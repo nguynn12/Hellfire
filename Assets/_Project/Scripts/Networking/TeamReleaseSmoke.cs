@@ -144,16 +144,31 @@ namespace Hellfire.Networking
 
             if (!_client && !_pair && _selection == 3)
             {
-                var station = FindObjectsByType<InteractiveShrine>().FirstOrDefault(shrine => shrine.name.Contains("Altar"));
-                if (!station) { Fail("Citadel Stats Altar missing"); yield break; }
-                var point = station.transform.position - station.transform.forward * 1.5f;
-                if (UnityEngine.AI.NavMesh.SamplePosition(point, out var ground, 3f, UnityEngine.AI.NavMesh.AllAreas))
+                var stats = local.GetComponent<PlayerStats>();
+                foreach (var stationCase in new[]
+                {
+                    (Name: "Altar", Type: ShrineType.BodyShrine),
+                    (Name: "Workbench", Type: ShrineType.WeaponModifierShrine)
+                })
+                {
+                    var station = FindObjectsByType<InteractiveShrine>().FirstOrDefault(shrine => shrine.name.Contains(stationCase.Name));
+                    if (!station) { Fail($"Citadel {stationCase.Name} missing"); yield break; }
+                    var point = station.transform.position - station.transform.forward * 1.5f;
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(point, out var ground, 3f, UnityEngine.AI.NavMesh.AllAreas))
+                    { Fail($"Citadel {stationCase.Name} has no walkable test position"); yield break; }
                     local.TeleportOwnerClientRpc(ground.position, Quaternion.LookRotation(station.transform.position - point));
-                yield return new WaitForSecondsRealtime(.45f);
-                station.Interact(local.gameObject);
-                yield return Wait(() => ShrineChoiceModalUI.Instance?.IsOpen == true, "Citadel Altar opens");
-                yield return Shot("Citadel-Altar");
-                Debug.Log("[TEAM SMOKE] PASS Citadel Altar modal from controlled position");
+                    yield return new WaitForSecondsRealtime(.45f);
+                    station.Interact(local.gameObject);
+                    yield return Wait(() => ShrineChoiceModalUI.Instance?.CurrentShrine == station, $"Citadel {stationCase.Name} opens");
+                    var modal = ShrineChoiceModalUI.Instance;
+                    yield return Wait(() => stats.GetCrystals(stationCase.Type) >= 2, $"Citadel {stationCase.Name} first-open reward");
+                    yield return Shot("Citadel-" + stationCase.Name);
+                    var before = stats.GetCrystals(stationCase.Type);
+                    modal.TrySelectChoice(0);
+                    yield return Wait(() => stats.GetCrystals(stationCase.Type) == before - 2, $"Citadel {stationCase.Name} upgrade costs two Crystals");
+                    modal.CloseModal();
+                    Debug.Log($"[TEAM SMOKE] PASS Citadel {stationCase.Name} modal, first-open reward and upgrade cost from controlled position");
+                }
             }
             var self = _client ? "Client" : "Host";
             File.WriteAllText(Path.Combine(_folder, self + ".passed"), selectedScene);
